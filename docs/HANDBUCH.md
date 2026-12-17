@@ -74,7 +74,7 @@ Ein Eintrag pro 16tel, getrennt durch Leerzeichen: Note (`A1`, `C#2`, `Eb3`, `H2
 | snare | `ton` (Hz), `decay` (s), `rauschen` (0–1) |
 | clap | `decay` (s) |
 | hat / offenehat | `decay` (s) |
-| bass | `note`, `laenge` (s), `cutoff` (Hz), `reso`, `drive` (0–1), `decay` (s) |
+| bass | `note`, `laenge` (s), `cutoff` (Hz), `reso`, `drive` (0–1), `decay` (s), `welle` (`'saw'` oder `'sinus'` = verzerrter Sinus, tief und warm), `fall` (Pitch-Abfall am Anfang in Halbtönen) |
 | lead | `note`, `laenge` (s), `cutoff` (Hz), `detune` (Cent), `decay` (s) |
 
 Die Hörbeispiele sind synthetisch und dienen der Veranschaulichung – sie klingen nicht exakt wie die Electribe.

@@ -43,7 +43,7 @@ const shape = (x, drive) => (drive > 0 ? Math.tanh(x * (1 + drive * 14)) / Math.
  *  snare: ton (Hz), decay (s), rauschen (0–1)
  *  clap:  decay (s)
  *  hat:   decay (s), offen (true/false)
- *  bass:  note, laenge (s), cutoff (Hz), reso, drive (0–1), decay (s)
+ *  bass:  note, laenge (s), cutoff (Hz), reso, drive (0–1), decay (s), welle ('saw' | 'sinus'), fall (Halbtöne Pitch-Abfall)
  *  lead:  note, laenge (s), cutoff (Hz), detune (Cent), decay (s)
  */
 export const SOUNDS = {
@@ -100,14 +100,16 @@ export const SOUNDS = {
     const cut = p.cutoff ?? 900, reso = p.reso ?? 2, drive = p.drive ?? 0.2;
     const n = Math.round(RATE * (len + 0.03));
     const out = new Float32Array(n);
-    let ph = 0, lp = biquad('lp', cut, reso), lastCut = cut;
+    const sinus = p.welle === 'sinus', drop = p.fall ?? 0; // fall: Pitch-Abfall am Anfang (Halbtöne)
+    let ph = 0, lp = biquad('lp', cut, reso), lp2 = biquad('lp', cut), lastCut = cut;
     for (let i = 0; i < n; i++) {
       const t = i / RATE;
-      ph = (ph + f / RATE) % 1;
+      ph = (ph + (f * Math.pow(2, (drop * Math.exp(-t / 0.03)) / 12)) / RATE) % 1;
       const c = cut * (0.35 + 0.65 * Math.exp(-t / dec));
-      if (i % 64 === 0 && Math.abs(c - lastCut) > 1) { lp = biquad('lp', c, reso); lastCut = c; }
-      const env = Math.min(1, t / 0.003) * (t > len ? Math.max(0, 1 - (t - len) / 0.03) : 1);
-      out[i] = shape(lp(2 * ph - 1) * 0.8, drive) * env;
+      if (i % 64 === 0 && Math.abs(c - lastCut) > 1) { lp = biquad('lp', c, reso); lp2 = biquad('lp', c); lastCut = c; }
+      const env = Math.min(1, t / 0.004) * (t > len ? Math.max(0, 1 - (t - len) / 0.04) : 1);
+      // Sinus: erst verzerren, dann filtern – warm und tief statt kratzig
+      out[i] = sinus ? lp2(lp(shape(Math.sin(TAU * ph) * 0.9, drive))) * env : shape(lp(2 * ph - 1) * 0.8, drive) * env;
     }
     return out;
   },
