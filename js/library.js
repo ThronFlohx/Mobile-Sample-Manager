@@ -695,6 +695,7 @@ async function doAction(act) {
     case 'more': return actMore(ss);
     case 'shareqr': return (await import('./share.js')).shareQR(ss);
     case 'sharefile': return (await import('./share.js')).shareFile(ss);
+    case 'sharehub': return (await import('./hub.js')).shareToHub(ss, '.all');
     case 'trim': return actTrim(ss, uids);
     case 'pitch': return actPitch(ss);
     case 'category': return actCategory(ss, uids);
@@ -728,7 +729,7 @@ async function actMore(ss) {
       <div class="tile-title">Audio</div>
       <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher sparen')}${tile('wav', 'download', 'Als WAV')}${tile('delete', 'trash', 'Löschen', 'danger')}</div>
       <div class="tile-title">Teilen</div>
-      <div class="tiles">${tile('shareqr', 'qr', 'Per QR-Code')}${tile('sharefile', 'share', 'Als Kit-Datei')}</div>`,
+      <div class="tiles">${tile('shareqr', 'qr', 'Per QR-Code')}${tile('sharefile', 'share', 'Als Kit-Datei')}${tile('sharehub', 'hub', 'Im Sample Hub')}</div>`,
     buttons: [{ label: 'Schließen', value: null, cls: 'ghost' }],
     onOpen: (b, close) => { $$('.tile', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
   });

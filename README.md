@@ -27,6 +27,12 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - **Zweite .all durchstöbern:** kleines schwebendes Fenster (verschiebbar, minimierbar) mit einer anderen `.all` – Samples anhören und per ＋, Mehrfachauswahl oder Ziehen auf einen Slot in die eigene Datei übernehmen
 - **Samples teilen / empfangen:** Auswahl → Mehr → Teilen. **Per QR-Code**: Sender zeigt einen Code, der Freund scannt ihn und zeigt einen Antwort-Code, den der Sender scannt – dann werden die Samples direkt von Handy zu Handy übertragen (WebRTC, am besten im selben WLAN). Alternativ **als Kit-Datei** (`.msmkit`) per Messenger/AirDrop verschicken
 
+**Sample Hub (Community)**
+- Eigener Tab: Posts wie in einem Feed – oben der Name des Uploaders, darunter die Beschreibung, darunter alle Samples des Posts
+- Samples anhören, einzelne auswählen oder **alle importieren** – sie landen auf den nächsten freien Slots deiner `.all` (mit Speicherprüfung)
+- Posten mit beliebig vielen Samples (z. B. ganze Drumkits): vom Gerät (WAV/MP3 …, automatisch Mono 48 kHz), aus der eigenen `.all` oder aus dem Melodie-Cutter. Auch direkt über Auswahl → Mehr → „Im Sample Hub“ bzw. im Cutter „Im Sample Hub teilen“
+- Suche nach Name und Beschreibung, eigene Posts löschen (nur vom Gerät, das gepostet hat)
+
 **Melodie-Cutter (mehrspurig)**
 - Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
 - Pro Spur 1, 2 oder 4 Takte ausschneiden – mit Beat-Raster, Feinjustierung und „Auf Transient“
@@ -53,6 +59,16 @@ Slots: 19–421 (ersetzen Werks-Samples) und 501–999.
    `https://<benutzername>.github.io/<repo-name>/`. Diesen Link kannst du an Freunde schicken.
 4. Installation: iPhone (Safari) → Teilen → „Zum Home-Bildschirm“; Android (Chrome) → Menü → „App installieren“.
 
+## Sample Hub einrichten (einmalig, kostenlos)
+
+Der Hub braucht einen Online-Speicher. Die App nutzt dafür [Supabase](https://supabase.com) (kostenloser Tarif: 500 MB Datenbank, 1 GB Dateien).
+
+1. Auf supabase.com ein Konto und ein neues Projekt anlegen (Region z. B. Frankfurt).
+2. Im Projekt **SQL Editor** öffnen, den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) einfügen und **Run** klicken. Das legt die Tabelle, den Speicher-Bucket „kits“ und die Zugriffsregeln an.
+3. **Project Settings → API**: „Project URL“ und den „anon public“- bzw. „publishable“-Key in [`js/hub-config.js`](js/hub-config.js) eintragen und nach `main` pushen.
+
+Beide Werte sind öffentlich (das ist bei Supabase so vorgesehen). Geschützt wird über die Regeln aus `setup.sql`: Jeder darf lesen und posten, aber niemand kann fremde Posts ändern oder löschen. Unerwünschte Posts kannst du als Betreiber im Supabase-Dashboard unter **Table Editor → posts** löschen.
+
 ## Lokal starten / testen
 
 ```bash
@@ -70,6 +86,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen, Duplikate).
 - `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
 - `js/state.js` – Bibliothek, Rückgängig, Speichern/Wiederherstellen (IndexedDB).
+- `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus eine Kit-Datei im Bucket `kits`.
 - `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).

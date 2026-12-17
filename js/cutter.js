@@ -56,6 +56,12 @@ export function initCutter(opts) {
   $('#btnPlayMix').onclick = () => (C.playing?.kind === 'mix' ? stop() : playMix());
   $('#btnBulkAll').onclick = bulkToAll;
   $('#btnBulkWav').onclick = bulkWav;
+  $('#btnBulkHub').onclick = async () => {
+    const lanes = C.lanes.filter((l) => l.selected);
+    if (!lanes.length) return;
+    const ss = await lanesToSamples(lanes.map((l) => l.id));
+    (await import('./hub.js')).shareToHub(ss, 'Cutter');
+  };
   player.onFrame = drawPlayheads;
   player.onBeat = (b) => {
     $$('#beatDots i').forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); });
@@ -306,6 +312,7 @@ function updateFooter() {
   $('#bulkCount').textContent = n ? String(n) : '';
   $('#btnBulkAll').disabled = !n;
   $('#btnBulkWav').disabled = !n;
+  $('#btnBulkHub').disabled = !n;
   $('#btnPlayMix').disabled = !n;
   $('#mixInfo').textContent = n ? `${n} Spur${n > 1 ? 'en' : ''} · ${fmtNum(C.targetBpm)} BPM` : 'Keine Spur ausgewählt';
   updateMemory();
@@ -890,6 +897,16 @@ async function bulkToAll() {
   addSampleObjects(samples);
   renderLanes();
   await afterTransfer(`${samples.length} Sample${samples.length > 1 ? "s" : ""} auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.${pitchNote(opts)}`);
+}
+
+/** Für den Sample Hub: Spuren-Übersicht und fertige Samples (gestretcht, als Loop) */
+export function cutterLanes() {
+  return C.lanes.map((l) => ({ id: l.id, name: E.sanitizeName(l.name), bars: l.bars, selected: !!l.selected, sub: `${C.targetBpm} BPM` }));
+}
+export async function lanesToSamples(ids) {
+  const lanes = ids.map((id) => C.lanes.find((l) => l.id === id)).filter(Boolean);
+  await ensureResults(lanes);
+  return lanes.map((l, i) => makeSample(l, E.sanitizeName(l.name) || 'Loop', 501 + i, { cat: E.CAT.Loop, loop: true }));
 }
 
 const pitchNote = (opts) => (opts.pitch ? ' <br>Eine Oktave höher gespeichert – am Electribe den <b>Pitch auf −48</b> stellen.' : '');

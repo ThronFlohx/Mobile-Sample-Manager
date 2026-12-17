@@ -68,6 +68,7 @@
       <symbol id="i-revert" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.6 14a8 8 0 1 0 1.9-8.1L4 9"/></symbol>
       <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M12 3.5v9M8.5 9l3.5 3.5L15.5 9"/><path d="M3.5 13.5l2-7h2.5M20.5 13.5l-2-7H16M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5a3.5 3.5 0 0 1-7 0z"/></symbol>
       <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+      <symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.6 7.2l3 2.6M17.4 7.2l-3 2.6M6.6 16.8l3-2.6M17.4 16.8l-3-2.6"/></symbol>
       <symbol id="i-select" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.5 9.5"/></symbol>
     </defs>
   </svg>
@@ -199,6 +200,7 @@
         <div class="group buttons-group">
           <button class="cell action" id="btnBulkAll"><svg class="i"><use href="#i-arrow-in"/></svg><span>In e2sSample.all übernehmen</span><span class="count" id="bulkCount"></span></button>
           <button class="cell action" id="btnBulkWav"><svg class="i"><use href="#i-download"/></svg><span>Als WAV exportieren</span></button>
+          <button class="cell action" id="btnBulkHub"><svg class="i"><use href="#i-hub"/></svg><span>Im Sample Hub teilen</span></button>
           <div class="cell mem-cell">
             <div class="cell-label">
               <div class="row-between"><span>Speicher in der .all</span><span class="value" id="cutMemText"></span></div>
@@ -228,6 +230,9 @@
     </section>
 
     <!-- ============================== INFO ============================== -->
+    <section class="tab" id="tab-hub" aria-label="Sample Hub"></section>
+    <input type="file" id="fileHub" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
+
     <section class="tab" id="tab-info" aria-label="Info">
       <div class="group-title">So funktioniert's</div>
       <div class="group prose">
@@ -249,6 +254,14 @@
           <li><b>Speicher sparen („Optimieren“):</b> Große Samples (z. B. Melodie-Loops) werden eine Oktave höher und doppelt so schnell gespeichert und brauchen nur noch die halbe Zeit. Am Electribe den <b>Pitch</b> des Parts auf <b>−48</b> stellen (48 Schritte = 12 Halbtöne) – dann klingt es wieder wie das Original. Nur −48 entspricht exakt einer Oktave, da die Pitch-Skala der Electribe nicht linear ist. Der Name bekommt den Hinweis „-48“.</li>
           <li><b>Melodie-Cutter:</b> Mehrere Dateien = mehrere Spuren. „Synchron“ verbindet Spuren (z. B. Vocals + Melodie), sodass sie exakt an derselben Stelle geschnitten werden. „Nächster Abschnitt“ legt eine weitere Spur für die folgenden Takte an.</li>
           <li>Slots: 19–421 (ersetzen Werks-Samples) und 501–999.</li>
+        </ul>
+      </div>
+      <div class="group-title">Sample Hub</div>
+      <div class="group prose">
+        <ul>
+          <li><b>Stöbern:</b> Im Tab „Hub“ siehst du die Posts der Community. ▶ zum Anhören, Samples antippen zum Auswählen, dann „importieren“ – oder gleich „Alle importieren“. Die Samples landen auf den nächsten freien Slots deiner .all.</li>
+          <li><b>Posten:</b> „Posten“ → Name und Beschreibung eingeben → Samples vom Gerät, aus deiner .all oder aus dem Cutter hinzufügen. Beliebig viele, z. B. ein ganzes Drumkit. Schneller: Samples auswählen → Mehr → „Im Sample Hub“.</li>
+          <li>Eigene Posts kannst du über den Papierkorb wieder löschen. Bitte nur Samples teilen, die du teilen darfst.</li>
         </ul>
       </div>
       <div class="group-title">Menü ⋯</div>
@@ -294,6 +307,7 @@
     <span class="tab-ind" aria-hidden="true"></span>
     <button data-tab="lib" class="on"><svg class="i"><use href="#i-library"/></svg>Bibliothek</button>
     <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
+    <button data-tab="hub"><svg class="i"><use href="#i-hub"/></svg>Hub</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>
   </nav>
 

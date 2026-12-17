@@ -1,0 +1,499 @@
+// hub.js — Sample Hub: Posts mit Samples hochladen, durchstöbern, anhören und in die eigene .all übernehmen.
+// Backend: Supabase (Tabelle "posts" + öffentlicher Bucket "kits"), Einrichtung siehe supabase/setup.sql.
+// Ein Post = Metadaten (Name, Beschreibung, Sample-Liste) + eine Kit-Datei (kleine .all mit allen Samples).
+import * as E from './e2s.js';
+import * as O from './ops.js';
+import { HUB } from './hub-config.js';
+import { lib } from './state.js';
+import { insertSamples, getSelected } from './library.js';
+import { buildKit, parseKit } from './share.js';
+import { decodeAudioFile } from './audio.js';
+import { floatChannelsToInt16, trailingSilenceCut, cutInt16 } from './dsp.js';
+import { $, $$, esc, fmtSec, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
+import { playSample, stopSample, isPlaying } from './audio.js';
+
+const PAGE = 15;
+const MAX_FILE = 50 * 1024 * 1024;
+const PREVIEW_ROWS = 6;
+const fmtSec1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
+const fmtMB = (b) => (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
+const catName = (id) => E.CATEGORIES[id] ?? 'User';
+
+const H = {
+  posts: [], offset: 0, done: false, loading: false, q: '', error: null, loaded: false,
+  kits: new Map(),      // postId → Promise<samples[]>
+  sel: new Map(),       // postId → Set(index)
+  open: new Set(),      // Posts mit aufgeklappter Sample-Liste
+  playing: null,        // { id, i }
+  compose: null,        // { items: [{ s, from }] } während ein Post erstellt wird
+};
+let switchTab = () => {};
+
+// ---------------------------------------------------------------- Backend
+export const hubReady = () => !!(HUB.url && HUB.anonKey);
+const base = () => HUB.url.replace(/\/+$/, '');
+const authHeaders = (extra = {}) => ({ apikey: HUB.anonKey, Authorization: `Bearer ${HUB.anonKey}`, ...extra });
+async function errorOf(r) {
+  let t = ''; try { t = await r.text(); } catch (e) { /* egal */ }
+  try { const j = JSON.parse(t); t = j.message || j.error || j.msg || t; } catch (e) { /* kein JSON */ }
+  return new Error(`Server: ${r.status} ${t}`.trim());
+}
+async function api(path, opts = {}) {
+  const r = await fetch(base() + path, { ...opts, headers: authHeaders(opts.headers) });
+  if (!r.ok) throw await errorOf(r);
+  return r;
+}
+const COLS = 'id,created_at,author,description,samples,sample_count,bytes,file';
+export async function fetchPosts({ q = '', offset = 0, limit = PAGE } = {}) {
+  let path = `/rest/v1/posts?select=${COLS}&order=created_at.desc&limit=${limit}&offset=${offset}`;
+  const clean = q.replace(/[,()*:%\\"']/g, ' ').trim();
+  if (clean) {
+    const v = encodeURIComponent(`*${clean}*`);
+    path += `&or=(author.ilike.${v},description.ilike.${v})`;
+  }
+  return (await api(path)).json();
+}
+const kitUrl = (file) => `${base()}/storage/v1/object/public/kits/${encodeURIComponent(file)}`;
+
+function uploadKit(file, bytes, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', `${base()}/storage/v1/object/kits/${encodeURIComponent(file)}`);
+    const h = authHeaders({ 'Content-Type': 'application/octet-stream', 'x-upsert': 'false', 'cache-control': '31536000' });
+    for (const [k, v] of Object.entries(h)) x.setRequestHeader(k, v);
+    x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
+    x.onload = () => (x.status >= 200 && x.status < 300 ? resolve() : reject(new Error(`Upload fehlgeschlagen (${x.status}) ${x.responseText.slice(0, 200)}`)));
+    x.onerror = () => reject(new Error('Keine Verbindung zum Sample Hub'));
+    x.send(new Blob([bytes]));
+  });
+}
+async function removeKit(file) {
+  try { await api(`/storage/v1/object/kits/${encodeURIComponent(file)}`, { method: 'DELETE' }); } catch (e) { /* bleibt verwaist */ }
+}
+async function sha256hex(text) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${randomHex(4)}-${randomHex(2)}-4${randomHex(2).slice(1)}-a${randomHex(2).slice(1)}-${randomHex(6)}`);
+
+const myTokens = () => { try { return JSON.parse(localStorage.getItem('hubTokens') || '{}'); } catch (e) { return {}; } };
+const saveToken = (id, token) => { const t = myTokens(); t[id] = token; localStorage.setItem('hubTokens', JSON.stringify(t)); };
+const dropToken = (id) => { const t = myTokens(); delete t[id]; localStorage.setItem('hubTokens', JSON.stringify(t)); };
+
+function getKit(post) {
+  if (!H.kits.has(post.id)) {
+    const p = fetch(kitUrl(post.file)).then(async (r) => {
+      if (!r.ok) throw new Error(`Samples nicht ladbar (${r.status})`);
+      return parseKit(await r.arrayBuffer()).sort((a, b) => a.osc - b.osc);
+    });
+    p.catch(() => H.kits.delete(post.id));
+    H.kits.set(post.id, p);
+  }
+  return H.kits.get(post.id);
+}
+
+// ---------------------------------------------------------------- Feed
+function timeAgo(iso) {
+  const s = (Date.now() - new Date(iso).getTime()) / 1000;
+  if (s < 60) return 'gerade eben';
+  if (s < 3600) return `vor ${Math.floor(s / 60)} Min.`;
+  if (s < 86400) return `vor ${Math.floor(s / 3600)} Std.`;
+  if (s < 86400 * 7) { const d = Math.floor(s / 86400); return d === 1 ? 'gestern' : `vor ${d} Tagen`; }
+  return new Date(iso).toLocaleDateString('de-DE', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+function hueOf(name) { let h = 0; for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0; return h % 360; }
+
+function postHtml(p) {
+  const sel = H.sel.get(p.id) || new Set();
+  const list = Array.isArray(p.samples) ? p.samples : [];
+  const open = H.open.has(p.id) || list.length <= PREVIEW_ROWS + 1;
+  const shown = open ? list : list.slice(0, PREVIEW_ROWS);
+  const totalSec = list.reduce((a, x) => a + (+x.dur || 0), 0);
+  const mine = !!myTokens()[p.id];
+  const row = (x, i) => {
+    const playing = H.playing && H.playing.id === p.id && H.playing.i === i;
+    return `<li class="ps${sel.has(i) ? ' sel' : ''}" data-i="${i}">
+      <button class="ps-play${playing ? ' playing' : ''}" aria-label="Anhören">${ic(playing ? 'stop' : 'play')}</button>
+      <div class="ps-meta"><div class="ps-name">${esc(x.name || 'Sample')}</div><div class="ps-sub">${catName(x.cat)}${x.loop ? ' · Loop' : ''} · ${fmtSec(+x.dur || 0)}</div></div>
+      <span class="ps-check">${ic('check')}</span></li>`;
+  };
+  return `<article class="post card" data-id="${p.id}">
+    <header class="post-head">
+      <span class="avatar" style="--h:${hueOf(p.author)}">${esc((p.author.trim()[0] || '?').toUpperCase())}</span>
+      <div class="post-who"><div class="post-author">${esc(p.author)}${mine ? ' <span class="me-tag">Du</span>' : ''}</div>
+        <div class="post-meta">${timeAgo(p.created_at)} · ${list.length} Sample${list.length === 1 ? '' : 's'} · ${fmtSec1(totalSec)}</div></div>
+      ${mine ? `<button class="icon-btn sm post-del" aria-label="Post löschen" title="Post löschen">${ic('trash')}</button>` : ''}
+    </header>
+    ${p.description ? `<p class="post-desc">${esc(p.description).replace(/\n/g, '<br>')}</p>` : ''}
+    <ul class="post-samples">${shown.map(row).join('')}</ul>
+    ${!open ? `<button class="post-expand">Alle ${list.length} Samples anzeigen ${ic('down')}</button>` : ''}
+    <footer class="post-actions">
+      <button class="btn small post-import-sel"${sel.size ? '' : ' disabled'}>${ic('check')}${sel.size ? `${sel.size} importieren` : 'Auswahl importieren'}</button>
+      <button class="btn small primary post-import-all">${ic('arrow-in')}Alle importieren</button>
+    </footer>
+  </article>`;
+}
+
+function renderFeed() {
+  const root = $('#hubFeed');
+  if (!root) return;
+  if (H.error && !H.posts.length) {
+    root.innerHTML = `<div class="card hub-msg">${ic('info')}<div><b>Sample Hub nicht erreichbar</b><p class="muted small">${esc(H.error)}</p>
+      <button class="btn small" id="hubRetry">Erneut versuchen</button></div></div>`;
+    $('#hubRetry').onclick = () => reload();
+  } else if (!H.posts.length && H.loaded) {
+    root.innerHTML = `<div class="empty-state small">${H.q ? 'Keine Posts gefunden.' : 'Noch keine Posts – sei der Erste und teile deine Samples!'}</div>`;
+  } else {
+    root.innerHTML = H.posts.map(postHtml).join('');
+  }
+  const more = $('#hubMore');
+  more.hidden = H.done || !H.posts.length;
+  more.disabled = H.loading;
+  more.textContent = H.loading ? 'Lade …' : 'Mehr laden';
+  $('#hubLoading').hidden = !(H.loading && !H.posts.length);
+}
+function rerenderPost(id) {
+  const el = $(`#hubFeed .post[data-id="${id}"]`);
+  const p = H.posts.find((x) => x.id === id);
+  if (el && p) el.outerHTML = postHtml(p);
+}
+
+async function loadPage() {
+  if (H.loading || H.done) return;
+  H.loading = true; renderFeed();
+  try {
+    const rows = await fetchPosts({ q: H.q, offset: H.offset });
+    H.posts.push(...rows.filter((r) => !H.posts.some((p) => p.id === r.id)));
+    H.offset += rows.length;
+    H.done = rows.length < PAGE;
+    H.error = null;
+  } catch (e) {
+    H.error = e.message === 'Failed to fetch' ? 'Keine Internetverbindung?' : e.message;
+  }
+  H.loading = false; H.loaded = true;
+  renderFeed();
+}
+function reload() {
+  H.posts = []; H.offset = 0; H.done = false; H.error = null; H.loaded = false;
+  loadPage();
+}
+
+async function playIdx(p, i) {
+  if (H.playing && H.playing.id === p.id && H.playing.i === i) { stopSample(); H.playing = null; rerenderPost(p.id); return; }
+  const btn = $(`#hubFeed .post[data-id="${p.id}"] .ps[data-i="${i}"] .ps-play`);
+  btn?.classList.add('loading');
+  try {
+    const ss = await getKit(p);
+    const s = ss[i];
+    if (!s) throw new Error('Sample fehlt in der Datei');
+    const prev = H.playing;
+    H.playing = { id: p.id, i };
+    if (prev && prev.id !== p.id) rerenderPost(prev.id);
+    playSample(s, () => { if (H.playing && H.playing.id === p.id && H.playing.i === i) { H.playing = null; rerenderPost(p.id); } });
+    rerenderPost(p.id);
+  } catch (e) {
+    btn?.classList.remove('loading');
+    toast(e.message || String(e));
+  }
+}
+
+async function importPost(p, onlySel) {
+  const idx = onlySel ? [...(H.sel.get(p.id) || [])].sort((a, b) => a - b) : null;
+  let ss;
+  try {
+    ss = await busy('Lade Samples …', () => getKit(p));
+  } catch (e) { return alertDialog('Download fehlgeschlagen', esc(e.message || String(e))); }
+  const list = idx ? idx.map((i) => ss[i]).filter(Boolean) : ss;
+  if (!list.length) return;
+  stopSample(); H.playing = null;
+  const out = await insertSamples(list, { label: `${list.length} aus dem Sample Hub (${p.author})` });
+  if (!out) return;
+  H.sel.delete(p.id); rerenderPost(p.id);
+  const slots = out.map((s) => s.osc);
+  toast(`${list.length} Sample${list.length > 1 ? 's' : ''} in deine .all übernommen · Slot ${slots[0]}${slots.length > 1 ? '–' + slots[slots.length - 1] : ''}`, 3200);
+}
+
+async function deletePost(p) {
+  if (!(await confirmDialog('Post löschen?', `„${esc(p.description || p.author)}“ und alle ${p.sample_count} Samples werden aus dem Sample Hub entfernt.`, 'Löschen', true))) return;
+  try {
+    await busy('Lösche …', async () => {
+      const r = await api('/rest/v1/rpc/delete_post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: p.id, token: myTokens()[p.id] }) });
+      const file = await r.json();
+      if (!file) throw new Error('Löschen nicht erlaubt.');
+      await removeKit(file);
+    });
+    dropToken(p.id);
+    H.posts = H.posts.filter((x) => x.id !== p.id);
+    renderFeed();
+    toast('Post gelöscht');
+  } catch (e) { alertDialog('Löschen fehlgeschlagen', esc(e.message || String(e))); }
+}
+
+// ---------------------------------------------------------------- Post erstellen
+function composeHtml() {
+  return `<div class="compose">
+    <div class="form-row"><label for="hcName">Dein Name</label><input type="text" id="hcName" maxlength="40" autocomplete="nickname" placeholder="z. B. DJ Flo"></div>
+    <div class="form-row"><label for="hcDesc">Beschreibung</label><textarea id="hcDesc" rows="3" maxlength="1000" placeholder="z. B. Melodie und Vocals aus meinem neuen Track, 128 BPM"></textarea></div>
+    <div class="group-head"><div class="group-title">Samples</div><span class="muted small" id="hcSum"></span></div>
+    <ul class="list compose-list" id="hcList"></ul>
+    <div class="compose-add">
+      <button class="tile" data-src="device">${ic('doc-plus')}<span>Vom Gerät</span></button>
+      <button class="tile" data-src="all">${ic('library')}<span>Aus meiner .all</span></button>
+      <button class="tile" data-src="cutter">${ic('scissors')}<span>Aus dem Cutter</span></button>
+    </div>
+    <p class="muted small">Beliebig viele Samples pro Post – z. B. ein ganzes Drumkit. Alles wird als Mono · 48 kHz geteilt. Bitte nur Samples hochladen, die du teilen darfst.</p>
+    <div class="compose-foot">
+      <button class="btn" id="hcCancel">Abbrechen</button>
+      <button class="btn primary" id="hcPost" disabled>${ic('share')}Veröffentlichen</button>
+    </div>
+  </div>`;
+}
+
+function renderCompose() {
+  const c = H.compose;
+  if (!c) return;
+  const list = $('#hcList');
+  list.innerHTML = c.items.map((it, i) => `<li class="row" data-ci="${i}">
+      <span class="slot">${i + 1}</span>
+      <button class="play${isPlaying(it.s.uid) ? ' playing' : ''}" aria-label="Anhören">${ic(isPlaying(it.s.uid) ? 'stop' : 'play')}</button>
+      <div class="meta"><input class="ci-name" value="${esc(it.s.name)}" maxlength="16" spellcheck="false" aria-label="Name"><div class="sub">${esc(it.from)} · ${catName(it.s.category)} · ${fmtSec(E.sampleDuration(it.s))}</div></div>
+      <button class="more ci-del" aria-label="Entfernen">${ic('x')}</button></li>`).join('')
+    || '<li class="empty-state small">Noch keine Samples – füge unten welche hinzu.</li>';
+  const bytes = c.items.reduce((a, it) => a + E.sampleBytes(it.s), 0);
+  const dur = c.items.reduce((a, it) => a + E.sampleDuration(it.s), 0);
+  $('#hcSum').textContent = c.items.length ? `${c.items.length} · ${fmtSec1(dur)} · ${fmtMB(bytes)}` : '';
+  validate();
+}
+function validate() {
+  const ok = H.compose && H.compose.items.length && $('#hcName').value.trim();
+  $('#hcPost').disabled = !ok;
+}
+
+function addItems(samples, from) {
+  for (const s of samples) H.compose.items.push({ s: { ...s, uid: E.newUid() }, from });
+  renderCompose();
+  if (samples.length) toast(`${samples.length} hinzugefügt`);
+}
+
+export function openCompose(initial = [], from = 'Bibliothek') {
+  if (!hubReady()) { switchTab('hub'); return; }
+  switchTab('hub');
+  H.compose = { items: [] };
+  $('#hubMain').hidden = true;
+  const box = $('#hubCompose');
+  box.hidden = false;
+  box.innerHTML = composeHtml();
+  $('#hcName').value = localStorage.getItem('hubName') || '';
+  $('#hcName').oninput = validate;
+  $('#hcCancel').onclick = closeCompose;
+  $('#hcPost').onclick = publish;
+  $$('.compose-add .tile', box).forEach((t) => { t.onclick = () => addFrom(t.dataset.src); });
+  const list = $('#hcList');
+  list.addEventListener('click', (e) => {
+    const li = e.target.closest('[data-ci]');
+    if (!li) return;
+    const it = H.compose.items[+li.dataset.ci];
+    if (e.target.closest('.ci-del')) { if (isPlaying(it.s.uid)) stopSample(); H.compose.items.splice(+li.dataset.ci, 1); renderCompose(); return; }
+    if (e.target.closest('.play')) { if (isPlaying(it.s.uid)) stopSample(); else playSample(it.s, renderCompose); renderCompose(); }
+  });
+  list.addEventListener('change', (e) => {
+    const li = e.target.closest('[data-ci]');
+    if (li && e.target.classList.contains('ci-name')) {
+      const it = H.compose.items[+li.dataset.ci];
+      it.s = { ...it.s, name: E.sanitizeName(e.target.value) || it.s.name };
+      e.target.value = it.s.name;
+    }
+  });
+  if (initial.length) addItems(initial, from); else renderCompose();
+  setNav();
+  window.scrollTo({ top: 0 });
+}
+function closeCompose() {
+  stopSample();
+  H.compose = null;
+  $('#hubCompose').hidden = true;
+  $('#hubCompose').innerHTML = '';
+  $('#hubMain').hidden = false;
+  setNav();
+}
+
+async function addFrom(src) {
+  if (src === 'device') {
+    const inp = $('#fileHub');
+    inp.onchange = async (e) => {
+      const fs = [...e.target.files]; e.target.value = '';
+      if (!fs.length) return;
+      const out = [], failed = [];
+      await busy('Lese Dateien …', async () => {
+        for (let i = 0; i < fs.length; i++) {
+          setBusyText(`Wandle um ${i + 1}/${fs.length}: ${fs[i].name}`);
+          try {
+            const dec = await decodeAudioFile(fs[i]);
+            let pcm = floatChannelsToInt16(dec.channels);
+            const cut = trailingSilenceCut(pcm, dec.channels.length, dec.rate);
+            if (!cut.silent && cut.newFrames < cut.frames) pcm = cutInt16(pcm, dec.channels.length, cut.newFrames, dec.rate);
+            const base = fs[i].name.replace(/\.[^.]+$/, '');
+            out.push(E.createSample({ pcm, rate: dec.rate, channels: dec.channels.length, name: base, osc: 501, category: O.guessCategory(base, E.CAT) }));
+          } catch (err) { failed.push(fs[i].name); }
+          await new Promise((r) => setTimeout(r, 0));
+        }
+      });
+      addItems(out, 'Gerät');
+      if (failed.length) alertDialog('Nicht lesbar', failed.map(esc).join('<br>'));
+    };
+    inp.click();
+    return;
+  }
+  if (src === 'all') {
+    if (!lib.loaded || !lib.samples.length) return alertDialog('Keine .all geöffnet', 'Öffne zuerst im Tab „Bibliothek“ deine e2sSample.all.');
+    const pre = new Set(getSelected().map((s) => s.uid));
+    const res = await pickDialog('Aus meiner .all', lib.samples.map((s) => ({ key: s.uid, label: esc(s.name), chip: s.osc, sub: fmtSec(E.sampleDuration(s)), on: pre.has(s.uid) })));
+    if (res) addItems(lib.samples.filter((s) => res.has(s.uid)), '.all');
+    return;
+  }
+  if (src === 'cutter') {
+    const { cutterLanes, lanesToSamples } = await import('./cutter.js');
+    const lanes = cutterLanes();
+    if (!lanes.length) return alertDialog('Cutter ist leer', 'Schneide zuerst im Tab „Cutter“ einen Ausschnitt.');
+    const res = await pickDialog('Aus dem Cutter', lanes.map((l) => ({ key: l.id, label: esc(l.name), chip: `${l.bars} T`, sub: l.sub, on: l.selected })));
+    if (res && res.size) addItems(await lanesToSamples([...res]), 'Cutter');
+  }
+}
+
+function pickDialog(title, items) {
+  return modal({
+    title,
+    html: `<div class="dup-list recv-list">${items.map((it, i) => `<label class="dup${it.on ? ' keep' : ''}"><input type="checkbox" data-i="${i}"${it.on ? ' checked' : ''}>
+        <span class="slot-chip">${it.chip}</span><span class="dup-name">${it.label}</span><span class="dup-tag">${it.sub}</span></label>`).join('')}</div>
+      <div class="row-between"><button class="btn small plain" id="pkAll">Alle</button><span class="muted small" id="pkInfo"></span></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Hinzufügen', cls: 'primary',
+      value: (b) => new Set($$('input[data-i]', b).filter((x) => x.checked).map((x) => items[+x.dataset.i].key)),
+    }],
+    onOpen: (b) => {
+      const upd = () => {
+        const n = $$('input[data-i]', b).filter((x) => x.checked).length;
+        $$('.dup', b).forEach((l) => l.classList.toggle('keep', l.querySelector('input').checked));
+        $('#pkInfo', b).textContent = `${n} ausgewählt`;
+        $('#pkAll', b).textContent = n === items.length ? 'Keine' : 'Alle';
+      };
+      $('.recv-list', b).addEventListener('change', upd);
+      $('#pkAll', b).onclick = () => { const all = $$('input[data-i]', b).every((x) => x.checked); $$('input[data-i]', b).forEach((x) => { x.checked = !all; }); upd(); };
+      upd();
+    },
+  });
+}
+
+async function publish() {
+  const c = H.compose;
+  const author = $('#hcName').value.trim().slice(0, 40);
+  const description = $('#hcDesc').value.trim().slice(0, 1000);
+  if (!c || !c.items.length || !author) return;
+  localStorage.setItem('hubName', author);
+  if (c.items.length > E.POINTER_COUNT) return alertDialog('Zu viele Samples', `Maximal ${E.POINTER_COUNT} Samples pro Post – teile sie auf mehrere Posts auf.`);
+  stopSample();
+  const samples = c.items.map((it, i) => ({ ...it.s, osc: i + 1 }));
+  const bytes = buildKit(samples);
+  if (bytes.length > MAX_FILE) return alertDialog('Post zu groß', `${fmtMB(bytes.length)} – maximal 50 MB pro Post. Teile die Samples auf mehrere Posts auf.`);
+  const id = uuid();
+  const file = `${id}.msmkit`;
+  const token = randomHex(24);
+  const row = {
+    id, author, description, file,
+    samples: samples.map((s) => ({ name: s.name, dur: Math.round(E.sampleDuration(s) * 100) / 100, cat: s.category, loop: !s.oneShot })),
+    sample_count: samples.length, bytes: bytes.length, delete_hash: await sha256hex(token),
+  };
+  const btn = $('#hcPost');
+  btn.disabled = true;
+  try {
+    await busy('Lade hoch …', async () => {
+      await uploadKit(file, bytes, (p) => setBusyText(`Lade hoch … ${Math.round(p * 100)} %`));
+      setBusyText('Veröffentliche …');
+      try {
+        await api('/rest/v1/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(row) });
+      } catch (e) { await removeKit(file); throw e; }
+    });
+  } catch (e) {
+    btn.disabled = false;
+    return alertDialog('Veröffentlichen fehlgeschlagen', esc(e.message === 'Failed to fetch' ? 'Keine Verbindung zum Sample Hub.' : e.message || String(e)));
+  }
+  saveToken(id, token);
+  closeCompose();
+  toast(`Veröffentlicht · ${samples.length} Sample${samples.length > 1 ? 's' : ''}`, 2600);
+  H.q = ''; $('#hubSearch').value = '';
+  reload();
+}
+
+// ---------------------------------------------------------------- Aufbau
+function setNav() {
+  if (!$('#tab-hub').classList.contains('active')) return;
+  $('#navTitle').textContent = H.compose ? 'Neuer Post' : 'Sample Hub';
+  $('#fileLabel').textContent = H.compose ? 'Samples mit allen teilen' : 'Samples der Community – anhören & übernehmen';
+}
+
+export function initHub(opts) {
+  switchTab = opts.switchTab;
+  const tab = $('#tab-hub');
+  if (!hubReady()) {
+    tab.innerHTML = `<div class="empty-state">
+      <div class="hero-icon">${ic('hub')}</div>
+      <h2>Sample Hub</h2>
+      <p>Hier teilt die Community Samples – anhören und mit einem Tipp in die eigene .all übernehmen.</p>
+      <p class="muted small">Der Hub ist für diese Installation noch nicht verbunden. Der Betreiber der App muss einmalig ein kostenloses Supabase-Projekt anlegen und es in <code>js/hub-config.js</code> eintragen (Anleitung in der README).</p>
+    </div>`;
+    return;
+  }
+  tab.innerHTML = `
+    <div id="hubMain">
+      <div class="filters hub-top">
+        <div class="searchbar"><svg class="i"><use href="#i-search"/></svg><input type="search" id="hubSearch" placeholder="Posts durchsuchen" autocomplete="off"></div>
+        <button class="btn primary" id="hubNew">${ic('plus')}Posten</button>
+      </div>
+      <div class="hub-loading" id="hubLoading" hidden><div class="spinner"></div></div>
+      <div id="hubFeed" class="hub-feed"></div>
+      <div class="hub-more"><button class="btn" id="hubMore" hidden>Mehr laden</button></div>
+    </div>
+    <div id="hubCompose" hidden></div>`;
+  $('#hubNew').onclick = () => openCompose();
+  $('#hubMore').onclick = loadPage;
+  let t = null;
+  $('#hubSearch').oninput = () => { clearTimeout(t); t = setTimeout(() => { H.q = $('#hubSearch').value.trim(); reload(); }, 350); };
+  const feed = $('#hubFeed');
+  feed.addEventListener('click', (e) => {
+    const card = e.target.closest('.post');
+    if (!card) return;
+    const p = H.posts.find((x) => x.id === card.dataset.id);
+    if (!p) return;
+    if (e.target.closest('.post-del')) return deletePost(p);
+    if (e.target.closest('.post-import-all')) return importPost(p, false);
+    if (e.target.closest('.post-import-sel')) return importPost(p, true);
+    if (e.target.closest('.post-expand')) { H.open.add(p.id); rerenderPost(p.id); return; }
+    const ps = e.target.closest('.ps');
+    if (!ps) return;
+    const i = +ps.dataset.i;
+    if (e.target.closest('.ps-play')) return playIdx(p, i);
+    const s = H.sel.get(p.id) || new Set();
+    if (s.has(i)) s.delete(i); else s.add(i);
+    H.sel.set(p.id, s);
+    rerenderPost(p.id);
+  });
+  // Weiterladen beim Scrollen ans Ende
+  window.addEventListener('scroll', () => {
+    if (!tab.classList.contains('active') || H.compose || H.done || H.loading || !H.loaded) return;
+    if (window.innerHeight + window.scrollY > document.body.scrollHeight - 600) loadPage();
+  }, { passive: true });
+}
+
+export function onHubShown() {
+  setNav();
+  if (hubReady() && !H.loaded && !H.loading) loadPage();
+}
+export function onHubHidden() { if (H.playing) { stopSample(); H.playing = null; } }
+
+/** Aus Bibliothek / Cutter: neuen Post mit diesen Samples beginnen */
+export function shareToHub(samples, from) {
+  if (!hubReady()) { switchTab('hub'); return; }
+  openCompose(samples, from);
+}
+export const _hub = H;
