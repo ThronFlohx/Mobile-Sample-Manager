@@ -46,7 +46,7 @@ const P = {
 
 // Klang der Hörbeispiele (Synth im Browser, keine echten Electribe-Sounds)
 const KICK = { start: 300, ende: 90, pitch: 0.02, decay: 0.05, drive: 0.5, klick: 0.8 };
-const BASS = { note: 'A1', laenge: 0.14, cutoff: 300, reso: 0.9, drive: 0.8, decay: 0.15, welle: 'sinus', fall: 12 };
+const BASS = { note: 'E1', laenge: 0.15, cutoff: 110, reso: 0.7, drive: 0.3, decay: 0.6, welle: 'sinus', fall: 4 };
 
 const SP = {
   kick: { name: 'Top Kick', sound: 'kick', steps: P.kick, params: KICK },
@@ -199,7 +199,7 @@ export const LEKTIONEN = [
             t: 'sound',
             titel: 'Vorher / nachher',
             varianten: [
-              { name: 'Saw Oszillator', sound: 'bass', params: { note: 'A2', laenge: 0.3, cutoff: 6000, reso: 1, drive: 0, decay: 0.4 }, text: 'unbearbeitet' },
+              { name: 'Saw Oszillator', sound: 'bass', params: { note: 'E2', laenge: 0.3, cutoff: 6000, reso: 1, drive: 0, decay: 0.4 }, text: 'unbearbeitet' },
               { name: 'Fertiger Bass', sound: 'bass', params: BASS, text: 'Pitch runter, LPF, IFX' },
             ],
           },
