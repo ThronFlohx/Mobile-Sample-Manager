@@ -31,7 +31,8 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Eigener Tab: Posts wie in einem Feed – oben der Name des Uploaders, darunter die Beschreibung, darunter alle Samples des Posts
 - Samples anhören, einzelne auswählen oder **alle importieren** – sie landen auf den nächsten freien Slots deiner `.all` (mit Speicherprüfung)
 - Posten mit beliebig vielen Samples (z. B. ganze Drumkits): vom Gerät (WAV/MP3 …, automatisch Mono 48 kHz), aus der eigenen `.all` oder aus dem Melodie-Cutter. Auch direkt über Auswahl → Mehr → „Im Sample Hub“ bzw. im Cutter „Im Sample Hub teilen“
-- Suche nach Name und Beschreibung, eigene Posts löschen (nur vom Gerät, das gepostet hat)
+- Suche nach Name und Beschreibung, eigene Posts löschen
+- **Hub-Schlüssel** (Schlüssel-Symbol im Hub): Daran erkennt die App die eigenen Posts. Wird er auf einem neuen Handy, in einem anderen Browser oder nach dem Löschen der App-Daten eingegeben, lassen sich die eigenen Posts dort wieder löschen. Technisch: Post-ID = Zufall + HMAC(Schlüssel, Zufall), Lösch-Token = HMAC(Schlüssel, ID); der Server speichert nur einen Hash des Tokens
 - **Verlustfreie Kompression:** Jedes Sample wird vor dem Hochladen bitgenau komprimiert (eigener Codec nach dem FLAC-Prinzip: Vorhersage + Rice-Codierung). Typisch 30–60 % kleiner, Drums oft noch mehr, ohne jeden Qualitätsverlust. Marker, Loop, Kategorie und +12 dB bleiben erhalten
 - Jedes Sample liegt als eigene Datei im Speicher: Beim Anhören wird nur dieses eine Sample geladen, das spart Datenvolumen
 

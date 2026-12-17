@@ -746,7 +746,16 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 
 /* ---------- Sample Hub ---------- */
 .hub-top { margin-top: 4px; }
-.hub-top .btn { flex: none; }
+.hub-top .btn, .hub-top .icon-btn { flex: none; }
+.hub-key {
+  margin: 14px 0 10px; padding: 14px 10px; border-radius: 14px; text-align: center;
+  font: 600 16px/1.5 ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.03em;
+  background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+  user-select: all; -webkit-user-select: all; overflow-wrap: normal; word-break: normal;
+}
+.hub-key-actions { display: flex; gap: 10px; justify-content: center; margin-bottom: 10px; }
+#hkIn { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; text-transform: uppercase; }
+.hk-err { color: var(--red, #ff6b6b); margin-top: 6px; }
 .hub-feed { display: grid; gap: 14px; margin-top: 16px; }
 .hub-loading { display: grid; place-items: center; padding: 50px 0; }
 .hub-more { display: flex; justify-content: center; margin: 18px 0 8px; }

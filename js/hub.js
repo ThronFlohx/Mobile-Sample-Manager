@@ -92,11 +92,65 @@ async function sha256hex(text) {
   return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 const randomHex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.toString(16).padStart(2, '0')).join('');
-const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${randomHex(4)}-${randomHex(2)}-4${randomHex(2).slice(1)}-a${randomHex(2).slice(1)}-${randomHex(6)}`);
 
+// ---------------------------------------------------------------- Hub-Schlüssel
+// Jede Person hat einen geheimen Schlüssel (128 Bit). Daraus werden abgeleitet:
+//  · die Post-ID: 64 Bit Zufall + 64 Bit HMAC(Schlüssel, Zufall) → eigene Posts sind ohne Server erkennbar
+//  · der Lösch-Token: HMAC(Schlüssel, ID) – der Server kennt nur dessen SHA-256 (delete_hash)
+// Wer den Schlüssel auf einem anderen Gerät eingibt, kann dort seine Posts wieder löschen.
+const B32 = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+function toB32(bytes) {
+  let bits = 0, val = 0, out = '';
+  for (const b of bytes) { val = ((val << 8) | b) & 0xffff; bits += 8; while (bits >= 5) { out += B32[(val >>> (bits - 5)) & 31]; bits -= 5; } }
+  if (bits) out += B32[(val << (5 - bits)) & 31];
+  return out;
+}
+const KEY_LEN = 26;
+/** Eingabe normalisieren (Leerzeichen, Bindestriche, Verwechsler O/I/L); null wenn ungültig */
+function parseKey(s) {
+  const k = String(s || '').toUpperCase().replace(/[\s-]/g, '').replace(/O/g, '0').replace(/[IL]/g, '1');
+  return k.length === KEY_LEN && [...k].every((c) => B32.includes(c)) ? k : null;
+}
+const fmtKey = (k) => k.match(/.{1,4}/g).join('-');
+const keyList = () => { try { const k = JSON.parse(localStorage.getItem('hubKeys') || '[]'); return Array.isArray(k) ? k.filter(parseKey) : []; } catch (e) { return []; } };
+function myKey() {
+  let k = keyList();
+  if (!k.length) { k = [toB32(crypto.getRandomValues(new Uint8Array(16)))]; localStorage.setItem('hubKeys', JSON.stringify(k)); }
+  return k[0];
+}
+/** Schlüssel übernehmen: wird der aktive (für neue Posts), ältere bleiben zum Erkennen gespeichert */
+function addKey(k) {
+  const list = [k, ...keyList().filter((x) => x !== k)];
+  localStorage.setItem('hubKeys', JSON.stringify(list));
+}
+const hmacKeys = new Map();
+async function hmacHex(key, msg) {
+  if (!hmacKeys.has(key)) hmacKeys.set(key, crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']));
+  const sig = await crypto.subtle.sign('HMAC', await hmacKeys.get(key), new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+async function newPostId(key) {
+  const nonce = randomHex(8);
+  const tag = (await hmacHex(key, 'own:' + nonce)).slice(0, 16);
+  const x = nonce + tag;
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
+}
+const deleteToken = (key, id) => hmacHex(key, 'del:' + String(id).toLowerCase());
+// Ältere Version: Token pro Post lokal gespeichert
 const myTokens = () => { try { return JSON.parse(localStorage.getItem('hubTokens') || '{}'); } catch (e) { return {}; } };
-const saveToken = (id, token) => { const t = myTokens(); t[id] = token; localStorage.setItem('hubTokens', JSON.stringify(t)); };
-const dropToken = (id) => { const t = myTokens(); delete t[id]; localStorage.setItem('hubTokens', JSON.stringify(t)); };
+const dropToken = (id) => { const t = myTokens(); if (!(id in t)) return; delete t[id]; localStorage.setItem('hubTokens', JSON.stringify(t)); };
+/** Lösch-Token, falls der Post von mir ist (sonst null) */
+async function ownerToken(p) {
+  const legacy = myTokens()[p.id];
+  if (legacy) return legacy;
+  const h = String(p.id).replace(/-/g, '').toLowerCase();
+  if (h.length !== 32) return null;
+  for (const k of keyList()) {
+    if ((await hmacHex(k, 'own:' + h.slice(0, 16))).slice(0, 16) === h.slice(16)) return deleteToken(k, p.id);
+  }
+  return null;
+}
+const markMine = (rows) => Promise.all(rows.map(async (p) => { p._tok = await ownerToken(p); }));
 
 /** Ein Sample eines Posts laden (nur diese eine Datei) */
 function getSample(post, i) {
@@ -131,7 +185,7 @@ function postHtml(p) {
   const open = H.open.has(p.id) || list.length <= PREVIEW_ROWS + 1;
   const shown = open ? list : list.slice(0, PREVIEW_ROWS);
   const totalSec = list.reduce((a, x) => a + (+x.dur || 0), 0);
-  const mine = !!myTokens()[p.id];
+  const mine = !!p._tok;
   const row = (x, i) => {
     const playing = H.playing && H.playing.id === p.id && H.playing.i === i;
     return `<li class="ps${sel.has(i) ? ' sel' : ''}" data-i="${i}">
@@ -185,6 +239,7 @@ async function loadPage() {
   H.loading = true; renderFeed();
   try {
     const rows = await fetchPosts({ q: H.q, offset: H.offset });
+    await markMine(rows);
     H.posts.push(...rows.filter((r) => !H.posts.some((p) => p.id === r.id)));
     H.offset += rows.length;
     H.done = rows.length < PAGE;
@@ -241,7 +296,7 @@ async function deletePost(p) {
   if (!(await confirmDialog('Post löschen?', `„${esc(p.description || p.author)}“ und alle ${p.sample_count} Samples werden aus dem Sample Hub entfernt.`, 'Löschen', true))) return;
   try {
     await busy('Lösche …', async () => {
-      const r = await api('/rest/v1/rpc/delete_post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: p.id, token: myTokens()[p.id] }) });
+      const r = await api('/rest/v1/rpc/delete_post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: p.id, token: p._tok }) });
       const folder = await r.json();
       if (!folder) throw new Error('Löschen nicht erlaubt.');
       await removeFiles(folder, p.samples.map((m) => m.f).filter(Boolean));
@@ -417,8 +472,10 @@ async function publish() {
   if (c.items.length > E.POINTER_COUNT) return alertDialog('Zu viele Samples', `Maximal ${E.POINTER_COUNT} Samples pro Post – teile sie auf mehrere Posts auf.`);
   stopSample();
   const samples = c.items.map((it) => it.s);
-  const id = uuid();
-  const token = randomHex(24);
+  const key = myKey();
+  const id = await newPostId(key);
+  const token = await deleteToken(key, id);
+  navigator.storage?.persist?.().catch(() => {});
   const tpl = E.fmtTemplateFrom(lib.samples) || E.fmtTemplateFrom(samples);
   const btn = $('#hcPost');
   btn.disabled = true;
@@ -458,12 +515,56 @@ async function publish() {
     btn.disabled = false;
     return alertDialog('Veröffentlichen fehlgeschlagen', esc(e.message === 'Failed to fetch' ? 'Keine Verbindung zum Sample Hub.' : e.message || String(e)));
   }
-  saveToken(id, token);
   closeCompose();
   const saved = H.saved ? Math.round(100 * (1 - H.saved.total / H.saved.raw)) : 0;
   toast(`Veröffentlicht · ${samples.length} Sample${samples.length > 1 ? 's' : ''}${saved > 0 ? ` · verlustfrei ${saved} % kleiner` : ''}`, 3200);
   H.q = ''; $('#hubSearch').value = '';
   reload();
+  // Einmalig an das Sichern des Schlüssels erinnern
+  if (!localStorage.getItem('hubKeySaved') && !localStorage.getItem('hubKeyAsked')) {
+    localStorage.setItem('hubKeyAsked', '1');
+    const ok = await confirmDialog('Hub-Schlüssel sichern?', 'Deine Posts kannst du nur löschen, solange die App dich erkennt. Nach einem Handywechsel oder dem Löschen der App-Daten brauchst du dafür deinen <b>Hub-Schlüssel</b>. Jetzt anzeigen und sichern?', 'Anzeigen');
+    if (ok) keyDialog();
+  }
+}
+
+/** Hub-Schlüssel anzeigen, sichern oder von einem anderen Gerät übernehmen */
+async function keyDialog() {
+  const k = myKey();
+  const others = keyList().length - 1;
+  const markSaved = () => localStorage.setItem('hubKeySaved', '1');
+  const res = await modal({
+    title: 'Dein Hub-Schlüssel',
+    html: `<p class="small">Daran erkennt die App deine Posts – nur damit kannst du sie löschen. Sichere ihn z. B. in deinen Notizen oder im Passwort-Manager. Auf einem neuen Handy, in einem anderen Browser oder nach dem Löschen der App-Daten gibst du ihn unten ein.</p>
+      <div class="hub-key" id="hkCode">${fmtKey(k).replace(/-/g, "-<wbr>")}</div>
+      <div class="hub-key-actions"><button class="btn" id="hkCopy">${ic('copy')}Kopieren</button>${navigator.share ? `<button class="btn" id="hkShare">${ic('share')}Teilen</button>` : ''}</div>
+      <p class="muted small">Gib ihn niemandem weiter – wer ihn hat, kann deine Posts löschen.</p>
+      <div class="form-row"><label for="hkIn">Schlüssel von einem anderen Gerät eingeben</label><input type="text" id="hkIn" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-…"></div>
+      <p class="small hk-err" id="hkErr" hidden>Das ist kein gültiger Hub-Schlüssel (26 Zeichen).</p>
+      ${others > 0 ? `<p class="muted small">Außerdem ${others === 1 ? 'ist 1 älterer Schlüssel' : `sind ${others} ältere Schlüssel`} gespeichert – deine Posts damit werden weiterhin erkannt.</p>` : ''}`,
+    buttons: [
+      { label: 'Schließen', value: null, cls: 'ghost' },
+      {
+        label: 'Übernehmen', cls: 'primary',
+        validate: (b) => { const v = b.querySelector('#hkIn').value.trim(); const ok = !v || !!parseKey(v); b.querySelector('#hkErr').hidden = ok; return ok; },
+        value: (b) => parseKey(b.querySelector('#hkIn').value),
+      },
+    ],
+    onOpen(body) {
+      body.querySelector('#hkCopy').onclick = async () => {
+        try { await navigator.clipboard.writeText(fmtKey(k)); markSaved(); toast('Hub-Schlüssel kopiert'); } catch (e) { toast('Kopieren nicht möglich – bitte abschreiben'); }
+      };
+      const sh = body.querySelector('#hkShare');
+      if (sh) sh.onclick = () => navigator.share({ title: 'Mein Hub-Schlüssel (Mobile Sample Manager)', text: fmtKey(k) }).then(markSaved).catch(() => {});
+    },
+  });
+  if (!res) return;
+  if (res === k) return toast('Das ist bereits dein Schlüssel');
+  addKey(res); markSaved();
+  await markMine(H.posts);
+  renderFeed();
+  const n = H.posts.filter((p) => p._tok).length;
+  toast(`Schlüssel übernommen${n ? ` · ${n} eigene${n > 1 ? '' : 'r'} Post${n > 1 ? 's' : ''} erkannt` : ''}`, 3000);
 }
 
 // ---------------------------------------------------------------- Aufbau
@@ -489,6 +590,7 @@ export function initHub(opts) {
     <div id="hubMain">
       <div class="filters hub-top">
         <div class="searchbar"><svg class="i"><use href="#i-search"/></svg><input type="search" id="hubSearch" placeholder="Posts durchsuchen" autocomplete="off"></div>
+        <button class="icon-btn" id="hubKey" aria-label="Mein Hub-Schlüssel" title="Mein Hub-Schlüssel">${ic('key')}</button>
         <button class="btn primary" id="hubNew">${ic('plus')}Posten</button>
       </div>
       <div class="hub-loading" id="hubLoading" hidden><div class="spinner"></div></div>
@@ -497,6 +599,7 @@ export function initHub(opts) {
     </div>
     <div id="hubCompose" hidden></div>`;
   $('#hubNew').onclick = () => openCompose();
+  $('#hubKey').onclick = keyDialog;
   $('#hubMore').onclick = loadPage;
   let t = null;
   $('#hubSearch').oninput = () => { clearTimeout(t); t = setTimeout(() => { H.q = $('#hubSearch').value.trim(); reload(); }, 350); };
