@@ -1,0 +1,11 @@
+{
+  "name": "mobile-sample-manager",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Web-App (PWA) für den Korg Electribe 2 Sampler: e2sSample.all bearbeiten, Loops schneiden & time-stretchen.",
+  "scripts": {
+    "test": "node tests/e2s.test.mjs && node tests/ops.test.mjs && node tests/dsp.test.mjs",
+    "start": "python3 -m http.server 8000"
+  }
+}

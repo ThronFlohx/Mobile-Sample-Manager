@@ -1,0 +1,647 @@
+// library.js — Tab "Bibliothek": Anzeige & Bearbeitung der e2sSample.all
+import * as E from './e2s.js';
+import * as O from './ops.js';
+import { trailingSilenceCut, cutInt16, computePeaks, floatChannelsToInt16, mixToMono, normalize, encodeWavInt16 } from './dsp.js';
+import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, getSavedSession, clearSavedSession } from './state.js';
+import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog } from './ui.js';
+import { playSample, stopSample, isPlaying, decodeAudioFile } from './audio.js';
+import { saveFile, canShareFiles, makeZip } from './store.js';
+
+const sel = new Set();
+let anchorUid = null;
+let addStartSlot = null;
+
+const catName = (id) => E.CATEGORIES[id] ?? 'User';
+const sampleByUid = (uid) => lib.samples.find((s) => s.uid === uid);
+const selectedSamples = () => lib.samples.filter((s) => sel.has(s.uid));
+
+export function initLibrary() {
+  $('#btnOpen').onclick = () => $('#fileAll').click();
+  $('#btnOpen2').onclick = () => $('#fileAll').click();
+  $('#fileAll').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+  $('#btnNew').onclick = newLibrary;
+  $('#btnAdd').onclick = () => { addStartSlot = null; $('#fileAudio').click(); };
+  $('#fileAudio').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addFiles(fs, addStartSlot); };
+  $('#btnExport').onclick = exportAll;
+  $('#btnUndo').onclick = () => { const l = undo(); if (l != null) toast('Rückgängig: ' + (l || 'Änderung')); };
+  $('#btnRedo').onclick = () => { const l = redo(); if (l != null) toast('Wiederholt: ' + (l || 'Änderung')); };
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || !$('#modal').hidden) return;
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? $('#btnRedo').click() : $('#btnUndo').click(); }
+    if (e.key === 'Delete' && sel.size && $('#tab-lib').classList.contains('active')) doAction('delete');
+  });
+  $('#search').oninput = render;
+  $('#showEmpty').onchange = render;
+  $('#btnSelectAll').onclick = () => {
+    const vis = visibleSamples();
+    const all = vis.length && vis.every((s) => sel.has(s.uid));
+    if (all) vis.forEach((s) => sel.delete(s.uid)); else vis.forEach((s) => sel.add(s.uid));
+    render();
+  };
+  $('#btnSelNone').onclick = () => { sel.clear(); render(); };
+  $$('#selBar [data-act]').forEach((b) => { b.onclick = () => doAction(b.dataset.act); });
+  initListEvents();
+  onChange(render);
+  window.addEventListener('beforeunload', (e) => { if (lib.dirty) { e.preventDefault(); e.returnValue = ''; } });
+  checkSavedSession();
+  render();
+}
+
+// ---------------------------------------------------------------- Laden / Neu / Export
+async function openFile(file) {
+  if (lib.loaded && lib.dirty && !(await confirmDialog('Neue Datei öffnen?', 'Nicht exportierte Änderungen gehen verloren.', 'Öffnen'))) return;
+  try {
+    await busy('Lese ' + file.name + ' …', async () => {
+      const buf = await file.arrayBuffer();
+      const { samples, errors } = E.parseAll(buf);
+      loadLibrary({ samples, fileName: file.name, fmtTpl: E.fmtTemplateFrom(samples) });
+      sel.clear();
+      $('#restoreBanner').hidden = true;
+      toast(samples.length + ' Samples geladen' + (errors ? ` (${errors} fehlerhaft übersprungen)` : ''));
+    });
+  } catch (err) {
+    alertDialog('Datei konnte nicht gelesen werden', esc(err.message || String(err)));
+  }
+}
+
+async function newLibrary() {
+  const ok = await confirmDialog('Neue leere Bibliothek',
+    `<div class="warn">Beim Import am Electribe ersetzt eine .all-Datei <b>alle</b> Samples auf dem Gerät. Eine neue, leere Bibliothek enthält nur die Samples, die du hier hinzufügst.</div>
+     Tipp: Meist ist es besser, die exportierte e2sSample.all vom Gerät zu öffnen und zu ergänzen.`, 'Leer anlegen');
+  if (!ok) return;
+  loadLibrary({ samples: [], fileName: 'e2sSample.all (neu)', fmtTpl: null });
+  sel.clear();
+  $('#restoreBanner').hidden = true;
+}
+
+export function ensureLibrary() {
+  if (!lib.loaded) loadLibrary({ samples: [], fileName: 'e2sSample.all (neu)', fmtTpl: null });
+}
+
+async function exportAll() {
+  const total = lib.samples.reduce((a, s) => a + E.sampleBytes(s), 0);
+  if (total > E.MAX_DATA_SIZE) {
+    const go = await confirmDialog('Speicher überschritten',
+      `Die Samples belegen ${fmtMB(total)}, der Electribe akzeptiert max. ${fmtMB(E.MAX_DATA_SIZE)}. Der Import am Gerät wird vermutlich fehlschlagen.<br><br>Tipp: „Stille kürzen“ oder Samples löschen.`, 'Trotzdem exportieren', true);
+    if (!go) return;
+  }
+  let bytes;
+  await busy('Baue e2sSample.all …', async () => { bytes = E.buildAll(lib.samples, lib.fmtTpl); });
+  let mode = 'download';
+  if (canShareFiles()) {
+    mode = await modal({
+      title: 'Exportieren',
+      html: `<p>e2sSample.all · ${fmtMB(bytes.length)} · ${lib.samples.length} Samples</p>
+             <p class="muted small">Auf dem Handy: „Teilen“ → „In Dateien sichern“ (iOS) bzw. Speicherort wählen. Die Datei muss auf der SD-Karte genau <b>e2sSample.all</b> heißen.</p>`,
+      buttons: [{ label: 'Herunterladen', value: 'download', cls: '' }, { label: 'Teilen / Sichern…', value: 'share', cls: 'primary' }],
+    });
+    if (!mode) return;
+  }
+  const res = await saveFile(bytes, 'e2sSample.all', 'application/octet-stream', { preferShare: mode === 'share' });
+  if (res !== 'aborted') { lib.dirty = false; renderHeader(); toast('Exportiert ✓'); }
+}
+
+async function checkSavedSession() {
+  const s = await getSavedSession();
+  if (!s || !s.samples || lib.loaded) return;
+  const d = new Date(s.savedAt);
+  $('#restoreText').textContent = `Letzte Sitzung: ${s.fileName} · ${s.samples.length} Samples · ${d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`;
+  $('#restoreBanner').hidden = false;
+  $('#btnRestore').onclick = () => {
+    loadLibrary({ samples: s.samples, fileName: s.fileName, fmtTpl: s.fmtTpl });
+    lib.dirty = true;
+    $('#restoreBanner').hidden = true;
+    render();
+    toast('Sitzung wiederhergestellt');
+  };
+  $('#btnRestoreDismiss').onclick = () => { $('#restoreBanner').hidden = true; clearSavedSession(); };
+}
+
+// ---------------------------------------------------------------- Samples hinzufügen
+export async function addFiles(files, startSlot) {
+  ensureLibrary();
+  const free = O.countFreeSlots(lib.samples);
+  if (!free) return alertDialog('Kein Platz', 'Alle Slots sind belegt.');
+  const start = startSlot ?? O.firstFreeSlot(lib.samples);
+  const catOpts = `<option value="auto">Automatisch (aus Dateiname)</option>` + E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
+  const opts = await modal({
+    title: files.length === 1 ? '1 Sample hinzufügen' : files.length + ' Samples hinzufügen',
+    html: `
+      <div class="form-row"><label>Ab Slot (nächste freie Slots werden genutzt)</label><input type="number" id="addSlot" value="${start}" min="19" max="999"></div>
+      <div class="form-row"><label>Kategorie</label><select id="addCat">${catOpts}</select></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="addMono" checked> In Mono umwandeln (halber Speicher)</label></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="addNorm"> Normalisieren</label></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="addTrim" checked> Stille am Ende kürzen</label></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="addLoop"> Als Loop abspielen</label></div>
+      <div class="muted small">${free} Slots frei.</div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Hinzufügen', cls: 'primary',
+      value: (b) => ({ slot: +$('#addSlot', b).value, cat: $('#addCat', b).value, mono: $('#addMono', b).checked, norm: $('#addNorm', b).checked, trim: $('#addTrim', b).checked, loop: $('#addLoop', b).checked }),
+    }],
+  });
+  if (!opts) return;
+  const slots = O.freeSlots(lib.samples, opts.slot || start, files.length);
+  const added = [];
+  const failed = [];
+  await busy('Importiere…', async () => {
+    for (let i = 0; i < files.length && i < slots.length; i++) {
+      const f = files[i];
+      setBusyText(`Importiere ${i + 1}/${files.length}: ${f.name}`);
+      try {
+        const dec = await decodeAudioFile(f);
+        let chs = dec.channels;
+        if (opts.mono && chs.length > 1) chs = [mixToMono(chs)];
+        if (opts.norm) chs = normalize(chs);
+        let pcm = floatChannelsToInt16(chs);
+        if (opts.trim) {
+          const cut = trailingSilenceCut(pcm, chs.length, dec.rate);
+          if (!cut.silent && cut.newFrames < cut.frames) pcm = cutInt16(pcm, chs.length, cut.newFrames, dec.rate);
+        }
+        const base = f.name.replace(/\.[^.]+$/, '');
+        const category = opts.cat === 'auto' ? O.guessCategory(base, E.CAT) : +opts.cat;
+        added.push(E.createSample({ pcm, rate: dec.rate, channels: chs.length, name: base, osc: slots[i], category, loop: opts.loop }));
+      } catch (err) {
+        failed.push(f.name);
+      }
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  });
+  if (added.length) {
+    commit([...lib.samples, ...added], added.length + ' Samples hinzugefügt');
+    sel.clear(); added.forEach((s) => sel.add(s.uid));
+    render();
+    scrollToUid(added[0].uid);
+  }
+  const skipped = files.length - slots.length;
+  let msg = `${added.length} hinzugefügt`;
+  if (failed.length) msg += `, ${failed.length} fehlgeschlagen`;
+  if (skipped > 0) msg += `, ${skipped} ohne freien Slot`;
+  if (failed.length) alertDialog('Import', esc(msg) + '<br><br><span class="muted small">Nicht lesbar: ' + esc(failed.join(', ')) + '</span>');
+  else toast(msg);
+}
+
+/** Wird von der Loop-Werkstatt genutzt */
+export function addSampleObject(sample) {
+  ensureLibrary();
+  const existing = lib.samples.find((s) => s.osc === sample.osc);
+  const rest = lib.samples.filter((s) => s.osc !== sample.osc);
+  commit([...rest, sample], existing ? `Slot ${sample.osc} ersetzt` : `Sample auf Slot ${sample.osc}`);
+  sel.clear(); sel.add(sample.uid);
+  render();
+}
+
+// ---------------------------------------------------------------- Rendering
+function visibleSamples() {
+  const q = $('#search').value.trim().toLowerCase();
+  if (!q) return lib.samples;
+  return lib.samples.filter((s) => s.name.toLowerCase().includes(q) || String(s.osc) === q || catName(s.category).toLowerCase().includes(q));
+}
+
+function renderHeader() {
+  const count = lib.samples.length;
+  $('#fileLabel').textContent = lib.loaded ? `${lib.fileName} · ${count} Samples${lib.dirty ? ' · geändert' : ''}` : 'Keine Datei geladen';
+  $('#btnUndo').disabled = !canUndo();
+  $('#btnRedo').disabled = !canRedo();
+}
+
+const peakCache = new WeakMap();
+let observer = null;
+function drawThumb(cv) {
+  const s = sampleByUid(cv.dataset.uid);
+  if (!s) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const w = cv.clientWidth || 80, h = cv.clientHeight || 30;
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  let pk = peakCache.get(s.pcm);
+  if (!pk || pk.mins.length !== cv.width) { pk = computePeaks(s.pcm, cv.width, s.channels); peakCache.set(s.pcm, pk); }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, cv.width, cv.height);
+  g.fillStyle = s.plus12db ? '#ffb02b' : '#ff6a2b';
+  const mid = cv.height / 2;
+  const amp = s.plus12db ? 4 : 1;
+  for (let x = 0; x < cv.width; x++) {
+    const a = Math.max(-1, pk.mins[x] * amp), b = Math.min(1, pk.maxs[x] * amp);
+    const y0 = mid - b * mid, y1 = mid - a * mid;
+    g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
+  }
+}
+
+function rowHtml(s) {
+  const dur = E.sampleDuration(s);
+  const badges = (s.plus12db ? '<span class="badge gain">+12dB</span>' : '') + (!s.oneShot ? '<span class="badge loop">LOOP</span>' : '') + (s.channels === 2 ? '<span class="badge st">ST</span>' : '');
+  return `<li class="row${sel.has(s.uid) ? ' sel' : ''}" data-uid="${s.uid}" data-osc="${s.osc}">
+    <span class="handle" title="Ziehen zum Verschieben">⋮⋮</span>
+    <span class="chk"></span>
+    <span class="slot">${s.osc}</span>
+    <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${isPlaying(s.uid) ? '■' : '▶'}</button>
+    <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}${badges}</div>
+      <div class="sub">${catName(s.category)} · ${fmtSec(dur)} · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz</div></div>
+    <canvas class="wave" data-uid="${s.uid}"></canvas>
+    <button class="more" aria-label="Details">⋯</button>
+  </li>`;
+}
+const emptyRowHtml = (osc) => `<li class="row empty" data-osc="${osc}"><span class="handle"></span><span class="slot">${osc}</span><span class="muted">leer</span><button class="btn small ghost add-here" data-add="${osc}">＋ Sample</button></li>`;
+
+export function render() {
+  renderHeader();
+  const has = lib.loaded;
+  $('#emptyState').hidden = has;
+  $('#libBar').hidden = !has;
+  $('#btnAdd').disabled = !has;
+  $('#btnExport').disabled = !has;
+  // Auswahl bereinigen
+  const uids = new Set(lib.samples.map((s) => s.uid));
+  for (const u of [...sel]) if (!uids.has(u)) sel.delete(u);
+
+  const total = lib.samples.reduce((a, s) => a + E.sampleBytes(s), 0);
+  const pct = Math.min(100, (total / E.MAX_DATA_SIZE) * 100);
+  $('#memFill').style.width = pct + '%';
+  $('#memFill').classList.toggle('full', total > E.MAX_DATA_SIZE);
+  $('#memText').textContent = `${fmtMB(total)} / ${fmtMB(E.MAX_DATA_SIZE)} · ${O.countFreeSlots(lib.samples)} Slots frei`;
+
+  const list = $('#list');
+  if (!has) { list.innerHTML = ''; updateSelBar(); return; }
+  const showEmpty = $('#showEmpty').checked && !$('#search').value.trim();
+  let html = '';
+  if (showEmpty) {
+    const byOsc = new Map(lib.samples.map((s) => [s.osc, s]));
+    const oscs = new Set([...E.allUserSlots(), ...lib.samples.map((s) => s.osc)]);
+    for (const osc of [...oscs].sort((a, b) => a - b)) html += byOsc.has(osc) ? rowHtml(byOsc.get(osc)) : emptyRowHtml(osc);
+  } else {
+    const vis = visibleSamples();
+    html = vis.map(rowHtml).join('');
+    if (!vis.length) html = `<li class="empty-state">${lib.samples.length ? 'Keine Treffer.' : 'Noch keine Samples. Tippe auf „＋ Samples“.'}</li>`;
+  }
+  list.innerHTML = html;
+  if (observer) observer.disconnect();
+  observer = new IntersectionObserver((entries) => {
+    for (const en of entries) if (en.isIntersecting) { drawThumb(en.target); observer.unobserve(en.target); }
+  }, { rootMargin: '200px' });
+  $$('canvas.wave', list).forEach((c) => observer.observe(c));
+  updateSelBar();
+}
+
+function updateSelBar() {
+  const n = sel.size;
+  $('#selBar').hidden = n === 0 || !$('#tab-lib').classList.contains('active');
+  document.body.classList.toggle('has-sel', !$('#selBar').hidden);
+  $('#selCount').textContent = n === 1 ? '1 ausgewählt' : `${n} ausgewählt`;
+  const ss = selectedSamples();
+  const gainBtn = $('#selBar [data-act=gain]');
+  gainBtn.textContent = ss.length && ss.every((s) => s.plus12db) ? '+12 dB aus' : '+12 dB an';
+  const loopBtn = $('#selBar [data-act=loop]');
+  loopBtn.textContent = ss.length && ss.every((s) => !s.oneShot) ? '↻ Loop aus' : '↻ Loop an';
+}
+export function refreshSelBar() { updateSelBar(); }
+
+function scrollToUid(uid) {
+  const el = $(`#list [data-uid="${uid}"]`);
+  if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
+// ---------------------------------------------------------------- Listen-Interaktion
+function toggleSel(uid, range = false) {
+  if (range && anchorUid && sampleByUid(anchorUid)) {
+    const vis = $('#showEmpty').checked ? lib.samples : visibleSamples();
+    const a = vis.findIndex((s) => s.uid === anchorUid), b = vis.findIndex((s) => s.uid === uid);
+    if (a >= 0 && b >= 0) {
+      const [x, y] = a < b ? [a, b] : [b, a];
+      for (let i = x; i <= y; i++) sel.add(vis[i].uid);
+      render();
+      return;
+    }
+  }
+  if (sel.has(uid)) sel.delete(uid); else sel.add(uid);
+  anchorUid = uid;
+  render();
+}
+
+function initListEvents() {
+  const list = $('#list');
+  let pressTimer = null, pressStart = null, longPressed = false;
+
+  list.addEventListener('click', (e) => {
+    const row = e.target.closest('.row');
+    if (!row) return;
+    const addBtn = e.target.closest('[data-add]');
+    if (addBtn) { addStartSlot = +addBtn.dataset.add; $('#fileAudio').click(); return; }
+    const uid = row.dataset.uid;
+    if (!uid) return;
+    if (e.target.closest('.play')) { togglePlay(uid); return; }
+    if (e.target.closest('.more')) { openDetails(uid); return; }
+    if (e.target.closest('.handle')) return;
+    if (longPressed) { longPressed = false; return; }
+    toggleSel(uid, e.shiftKey);
+  });
+
+  // Langes Drücken = Bereichsauswahl
+  list.addEventListener('pointerdown', (e) => {
+    const row = e.target.closest('.row[data-uid]');
+    if (!row || e.target.closest('.handle, .play, .more')) return;
+    longPressed = false;
+    pressStart = { x: e.clientX, y: e.clientY };
+    clearTimeout(pressTimer);
+    pressTimer = setTimeout(() => {
+      longPressed = true;
+      if (navigator.vibrate) navigator.vibrate(15);
+      const uid = row.dataset.uid;
+      if (anchorUid && anchorUid !== uid) toggleSel(uid, true);
+      else { sel.add(uid); anchorUid = uid; render(); }
+      toast('Bereich ausgewählt');
+    }, 520);
+  });
+  const cancelPress = (e) => {
+    if (!pressStart) return;
+    if (e.type === 'pointermove' && Math.hypot(e.clientX - pressStart.x, e.clientY - pressStart.y) < 10) return;
+    clearTimeout(pressTimer); pressStart = null;
+  };
+  list.addEventListener('pointermove', cancelPress);
+  list.addEventListener('pointerup', cancelPress);
+  list.addEventListener('pointercancel', cancelPress);
+  list.addEventListener('contextmenu', (e) => { if (e.target.closest('.row')) e.preventDefault(); });
+
+  // Drag & Drop am Griff
+  list.addEventListener('pointerdown', (e) => {
+    const handle = e.target.closest('.handle');
+    const row = handle && handle.closest('.row[data-uid]');
+    if (!row) return;
+    e.preventDefault();
+    startDrag(row, e);
+  });
+}
+
+function startDrag(row, e) {
+  const uid = row.dataset.uid;
+  const moving = sel.has(uid) ? new Set(sel) : new Set([uid]);
+  const rows = $$('#list .row').filter((r) => moving.has(r.dataset.uid));
+  rows.forEach((r) => r.classList.add('dragging'));
+  let target = null;
+  let scrollV = 0;
+  const scroller = setInterval(() => { if (scrollV) window.scrollBy(0, scrollV); }, 16);
+  const clearMarks = () => $$('#list .drop-before, #list .drop-on').forEach((r) => r.classList.remove('drop-before', 'drop-on'));
+  const onMove = (ev) => {
+    const y = ev.clientY;
+    scrollV = y < 110 ? -12 : y > window.innerHeight - 170 ? 12 : 0;
+    const el = document.elementFromPoint(ev.clientX, y);
+    const r = el && el.closest('#list .row');
+    clearMarks();
+    target = null;
+    if (!r || moving.has(r.dataset.uid)) return;
+    if (r.classList.contains('empty')) { r.classList.add('drop-on'); target = { osc: +r.dataset.osc }; return; }
+    const rect = r.getBoundingClientRect();
+    const after = y > rect.top + rect.height / 2;
+    if (after) {
+      const next = r.nextElementSibling;
+      if (next && next.classList.contains('row')) next.classList.add('drop-before');
+      else r.classList.add('drop-on');
+    } else r.classList.add('drop-before');
+    target = { uid: r.dataset.uid, after };
+  };
+  const onUp = () => {
+    clearInterval(scroller);
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onUp);
+    window.removeEventListener('pointercancel', onUp);
+    clearMarks();
+    rows.forEach((r) => r.classList.remove('dragging'));
+    if (!target) return;
+    try {
+      const next = target.osc ? O.rippleMove(lib.samples, moving, target.osc) : O.reorderTo(lib.samples, moving, target.uid, target.after);
+      commit(next, 'Verschoben');
+      toast(moving.size === 1 ? 'Verschoben' : `${moving.size} Samples verschoben`);
+    } catch (err) { toast(err.message); }
+  };
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  window.addEventListener('pointercancel', onUp);
+}
+
+function togglePlay(uid) {
+  if (isPlaying(uid)) { stopSample(); return; }
+  const s = sampleByUid(uid);
+  const setBtn = (on) => {
+    const b = $(`#list [data-uid="${uid}"] .play`);
+    if (b) { b.classList.toggle('playing', on); b.textContent = on ? '■' : '▶'; }
+  };
+  playSample(s, () => setBtn(false));
+  setBtn(true);
+}
+
+// ---------------------------------------------------------------- Detail-Ansicht
+async function openDetails(uid) {
+  const s = sampleByUid(uid);
+  if (!s) return;
+  const catOpts = E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === s.category ? ' selected' : ''}>${c.name}</option>`).join('');
+  const res = await modal({
+    title: `Slot ${s.osc}`,
+    html: `
+      <div class="form-row"><label>Name (max. 16 Zeichen)</label><input type="text" id="dName" maxlength="16" value="${esc(s.name)}" autocomplete="off"></div>
+      <div class="form-row"><label>Kategorie</label><select id="dCat">${catOpts}</select></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="dGain"${s.plus12db ? ' checked' : ''}> +12 dB (Amp-Boost wie im Sample-Edit)</label></div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="dLoop"${!s.oneShot ? ' checked' : ''}> Loop (statt One-Shot)</label></div>
+      <div class="info-grid">
+        <span>Länge</span><span>${fmtSec(E.sampleDuration(s))}</span>
+        <span>Format</span><span>${s.rate} Hz · ${s.channels === 2 ? 'Stereo' : 'Mono'} · 16 Bit</span>
+        <span>Größe</span><span>${fmtMB(E.sampleBytes(s))}</span>
+      </div>
+      <div class="inline wrap">
+        <button class="btn small" id="dPlay">▶ Abspielen</button>
+        <button class="btn small" id="dTrim">✂ Stille kürzen</button>
+        <button class="btn small" id="dWav">💾 Als WAV</button>
+        <button class="btn small" id="dMove">⇅ Slot ändern</button>
+        <button class="btn small danger" id="dDel">🗑 Löschen</button>
+      </div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Speichern', cls: 'primary',
+      value: (b) => ({ name: $('#dName', b).value, cat: +$('#dCat', b).value, gain: $('#dGain', b).checked, loop: $('#dLoop', b).checked }),
+    }],
+    onOpen: (b, close) => {
+      $('#dPlay', b).onclick = () => (isPlaying(uid) ? stopSample() : playSample({ ...s, plus12db: $('#dGain', b).checked }));
+      const only = (act) => () => { close(null); sel.clear(); sel.add(uid); render(); doAction(act); };
+      $('#dTrim', b).onclick = only('trim');
+      $('#dWav', b).onclick = only('wav');
+      $('#dMove', b).onclick = only('move');
+      $('#dDel', b).onclick = only('delete');
+    },
+  });
+  stopSample();
+  if (!res) return;
+  let n = { ...s, name: E.sanitizeName(res.name), category: res.cat, plus12db: res.gain };
+  if (res.loop !== !s.oneShot) n = E.setLoopMode(n, res.loop);
+  if (n.name === s.name && n.category === s.category && n.plus12db === s.plus12db && n.oneShot === s.oneShot) return;
+  commit(lib.samples.map((x) => (x.uid === uid ? n : x)), 'Sample bearbeitet');
+}
+
+// ---------------------------------------------------------------- Aktionen auf Auswahl
+async function doAction(act) {
+  const ss = selectedSamples();
+  if (!ss.length) return;
+  const uids = new Set(ss.map((s) => s.uid));
+  switch (act) {
+    case 'up':
+    case 'down':
+      commit(O.shiftSelection(lib.samples, uids, act === 'up' ? -1 : 1), 'Verschoben');
+      requestAnimationFrame(() => scrollToUid(ss[act === 'up' ? 0 : ss.length - 1].uid));
+      break;
+    case 'move': return actMove(ss, uids);
+    case 'rename': return actRename(ss, uids);
+    case 'sort': return actSort(ss, uids);
+    case 'gain': {
+      const on = !ss.every((s) => s.plus12db);
+      commit(lib.samples.map((s) => (uids.has(s.uid) ? { ...s, plus12db: on } : s)), on ? '+12 dB an' : '+12 dB aus');
+      toast(`+12 dB ${on ? 'aktiviert' : 'deaktiviert'} für ${ss.length} Sample${ss.length > 1 ? 's' : ''}`);
+      break;
+    }
+    case 'loop': {
+      const on = !ss.every((s) => !s.oneShot);
+      commit(lib.samples.map((s) => (uids.has(s.uid) ? E.setLoopMode(s, on) : s)), on ? 'Loop an' : 'Loop aus');
+      toast(on ? 'Loop aktiviert' : 'One-Shot aktiviert');
+      break;
+    }
+    case 'trim': return actTrim(ss, uids);
+    case 'category': return actCategory(ss, uids);
+    case 'wav': return actWav(ss);
+    case 'delete': {
+      const ok = await confirmDialog(ss.length === 1 ? 'Sample löschen?' : `${ss.length} Samples löschen?`,
+        `<div class="preview-list">${ss.slice(0, 50).map((s) => `<div><span>${s.osc}</span><span>${esc(s.name)}</span></div>`).join('')}${ss.length > 50 ? '<div class="dim">…</div>' : ''}</div>
+         <p class="muted small">Rückgängig machen ist möglich (↶).</p>`, 'Löschen', true);
+      if (!ok) return;
+      stopSample();
+      commit(lib.samples.filter((s) => !uids.has(s.uid)), `${ss.length} gelöscht`);
+      sel.clear();
+      render();
+      toast(`${ss.length} gelöscht`);
+      break;
+    }
+  }
+}
+
+async function actMove(ss, uids) {
+  const first = ss[0].osc;
+  const res = await modal({
+    title: ss.length === 1 ? `„${ss[0].name}“ verschieben` : `${ss.length} Samples verschieben`,
+    html: `
+      <div class="form-row"><label>Ziel-Slot (erster Slot des Blocks)</label><input type="number" id="mvSlot" value="${first}" min="19" max="999"></div>
+      <div class="form-row radio-list">
+        <label><input type="radio" name="mvMode" value="insert" checked><span>Einfügen<small>Belegte Slots rücken nach hinten bis zur nächsten Lücke.</small></span></label>
+        <label><input type="radio" name="mvMode" value="swap"><span>Tauschen<small>Samples am Ziel wandern auf die alten Slots.</small></span></label>
+      </div>
+      <div class="muted small" id="mvInfo"></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Verschieben', cls: 'primary',
+      value: (b) => ({ slot: +$('#mvSlot', b).value, mode: $('input[name=mvMode]:checked', b).value }),
+    }],
+    onOpen: (b) => {
+      const upd = () => {
+        const v = +$('#mvSlot', b).value;
+        $('#mvInfo', b).textContent = E.isUserSlot(v) ? (ss.length > 1 ? `Belegt danach ${ss.length} Slots ab ${v} (in aktueller Reihenfolge).` : '') : 'Erlaubte Slots: 19–421 und 501–999 – es wird der nächste gültige genommen.';
+      };
+      $('#mvSlot', b).oninput = upd; upd();
+    },
+  });
+  if (!res || !res.slot) return;
+  try {
+    const next = res.mode === 'swap' ? O.swapMove(lib.samples, uids, res.slot) : O.rippleMove(lib.samples, uids, res.slot);
+    commit(next, 'Verschoben');
+    requestAnimationFrame(() => scrollToUid(ss[0].uid));
+    toast('Verschoben');
+  } catch (err) { alertDialog('Verschieben nicht möglich', esc(err.message)); }
+}
+
+async function actRename(ss, uids) {
+  const multi = ss.length > 1;
+  const res = await modal({
+    title: multi ? `${ss.length} Samples umbenennen` : 'Umbenennen',
+    html: `
+      <div class="form-row"><label>${multi ? 'Basis-Name (wird durchnummeriert)' : 'Name'}</label><input type="text" id="rnName" maxlength="16" value="${esc(multi ? '' : ss[0].name)}" placeholder="${multi ? 'z. B. Snare' : ''}" autocomplete="off"></div>
+      ${multi ? `<div class="form-row"><label>Start-Nummer</label><input type="number" id="rnStart" value="1" min="0" max="999"></div>
+      <div class="form-row"><label>Vorschau (Reihenfolge von oben nach unten)</label><div class="preview-list" id="rnPrev"></div></div>` : ''}
+      <div class="muted small">Max. 16 Zeichen, nur ASCII (Umlaute werden umgeschrieben).</div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Umbenennen', cls: 'primary',
+      value: (b) => ({ name: $('#rnName', b).value, start: multi ? +$('#rnStart', b).value : 1 }),
+    }],
+    onOpen: (b) => {
+      if (!multi) return;
+      const upd = () => {
+        const names = O.batchNames($('#rnName', b).value || 'Sample', ss.length, +$('#rnStart', b).value || 0);
+        $('#rnPrev', b).innerHTML = ss.map((s, i) => `<div><span class="dim">${s.osc} ${esc(s.name)}</span><span>→ ${esc(names[i])}</span></div>`).join('');
+      };
+      $('#rnName', b).oninput = upd; $('#rnStart', b).oninput = upd; upd();
+    },
+  });
+  if (!res || !res.name.trim()) return;
+  commit(O.renameMany(lib.samples, uids, res.name, res.start), 'Umbenannt');
+  toast(multi ? `${ss.length} Samples umbenannt` : 'Umbenannt');
+}
+
+async function actSort(ss, uids) {
+  let scope = uids;
+  let scopeLabel = `${ss.length} ausgewählte Samples`;
+  if (ss.length < 2) { scope = new Set(lib.samples.map((s) => s.uid)); scopeLabel = `alle ${lib.samples.length} Samples`; }
+  const res = await modal({
+    title: 'Sortieren',
+    html: `<p class="muted small">Gilt für ${scopeLabel}. Die Samples werden auf ihre bisherigen Slots neu verteilt.</p>
+      <div class="form-row radio-list">${Object.entries(O.SORT_KEYS).map(([k, v], i) => `<label><input type="radio" name="sortKey" value="${k}"${i === 0 ? ' checked' : ''}> ${v.label}</label>`).join('')}</div>
+      <div class="form-row"><label class="toggle"><input type="checkbox" id="sortCompact"> Lücken schließen (lückenlos ab erstem Slot)</label></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Sortieren', cls: 'primary',
+      value: (b) => ({ key: $('input[name=sortKey]:checked', b).value, compact: $('#sortCompact', b).checked }),
+    }],
+  });
+  if (!res) return;
+  try {
+    commit(O.sortSamples(lib.samples, scope, res.key, res.compact), 'Sortiert');
+    toast('Sortiert');
+  } catch (err) { alertDialog('Sortieren nicht möglich', esc(err.message)); }
+}
+
+async function actTrim(ss, uids) {
+  const compute = (db) => ss.map((s) => ({ s, ...trailingSilenceCut(s.pcm, s.channels, s.rate, { thresholdDb: db }) }))
+    .filter((r) => !r.silent && r.frames - r.newFrames > r.s.rate * 0.02);
+  let rows = compute(-60);
+  const res = await modal({
+    title: 'Stille am Ende kürzen',
+    html: `<div class="form-row"><label>Als „Stille“ gilt alles leiser als</label>
+        <select id="trDb"><option value="-70">−70 dB (sehr vorsichtig)</option><option value="-60" selected>−60 dB (empfohlen)</option><option value="-50">−50 dB</option><option value="-40">−40 dB (aggressiv)</option></select></div>
+      <div class="form-row"><label>Vorschau</label><div class="preview-list" id="trPrev"></div></div>
+      <div class="muted small" id="trSum"></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Kürzen', cls: 'primary', value: (b) => +$('#trDb', b).value }],
+    onOpen: (b) => {
+      const upd = () => {
+        rows = compute(+$('#trDb', b).value);
+        $('#trPrev', b).innerHTML = rows.length
+          ? rows.map((r) => `<div><span>${r.s.osc} ${esc(r.s.name)}</span><span class="dim">${fmtSec(r.frames / r.s.rate)} → ${fmtSec(r.newFrames / r.s.rate)}</span></div>`).join('')
+          : '<div class="dim">Nichts zu kürzen – die Samples enden bereits ohne Stille.</div>';
+        const saved = rows.reduce((a, r) => a + (r.frames - r.newFrames) * r.s.channels * 2, 0);
+        $('#trSum', b).textContent = rows.length ? `${rows.length} von ${ss.length} Samples · spart ${fmtMB(saved)}` : '';
+      };
+      $('#trDb', b).onchange = upd; upd();
+    },
+  });
+  if (res == null || !rows.length) return;
+  const map = new Map(rows.map((r) => [r.s.uid, E.withNewPcm(r.s, cutInt16(r.s.pcm, r.s.channels, r.newFrames, r.s.rate))]));
+  commit(lib.samples.map((s) => map.get(s.uid) || s), 'Stille gekürzt');
+  toast(`${rows.length} Sample${rows.length > 1 ? 's' : ''} gekürzt`);
+}
+
+async function actCategory(ss, uids) {
+  const cur = ss[0].category;
+  const res = await modal({
+    title: 'Kategorie setzen',
+    html: `<div class="form-row"><select id="catSel">${E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === cur ? ' selected' : ''}>${c.name}</option>`).join('')}</select></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Übernehmen', cls: 'primary', value: (b) => +$('#catSel', b).value }],
+  });
+  if (res == null) return;
+  commit(lib.samples.map((s) => (uids.has(s.uid) ? { ...s, category: res } : s)), 'Kategorie');
+  toast('Kategorie: ' + catName(res));
+}
+
+const safeFile = (s) => `${String(s.osc).padStart(3, '0')}_${(s.name || 'sample').replace(/[^\w\- ]+/g, '_').trim()}.wav`;
+async function actWav(ss) {
+  const wavOf = (s) => encodeWavInt16(s.pcm, s.rate, s.channels);
+  if (ss.length === 1) { await saveFile(wavOf(ss[0]), safeFile(ss[0]), 'audio/wav'); return; }
+  let zip;
+  await busy('Packe ZIP…', async () => { zip = makeZip(ss.map((s) => ({ name: safeFile(s), data: wavOf(s) }))); });
+  await saveFile(zip, 'electribe-samples.zip', 'application/zip');
+}

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Mobile Sample Manager</title>
+  <meta name="description" content="Sample-Manager für den Korg Electribe 2 Sampler: e2sSample.all bearbeiten, Loops schneiden & time-stretchen.">
+  <meta name="theme-color" content="#14161c">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Sample Mgr">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <img src="icons/icon.svg" alt="" class="logo">
+    <div class="titles">
+      <h1>Mobile Sample Manager</h1>
+      <div class="subtitle" id="fileLabel">Keine Datei geladen</div>
+    </div>
+    <div class="top-actions">
+      <button class="icon-btn" id="btnUndo" title="Rückgängig" aria-label="Rückgängig" disabled>↶</button>
+      <button class="icon-btn" id="btnRedo" title="Wiederholen" aria-label="Wiederholen" disabled>↷</button>
+    </div>
+  </header>
+
+  <main>
+    <!-- ============================== BIBLIOTHEK ============================== -->
+    <section class="tab active" id="tab-lib" aria-label="Bibliothek">
+      <div class="toolbar">
+        <button class="btn" id="btnOpen">📂 Öffnen</button>
+        <button class="btn" id="btnAdd" disabled>＋ Samples</button>
+        <button class="btn" id="btnNew">✚ Neu</button>
+        <button class="btn primary" id="btnExport" disabled>⬇ Exportieren</button>
+        <input type="file" id="fileAll" hidden>
+        <input type="file" id="fileAudio" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
+      </div>
+
+      <div class="restore" id="restoreBanner" hidden>
+        <span id="restoreText">Letzte Sitzung gefunden.</span>
+        <button class="btn small primary" id="btnRestore">Wiederherstellen</button>
+        <button class="btn small ghost" id="btnRestoreDismiss">Verwerfen</button>
+      </div>
+
+      <div class="libbar" id="libBar" hidden>
+        <div class="memory" title="Belegter Sample-Speicher">
+          <div class="membar"><span id="memFill"></span></div>
+          <span id="memText">0 MB</span>
+        </div>
+        <div class="filters">
+          <input type="search" id="search" placeholder="Suchen…" autocomplete="off">
+          <label class="toggle"><input type="checkbox" id="showEmpty"> Leere Slots</label>
+          <button class="btn small ghost" id="btnSelectAll">Alle wählen</button>
+        </div>
+      </div>
+
+      <div class="empty-state" id="emptyState">
+        <div class="big-icon">🎛️</div>
+        <h2>e2sSample.all öffnen</h2>
+        <p>Exportiere am Electribe 2 Sampler alle Samples auf die SD-Karte und öffne hier die Datei <b>e2sSample.all</b>
+          (liegt meist im Ordner <code>KORG/electribe</code>).</p>
+        <p><button class="btn primary" id="btnOpen2">📂 Datei öffnen</button></p>
+        <p class="hint">Alles läuft lokal in deinem Browser – es wird nichts hochgeladen.</p>
+      </div>
+
+      <ul class="list" id="list"></ul>
+    </section>
+
+    <!-- ============================== LOOP-WERKSTATT ============================== -->
+    <section class="tab" id="tab-loop" aria-label="Loop-Werkstatt">
+      <div class="card">
+        <div class="row-between">
+          <div>
+            <h2>Loop-Werkstatt</h2>
+            <div class="muted" id="loopFileLabel">Importiere einen Song oder Ausschnitt (WAV, MP3, M4A …)</div>
+          </div>
+          <button class="btn primary" id="btnLoopImport">🎵 Importieren</button>
+          <input type="file" id="fileLoop" hidden accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
+        </div>
+      </div>
+
+      <div id="loopEditor" hidden>
+        <div class="card">
+          <div class="grid2">
+            <div class="field">
+              <label for="srcBpm">Original-BPM</label>
+              <div class="inline">
+                <input type="number" id="srcBpm" inputmode="decimal" step="0.1" min="30" max="300">
+                <button class="btn small" id="bpmHalf" title="Halbieren">÷2</button>
+                <button class="btn small" id="bpmDouble" title="Verdoppeln">×2</button>
+              </div>
+              <div class="inline" style="margin-top:6px">
+                <button class="btn small" id="btnDetect">🔍 Erkennen</button>
+                <button class="btn small" id="btnTap">👆 Tap</button>
+              </div>
+              <div class="muted small" id="bpmInfo"></div>
+            </div>
+            <div class="field">
+              <label for="targetBpm">Ziel-BPM</label>
+              <input type="number" id="targetBpm" inputmode="decimal" step="0.1" min="30" max="300">
+              <div class="muted small" id="stretchInfo"></div>
+              <label style="margin-top:8px">Länge</label>
+              <div class="seg" id="barsSeg">
+                <button data-bars="1">1 Takt</button><button data-bars="2">2 Takte</button><button data-bars="4" class="on">4 Takte</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row-between">
+            <label>Übersicht <span class="muted small">(tippen = Ausschnitt setzen)</span></label>
+            <label class="toggle small"><input type="checkbox" id="snapGrid" checked> Am Beat-Raster einrasten</label>
+          </div>
+          <canvas class="wavecanvas overview" id="cvOverview"></canvas>
+          <label>Ausschnitt <span class="muted small">(ziehen = fein verschieben)</span></label>
+          <canvas class="wavecanvas detail" id="cvDetail"></canvas>
+          <div class="nudges">
+            <button class="btn small" data-nudge="-bar">« Takt</button>
+            <button class="btn small" data-nudge="-beat">‹ Beat</button>
+            <button class="btn small" data-nudge="-10ms">−10 ms</button>
+            <button class="btn small" data-nudge="+10ms">+10 ms</button>
+            <button class="btn small" data-nudge="+beat">Beat ›</button>
+            <button class="btn small" data-nudge="+bar">Takt »</button>
+          </div>
+          <div class="nudges">
+            <button class="btn small" id="btnSnapOnset" title="Start auf den nächsten Anschlag setzen">⚡ Auf Transient</button>
+            <button class="btn small" id="btnGridHere" title="Beat-Raster am Ausschnitt-Start ausrichten">▦ Raster hierher</button>
+            <span class="muted small" id="regionInfo"></span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="grid2">
+            <div class="field">
+              <label for="stretchMode">Algorithmus</label>
+              <select id="stretchMode">
+                <option value="pv">Melodisch (Phase-Vocoder)</option>
+                <option value="wsola">Rhythmisch / Drums (WSOLA)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="xfMs">Loop-Übergang glätten: <span id="xfLabel">10 ms</span></label>
+              <input type="range" id="xfMs" min="0" max="80" step="1" value="10">
+            </div>
+          </div>
+          <div class="inline wrap">
+            <label class="toggle"><input type="checkbox" id="optMono" checked> Mono (spart Speicher)</label>
+            <label class="toggle"><input type="checkbox" id="optNorm"> Normalisieren</label>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="transport">
+            <button class="btn" id="btnPlayOrig">▶ Original-Loop</button>
+            <button class="btn primary" id="btnPlayResult">▶ Ergebnis-Loop</button>
+            <button class="btn" id="btnStop">■ Stop</button>
+          </div>
+          <div class="inline wrap">
+            <label class="toggle"><input type="checkbox" id="metroOn" checked> Metronom</label>
+            <input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke">
+            <span class="beat-dots" id="beatDots"><i></i><i></i><i></i><i></i></span>
+          </div>
+          <div class="muted small" id="resultInfo"></div>
+        </div>
+
+        <div class="card">
+          <div class="transport">
+            <button class="btn primary" id="btnToAll">➜ In .all übertragen</button>
+            <button class="btn" id="btnSaveWav">💾 WAV speichern</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============================== INFO ============================== -->
+    <section class="tab" id="tab-info" aria-label="Info">
+      <div class="card prose">
+        <h2>So funktioniert's</h2>
+        <ol>
+          <li><b>Am Electribe:</b> im Data-Utility-Menü <i>Export All Samples</i> auf die SD-Karte ausführen. Es entsteht <code>e2sSample.all</code>.</li>
+          <li>Datei hier öffnen (📂). Alles passiert lokal – keine Uploads.</li>
+          <li>Samples bearbeiten: antippen = auswählen, unten erscheint die Aktionsleiste.</li>
+          <li><b>⬇ Exportieren</b> – Datei muss auf der SD-Karte wieder genau <code>e2sSample.all</code> heißen (Browser hängen manchmal „(1)“ an – umbenennen!).</li>
+          <li>Am Electribe: <i>Import All Samples</i> (ebenfalls im Data-Utility-Menü). Achtung: Das ersetzt alle Samples auf dem Gerät.</li>
+        </ol>
+        <h3>Tipps</h3>
+        <ul>
+          <li><b>Mehrfachauswahl:</b> Antippen wählt einzeln. Lange drücken (oder Shift-Klick) wählt den Bereich bis zur letzten Auswahl.</li>
+          <li><b>Neu anordnen:</b> Am Griff <span class="kbd">⋮⋮</span> ziehen, mit ▲▼ schieben oder „Verschieben nach Slot …“. Andere Samples rücken automatisch nach, Lücken bleiben erhalten.</li>
+          <li><b>Umbenennen mehrerer:</b> z. B. „Snare“ → Snare 1, Snare 2 … (von oben nach unten).</li>
+          <li><b>+12 dB</b> setzt das gleiche Flag wie im Sample-Edit des Electribe (Vorhören klingt entsprechend lauter).</li>
+          <li><b>Stille kürzen</b> schneidet leise Enden ab und spart Speicher (max. ~25 MB für alle Samples).</li>
+          <li>Slots: 19–421 (ersetzen Werks-Samples) und 501–999 (User).</li>
+        </ul>
+        <h3>App installieren</h3>
+        <ul>
+          <li><b>iPhone/iPad (Safari):</b> Teilen-Symbol → „Zum Home-Bildschirm“.</li>
+          <li><b>Android (Chrome):</b> Menü ⋮ → „App installieren“ / „Zum Startbildschirm hinzufügen“.</li>
+          <li>Danach funktioniert die App auch offline.</li>
+          <li>Auf dem iPhone: Stummschalter aus, sonst ist die Vorschau evtl. lautlos.</li>
+        </ul>
+        <p class="muted small">Inoffizielles Fan-Tool, nicht mit KORG verbunden. Mach vor dem Import aufs Gerät immer ein Backup deiner Original-Datei.</p>
+        <p class="muted small" id="versionLabel"></p>
+      </div>
+    </section>
+  </main>
+
+  <!-- Aktionsleiste bei Auswahl -->
+  <div class="selbar" id="selBar" hidden>
+    <div class="selhead">
+      <span id="selCount">0 ausgewählt</span>
+      <button class="btn small ghost" id="btnSelNone">✕ Aufheben</button>
+    </div>
+    <div class="selactions">
+      <button data-act="up" title="Nach oben">▲</button>
+      <button data-act="down" title="Nach unten">▼</button>
+      <button data-act="move">⇅ Verschieben</button>
+      <button data-act="rename">✎ Umbenennen</button>
+      <button data-act="sort">⇵ Sortieren</button>
+      <button data-act="gain">+12 dB</button>
+      <button data-act="trim">✂ Stille kürzen</button>
+      <button data-act="category">🏷 Kategorie</button>
+      <button data-act="loop">↻ Loop</button>
+      <button data-act="wav">💾 WAV</button>
+      <button data-act="delete" class="danger">🗑 Löschen</button>
+    </div>
+  </div>
+
+  <nav class="tabbar">
+    <button data-tab="lib" class="on"><span>🎚️</span>Bibliothek</button>
+    <button data-tab="loop"><span>🔁</span>Loop-Werkstatt</button>
+    <button data-tab="info"><span>ℹ️</span>Info</button>
+  </nav>
+
+  <div class="modal-backdrop" id="modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true">
+      <h3 id="modalTitle"></h3>
+      <div id="modalBody"></div>
+      <div class="modal-buttons" id="modalButtons"></div>
+    </div>
+  </div>
+  <div class="busy" id="busy" hidden><div class="spinner"></div><div id="busyText">Bitte warten…</div></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
