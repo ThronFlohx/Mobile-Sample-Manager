@@ -88,7 +88,7 @@ async function exportAll() {
   const total = lib.samples.reduce((a, s) => a + E.sampleBytes(s), 0);
   if (total > E.MAX_DATA_SIZE) {
     const go = await confirmDialog('Speicher überschritten',
-      `Die Samples belegen ${fmtMB(total)}, der Electribe akzeptiert max. ${fmtMB(E.MAX_DATA_SIZE)}. Der Import am Gerät wird vermutlich fehlschlagen.<br><br>Tipp: „Stille kürzen“ oder Samples löschen.`, 'Trotzdem exportieren', true);
+      `Die Samples belegen ${fmtSec1(E.bytesToSec(total))} (${fmtMB(total)}), der Electribe akzeptiert max. ${Math.floor(E.MAX_SECONDS)} s (${fmtMB(E.MAX_DATA_SIZE)}). Der Import am Gerät wird vermutlich fehlschlagen.<br><br>Tipp: „Stille kürzen“ oder Samples löschen.`, 'Trotzdem exportieren', true);
     if (!go) return;
   }
   let bytes;
@@ -267,12 +267,7 @@ export function render() {
   const uids = new Set(lib.samples.map((s) => s.uid));
   for (const u of [...sel]) if (!uids.has(u)) sel.delete(u);
 
-  const total = lib.samples.reduce((a, s) => a + E.sampleBytes(s), 0);
-  const pct = Math.min(100, (total / E.MAX_DATA_SIZE) * 100);
-  $('#memFill').style.width = pct + '%';
-  $('#memFill').classList.toggle('full', total > E.MAX_DATA_SIZE);
-  $('#memFill').classList.toggle('warn', total > E.MAX_DATA_SIZE * 0.85 && total <= E.MAX_DATA_SIZE);
-  $('#memText').textContent = `${fmtMB(total)} / ${fmtMB(E.MAX_DATA_SIZE)} · ${O.countFreeSlots(lib.samples)} Slots frei`;
+  renderMemory();
 
   const list = $('#list');
   if (!has) { list.innerHTML = ''; updateSelBar(); return; }
@@ -296,13 +291,35 @@ export function render() {
   updateSelBar();
 }
 
+/** Speicheranzeige: freie Sekunden (wie Korg: Mono, 48 kHz) + Anteil der Auswahl */
+function renderMemory() {
+  const total = E.totalBytes(lib.samples);
+  const selBytes = E.totalBytes(selectedSamples());
+  const usedSec = E.bytesToSec(total);
+  const freeSec = E.MAX_SECONDS - usedSec;
+  const full = total > E.MAX_DATA_SIZE, warn = !full && total > E.MAX_DATA_SIZE * 0.85;
+  const pctAll = Math.min(100, (total / E.MAX_DATA_SIZE) * 100);
+  const pctSel = Math.min(pctAll, (selBytes / E.MAX_DATA_SIZE) * 100);
+  const fill = $('#memFill'), selFill = $('#memSel');
+  fill.style.width = pctAll - pctSel + '%';
+  selFill.style.width = pctSel + '%';
+  for (const el of [fill, $('#memFree')]) { el.classList.toggle('full', full); el.classList.toggle('warn', warn); }
+  $('#memFree').textContent = full ? `${fmtSec1(-freeSec)} zu viel` : `${fmtSec1(freeSec)} frei`;
+  $('#memTotal').textContent = `von ${Math.floor(E.MAX_SECONDS)} s · Mono 48 kHz`;
+  const selTxt = selBytes ? ` · Auswahl ${fmtSec1(E.bytesToSec(selBytes))}` : '';
+  $('#memText').textContent = `${fmtSec1(usedSec)} belegt${selTxt} · ${O.countFreeSlots(lib.samples)} Slots frei`;
+}
+const fmtSec1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
+
 function updateSelBar() {
   const n = sel.size;
   $('#selBar').hidden = n === 0 || !$('#tab-lib').classList.contains('active');
   document.body.classList.toggle('has-sel', !$('#selBar').hidden);
-  $('#selCount').textContent = n === 1 ? '1 ausgewählt' : `${n} ausgewählt`;
-  if (lib.loaded) updateSelectAllLabel();
   const ss = selectedSamples();
+  const selSec = E.bytesToSec(E.totalBytes(ss));
+  $('#selCount').textContent = (n === 1 ? '1 ausgewählt' : `${n} ausgewählt`) + (n ? ` · ${fmtSec1(selSec)}` : '');
+  if (lib.loaded) renderMemory();
+  if (lib.loaded) updateSelectAllLabel();
   $('#selBar [data-act=gain] .lbl').textContent = ss.length && ss.every((s) => s.plus12db) ? '+12 dB aus' : '+12 dB an';
   $('#selBar [data-act=loop] .lbl').textContent = ss.length && ss.every((s) => !s.oneShot) ? 'One-Shot' : 'Loop';
 }

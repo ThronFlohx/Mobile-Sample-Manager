@@ -98,9 +98,13 @@
       </div>
 
       <div class="libbar" id="libBar" hidden>
-        <div class="memory" title="Belegter Sample-Speicher">
-          <div class="membar"><span id="memFill"></span></div>
-          <span id="memText">0 MB</span>
+        <div class="memcard" title="Sample-Speicher des Electribe (max. ca. 25 MB)">
+          <div class="memhead">
+            <span class="memfree" id="memFree">–</span>
+            <span class="memtotal" id="memTotal"></span>
+          </div>
+          <div class="membar"><span id="memFill"></span><span id="memSel"></span></div>
+          <div class="memsub"><span id="memText"></span></div>
         </div>
         <div class="searchbar">
           <svg class="i"><use href="#i-search"/></svg>
@@ -193,6 +197,13 @@
         <div class="group buttons-group">
           <button class="cell action" id="btnBulkAll"><svg class="i"><use href="#i-arrow-in"/></svg><span>In e2sSample.all übernehmen</span><span class="count" id="bulkCount"></span></button>
           <button class="cell action" id="btnBulkWav"><svg class="i"><use href="#i-download"/></svg><span>Als WAV exportieren</span></button>
+          <div class="cell mem-cell">
+            <div class="cell-label">
+              <div class="row-between"><span>Speicher in der .all</span><span class="value" id="cutMemText"></span></div>
+              <div class="membar"><span id="cutMemUsed"></span><span id="cutMemNeed"></span></div>
+              <div class="muted small" id="cutMemSub"></div>
+            </div>
+          </div>
         </div>
       </div>
     </section>

@@ -16,6 +16,11 @@ export const ESLI_SIZE = 1172;
 /** Max. Gesamt-Audiodaten, die die Firmware akzeptiert (~25 MiB). */
 export const MAX_DATA_SIZE = 26214396;
 export const NAME_MAX = 16;
+/** Korg gibt die Kapazität in Sekunden an (Mono, 48 kHz, 16 Bit ≈ 270 s). */
+export const SEC_BYTES = 48000 * 2;
+export const MAX_SECONDS = MAX_DATA_SIZE / SEC_BYTES;
+export const bytesToSec = (b) => b / SEC_BYTES;
+export const totalBytes = (samples) => samples.reduce((a, s) => a + s.pcm.length * 2, 0);
 
 // OSC-Nummern (1-basiert, wie am Gerät angezeigt). Intern: index = osc - 1.
 export const SLOT_RANGES = [

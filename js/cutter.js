@@ -4,7 +4,7 @@ import * as E from './e2s.js';
 import * as O from './ops.js';
 import { detectBpm, nearestOnset, mixToMono, computePeaks, renderLoop, floatChannelsToInt16, encodeWav } from './dsp.js';
 import { decodeAudioFile, bufferFromChannels, LoopPlayer, stopSample } from './audio.js';
-import { lib } from './state.js';
+import { lib, onChange } from './state.js';
 import { addSampleObjects } from './library.js';
 import { $, $$, esc, fmtSec, fmtNum, toast, busy, setBusyText, modal, alertDialog, confirmDialog, ic, switchRow } from './ui.js';
 import { saveFile, makeZip } from './store.js';
@@ -59,6 +59,7 @@ export function initCutter(opts) {
     $$('#beatDots i').forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); });
   };
   initLaneEvents();
+  onChange(() => { if (C.lanes.length) updateFooter(); });
   window.addEventListener('resize', () => { for (const l of C.lanes) drawLane(l); });
 }
 
@@ -301,6 +302,28 @@ function updateFooter() {
   $('#btnBulkWav').disabled = !n;
   $('#btnPlayMix').disabled = !n;
   $('#mixInfo').textContent = n ? `${n} Spur${n > 1 ? 'en' : ''} · ${fmtNum(C.targetBpm)} BPM` : 'Keine Spur ausgewählt';
+  updateMemory();
+}
+
+/** Wie viel Platz die ausgewählten Spuren in der .all brauchen würden */
+function laneBytes(l) {
+  const src = srcOf(l);
+  const ch = $('#optMono').checked ? 1 : src.chs.length;
+  return Math.round(((l.bars * 4 * 60) / C.targetBpm) * src.rate) * ch * 2;
+}
+function updateMemory() {
+  const s1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
+  const used = E.totalBytes(lib.samples);
+  const need = C.lanes.filter((l) => l.selected).reduce((a, l) => a + laneBytes(l), 0);
+  const free = E.MAX_DATA_SIZE - used;
+  const over = need > free;
+  $('#cutMemUsed').style.width = Math.min(100, (used / E.MAX_DATA_SIZE) * 100) + '%';
+  const needEl = $('#cutMemNeed');
+  needEl.style.width = Math.min(100 - Math.min(100, (used / E.MAX_DATA_SIZE) * 100), (need / E.MAX_DATA_SIZE) * 100) + '%';
+  needEl.classList.toggle('over', over);
+  $('#cutMemText').textContent = `${s1(Math.max(0, E.bytesToSec(free)))} frei`;
+  $('#cutMemSub').textContent = (lib.loaded ? '' : 'Noch keine .all geöffnet · ')
+    + (need ? `Ausgewählte Spuren brauchen ${s1(E.bytesToSec(need))}${over ? ' – passt nicht mehr!' : ` · danach ${s1(E.bytesToSec(free - need))} frei`}` : 'Keine Spur ausgewählt');
 }
 
 function setActive(id) {
