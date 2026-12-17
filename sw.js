@@ -1,5 +1,5 @@
 // Service Worker: macht die App offline-fähig (App-Shell-Cache).
-const CACHE = 'msm-v1.11.0';
+const CACHE = 'msm-v1.11.1';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/app.js', 'js/e2s.js', 'js/dsp.js', 'js/ops.js', 'js/ui.js', 'js/audio.js', 'js/store.js', 'js/state.js', 'js/library.js', 'js/cutter.js', 'js/pitch.js', 'js/glass.js',

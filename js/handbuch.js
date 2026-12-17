@@ -68,7 +68,7 @@ function updateSubtitle() {
   $('#fileLabel').textContent = G.view === 'article' && a
     ? `${l.titel} · ${ARTEN[a.art]?.label || ''}`
     : G.view === 'lesson' && l
-      ? `Lektion ${LEKTIONEN.indexOf(l) + 1} von ${LEKTIONEN.length} · ${l.artikel.length} Artikel`
+      ? `Lektion ${LEKTIONEN.indexOf(l) + 1} von ${LEKTIONEN.length}${l.artikel.length ? ` · ${l.artikel.length} Artikel` : ''}`
       : HANDBUCH.untertitel;
 }
 
@@ -84,6 +84,7 @@ function render() {
   root.querySelectorAll('[data-mount]').forEach((el) => mounts.push(el));
   if (G.active) requestAnimationFrame(mountVisible);
   updateSubtitle();
+  requestAnimationFrame(() => root.querySelector('.hb-chips .lchip.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
   if (G.view === 'article' && a) watchEnd(l, a);
 }
 
@@ -109,19 +110,19 @@ function homeHtml() {
         <div class="hero-icon sm"><svg class="i"><use href="#i-book"/></svg></div>
         <div><div class="hb-hero-title">${esc(HANDBUCH.titel)}</div><div class="muted small">${esc(HANDBUCH.untertitel)}</div></div>
       </div>
-      <p class="hb-hero-text">${esc(HANDBUCH.intro)}</p>
-      <div class="hb-prog"><span style="width:${tot ? (done / tot) * 100 : 0}%"></span></div>
-      <div class="muted small">${done ? `${done} von ${tot} Artikeln gelesen` : `${LEKTIONEN.length} Lektionen · ${tot} Artikel`}</div>
+      ${HANDBUCH.intro ? `<p class="hb-hero-text">${esc(HANDBUCH.intro)}</p>` : ''}
+      ${tot ? `<div class="hb-prog"><span style="width:${(done / tot) * 100}%"></span></div>
+      <div class="muted small">${done ? `${done} von ${tot} Artikeln gelesen` : `${LEKTIONEN.length} Lektionen · ${tot} Artikel`}</div>` : `<div class="muted small hb-hero-count">${LEKTIONEN.length} Lektionen · Inhalte folgen</div>`}
     </div>
     <div class="group-title">Lektionen</div>
     <div class="hb-lessons">
       ${LEKTIONEN.map((l, i) => `
         <button class="hb-lesson" data-act="lesson" data-l="${l.id}" style="--c:${l.farbe}">
           <span class="hb-lesson-glow"></span>
-          <span class="hb-lesson-top"><span class="hb-licon">${ic(l.icon)}</span>${ring(lessonRead(l), l.artikel.length, l.farbe)}</span>
+          <span class="hb-lesson-top"><span class="hb-licon">${ic(l.icon)}</span>${l.artikel.length ? ring(lessonRead(l), l.artikel.length, l.farbe) : ''}</span>
           <span class="hb-lnum">Lektion ${i + 1}</span>
           <span class="hb-ltitle">${esc(l.titel)}</span>
-          <span class="hb-lsub">${esc(l.untertitel)}</span>
+          <span class="hb-lsub">${l.untertitel ? esc(l.untertitel) : l.artikel.length ? `${l.artikel.length} Artikel` : 'Inhalte folgen'}</span>
           ${dotsHtml(l.vorschau)}
         </button>`).join('')}
     </div>`;
@@ -138,12 +139,13 @@ function lessonHtml(l) {
     <div class="card hb-lhero" style="--c:${l.farbe}">
       <div class="hb-lhero-top">
         <span class="hb-licon big">${ic(l.icon)}</span>
-        <div><div class="hb-lnum">Lektion ${LEKTIONEN.indexOf(l) + 1}</div><h2>${esc(l.titel)}</h2><div class="muted small">${esc(l.untertitel)}</div></div>
-        ${ring(lessonRead(l), l.artikel.length, l.farbe)}
+        <div><div class="hb-lnum">Lektion ${LEKTIONEN.indexOf(l) + 1}</div><h2>${esc(l.titel)}</h2>${l.untertitel ? `<div class="muted small">${esc(l.untertitel)}</div>` : ''}</div>
+        ${l.artikel.length ? ring(lessonRead(l), l.artikel.length, l.farbe) : ''}
       </div>
       ${l.vorschau ? `<div class="hb-lhero-pat">${patternHtml({ ...l.vorschau, kompakt: true }, 'v')}</div>` : ''}
     </div>
     <div class="group-title">Artikel</div>
+    ${l.artikel.length ? '' : `<div class="hb-empty" style="--c:${l.farbe}">${ic('book')}<b>Noch keine Artikel</b><span>Die Artikel zu dieser Lektion folgen bald.</span></div>`}
     <div class="hb-alist">
       ${l.artikel.map((a, i) => {
         const art = ARTEN[a.art] || { label: a.art, icon: 'info' };

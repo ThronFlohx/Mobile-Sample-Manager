@@ -16,7 +16,7 @@ for (const l of LEKTIONEN) {
   check(l.id && !ids.has(l.id), `${w}: id fehlt/doppelt`); ids.add(l.id);
   check(l.titel && /^#[0-9a-f]{6}$/i.test(l.farbe), `${w}: titel/farbe`);
   check(hasIcon(l.icon), `${w}: Symbol i-${l.icon} fehlt in index.html`);
-  check(Array.isArray(l.artikel) && l.artikel.length, `${w}: keine Artikel`);
+  check(Array.isArray(l.artikel), `${w}: artikel muss eine Liste sein`);
   const aids = new Set();
   for (const a of l.artikel) {
     const wa = `${w}/${a.id}`;

@@ -973,7 +973,7 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 .hb-lessons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .hb-lesson {
   position: relative; overflow: hidden; text-align: left; border: none; cursor: pointer; color: var(--label);
-  border-radius: var(--r); padding: 14px 14px 13px; display: flex; flex-direction: column; gap: 2px; min-height: 172px;
+  border-radius: var(--r); padding: 14px 14px 13px; display: flex; flex-direction: column; gap: 2px; min-height: 150px;
   background: linear-gradient(160deg, color-mix(in srgb, var(--c) 24%, transparent), rgba(255, 255, 255, 0.03) 62%);
   box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 32%, transparent);
   animation: pop 0.5s var(--spring) both; transition: transform 0.35s var(--spring), box-shadow 0.3s;
@@ -1038,6 +1038,11 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 .hb-akind em { font-style: normal; text-transform: none; letter-spacing: 0; color: var(--label3); font-weight: 600; margin-left: 4px; padding: 1px 7px; border-radius: 999px; background: var(--fill2); }
 .hb-akind.big { font-size: 12px; }
 .hb-chev { color: var(--label3); width: 18px; height: 18px; }
+.hb-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 4px; padding: 30px 20px; border-radius: var(--r); border: 1.5px dashed color-mix(in srgb, var(--c) 35%, transparent); background: color-mix(in srgb, var(--c) 5%, transparent); }
+.hb-empty .i { width: 30px; height: 30px; color: var(--c); margin-bottom: 6px; }
+.hb-empty span { font-size: 13.5px; color: var(--label2); }
+.hb-hero-count { margin-top: 14px; }
+.hb-lesson .hb-lsub { margin-top: auto; padding-top: 6px; }
 
 /* Artikel */
 .hb-article { display: flex; flex-direction: column; gap: 14px; }
