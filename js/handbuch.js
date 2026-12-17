@@ -1,0 +1,523 @@
+// handbuch.js — Tab „Handbuch“: Anfänger-Handbuch für Hardtekk auf der Electribe 2 Sampler.
+// Drei Ebenen: Übersicht (Lektionen) → Lektion (Artikel) → Artikel (Bausteine mit Visualisierungen).
+// Der Inhalt steht in handbuch-inhalt.js, die Hörbeispiele erzeugt handbuch-synth.js.
+import { HANDBUCH, LEKTIONEN, ARTEN } from './handbuch-inhalt.js';
+import { renderPattern, renderSound, parseSteps, parseNotes, midiToName, play, stopAll, playingOwner } from './handbuch-synth.js';
+import { computePeaks } from './dsp.js';
+import { stopSample } from './audio.js';
+import { $, $$, esc, ic } from './ui.js';
+
+const G = { view: 'home', l: null, a: null, active: false, depth: 0 };
+const SOUND_COLORS = { kick: '#ff5a52', snare: '#34d77b', clap: '#2fd6b4', hat: '#64d2ff', offenehat: '#4d8dff', bass: '#ffa53d', lead: '#b57cff', melo: '#b57cff' };
+const colorOf = (sp, i) => sp.farbe || SOUND_COLORS[sp.sound] || ['#ff5a52', '#ffa53d', '#34d77b', '#64d2ff', '#b57cff'][i % 5];
+
+// ---------------------------------------------------------------- Gelesen-Status
+const READ_KEY = 'msm.handbuch.gelesen';
+let read = new Set();
+try { read = new Set(JSON.parse(localStorage.getItem(READ_KEY) || '[]')); } catch (e) { /* leer */ }
+const rkey = (l, a) => `${l.id}/${a.id}`;
+function markRead(l, a) {
+  if (read.has(rkey(l, a))) return;
+  read.add(rkey(l, a));
+  try { localStorage.setItem(READ_KEY, JSON.stringify([...read])); } catch (e) { /* ignore */ }
+  const f = $('#hbArticle .hb-done');
+  if (f) f.classList.add('on');
+}
+const lessonRead = (l) => l.artikel.filter((a) => read.has(rkey(l, a))).length;
+const totalArticles = () => LEKTIONEN.reduce((n, l) => n + l.artikel.length, 0);
+const totalRead = () => LEKTIONEN.reduce((n, l) => n + lessonRead(l), 0);
+
+// ---------------------------------------------------------------- Init & Navigation
+export function initHandbuch() {
+  const tab = $('#tab-guide');
+  tab.addEventListener('click', onClick);
+  window.addEventListener('popstate', (e) => {
+    if (!G.active) return;
+    const s = e.state && e.state.hb;
+    G.depth = s ? s.depth : 0;
+    show(s ? s.view : 'home', s?.l, s?.a, { push: false });
+  });
+  render();
+}
+
+export function onHandbuchShown() { G.active = true; updateSubtitle(); requestAnimationFrame(mountVisible); }
+export function onHandbuchHidden() { G.active = false; G.depth = 0; stopAll(); }
+
+const lessonById = (id) => LEKTIONEN.find((l) => l.id === id);
+
+function show(view, lid = null, aid = null, { push = true } = {}) {
+  stopAll();
+  if (push) {
+    G.depth++;
+    try { history.pushState({ hb: { view, l: lid, a: aid, depth: G.depth } }, ''); } catch (e) { /* ignore */ }
+  }
+  G.view = view; G.l = lid; G.a = aid;
+  render();
+  window.scrollTo({ top: 0 });
+}
+function goBack() {
+  if (G.depth > 0) { history.back(); return; }
+  if (G.view === 'article') show('lesson', G.l, null, { push: false });
+  else show('home', null, null, { push: false });
+}
+
+function updateSubtitle() {
+  if (!G.active) return;
+  const l = lessonById(G.l);
+  const a = l?.artikel.find((x) => x.id === G.a);
+  $('#fileLabel').textContent = G.view === 'article' && a
+    ? `${l.titel} · ${ARTEN[a.art]?.label || ''}`
+    : G.view === 'lesson' && l
+      ? `Lektion ${LEKTIONEN.indexOf(l) + 1} von ${LEKTIONEN.length} · ${l.artikel.length} Artikel`
+      : HANDBUCH.untertitel;
+}
+
+// ---------------------------------------------------------------- Ansichten
+function render() {
+  const root = $('#hbRoot');
+  const l = lessonById(G.l);
+  const a = l?.artikel.find((x) => x.id === G.a);
+  if (G.view === 'article' && a) root.innerHTML = articleHtml(l, a);
+  else if (G.view === 'lesson' && l) root.innerHTML = lessonHtml(l);
+  else { G.view = 'home'; root.innerHTML = homeHtml(); }
+  mounts.length = 0;
+  root.querySelectorAll('[data-mount]').forEach((el) => mounts.push(el));
+  if (G.active) requestAnimationFrame(mountVisible);
+  updateSubtitle();
+  if (G.view === 'article' && a) watchEnd(l, a);
+}
+
+function ring(done, total, color) {
+  const r = 15, c = 2 * Math.PI * r, f = total ? done / total : 0;
+  return `<svg class="hb-ring" viewBox="0 0 36 36" style="--c:${color}"><circle cx="18" cy="18" r="${r}"/><circle class="v" cx="18" cy="18" r="${r}" stroke-dasharray="${(c * f).toFixed(1)} ${c.toFixed(1)}"/>${done === total && total ? `<path class="ok" d="M12.5 18.5l3.6 3.6 7.4-7.6"/>` : `<text x="18" y="22">${done}/${total}</text>`}</svg>`;
+}
+
+/** Mini-Pattern als Punkte (Lektionskarten) */
+function dotsHtml(v) {
+  if (!v) return '';
+  return `<div class="hb-dots">${v.spuren.map((sp, i) => {
+    const st = sp.noten != null ? parseNotes(sp.noten).map((n) => (n && n !== 'tie' ? 1 : n === 'tie' ? 0.5 : 0)) : parseSteps(sp.steps);
+    return `<div style="--c:${colorOf(sp, i)}">${st.slice(0, 16).map((x) => `<i class="${x >= 1 ? 'on acc' : x > 0.6 ? 'on' : x > 0 ? 'tie' : ''}"></i>`).join('')}</div>`;
+  }).join('')}</div>`;
+}
+
+function homeHtml() {
+  const done = totalRead(), tot = totalArticles();
+  return `
+    <div class="card hb-hero">
+      <div class="hb-hero-top">
+        <div class="hero-icon sm"><svg class="i"><use href="#i-book"/></svg></div>
+        <div><div class="hb-hero-title">${esc(HANDBUCH.titel)}</div><div class="muted small">${esc(HANDBUCH.untertitel)}</div></div>
+      </div>
+      <p class="hb-hero-text">${esc(HANDBUCH.intro)}</p>
+      <div class="hb-prog"><span style="width:${tot ? (done / tot) * 100 : 0}%"></span></div>
+      <div class="muted small">${done ? `${done} von ${tot} Artikeln gelesen` : `${LEKTIONEN.length} Lektionen · ${tot} Artikel`}</div>
+    </div>
+    <div class="group-title">Lektionen</div>
+    <div class="hb-lessons">
+      ${LEKTIONEN.map((l, i) => `
+        <button class="hb-lesson" data-act="lesson" data-l="${l.id}" style="--c:${l.farbe}">
+          <span class="hb-lesson-glow"></span>
+          <span class="hb-lesson-top"><span class="hb-licon">${ic(l.icon)}</span>${ring(lessonRead(l), l.artikel.length, l.farbe)}</span>
+          <span class="hb-lnum">Lektion ${i + 1}</span>
+          <span class="hb-ltitle">${esc(l.titel)}</span>
+          <span class="hb-lsub">${esc(l.untertitel)}</span>
+          ${dotsHtml(l.vorschau)}
+        </button>`).join('')}
+    </div>`;
+}
+
+function lessonChips(cur) {
+  return `<div class="ed-chips hb-chips">${LEKTIONEN.map((l) => `<button class="lchip${l.id === cur.id ? ' on' : ''}" data-act="lesson" data-replace="1" data-l="${l.id}" style="--lane:${l.farbe}">${ic(l.icon)}<span>${esc(l.titel)}</span></button>`).join('')}</div>`;
+}
+
+function lessonHtml(l) {
+  return `
+    <div class="ed-top"><button class="btn small plain ed-back" data-act="back">${ic('chev-l')}Handbuch</button></div>
+    ${lessonChips(l)}
+    <div class="card hb-lhero" style="--c:${l.farbe}">
+      <div class="hb-lhero-top">
+        <span class="hb-licon big">${ic(l.icon)}</span>
+        <div><div class="hb-lnum">Lektion ${LEKTIONEN.indexOf(l) + 1}</div><h2>${esc(l.titel)}</h2><div class="muted small">${esc(l.untertitel)}</div></div>
+        ${ring(lessonRead(l), l.artikel.length, l.farbe)}
+      </div>
+      ${l.vorschau ? `<div class="hb-lhero-pat">${patternHtml({ ...l.vorschau, kompakt: true }, 'v')}</div>` : ''}
+    </div>
+    <div class="group-title">Artikel</div>
+    <div class="hb-alist">
+      ${l.artikel.map((a, i) => {
+        const art = ARTEN[a.art] || { label: a.art, icon: 'info' };
+        const isRead = read.has(rkey(l, a));
+        return `<button class="hb-arow${isRead ? ' read' : ''}" data-act="article" data-l="${l.id}" data-a="${a.id}" style="--c:${l.farbe}">
+          <span class="hb-anum">${isRead ? ic('check') : i + 1}</span>
+          <span class="hb-amain"><span class="hb-akind">${ic(art.icon)}${esc(art.label)}${a.entwurf ? '<em>Entwurf</em>' : ''}</span><b>${esc(a.titel)}</b><small>${esc(a.kurz || '')}</small></span>
+          ${ic('chev-r', 'hb-chev')}
+        </button>`;
+      }).join('')}
+    </div>`;
+}
+
+function nextOf(l, a) {
+  const i = l.artikel.indexOf(a);
+  if (i < l.artikel.length - 1) return { l, a: l.artikel[i + 1] };
+  const nl = LEKTIONEN[LEKTIONEN.indexOf(l) + 1];
+  return nl ? { l: nl, a: nl.artikel[0], newLesson: true } : null;
+}
+
+function articleHtml(l, a) {
+  const art = ARTEN[a.art] || { label: a.art, icon: 'info' };
+  const i = l.artikel.indexOf(a);
+  const nx = nextOf(l, a);
+  return `
+    <div class="ed-top">
+      <button class="btn small plain ed-back" data-act="back">${ic('chev-l')}${esc(l.titel)}</button>
+      <div class="ed-step"><button class="mini" data-act="art-prev" aria-label="Vorheriger Artikel"${i === 0 ? ' disabled' : ''}>${ic('chev-l')}</button><span>${i + 1}/${l.artikel.length}</span><button class="mini" data-act="art-next" aria-label="Nächster Artikel"${i === l.artikel.length - 1 ? ' disabled' : ''}>${ic('chev-r')}</button></div>
+    </div>
+    <article id="hbArticle" class="hb-article" style="--c:${l.farbe}">
+      <header class="hb-ahead">
+        <span class="hb-akind big">${ic(art.icon)}${esc(art.label)} · ${esc(l.titel)}</span>
+        <h2>${esc(a.titel)}</h2>
+        ${a.kurz ? `<p class="muted">${esc(a.kurz)}</p>` : ''}
+      </header>
+      ${a.entwurf ? `<div class="hb-draft">${ic('pencil')}<span><b>Entwurf</b> · Der Text folgt – die Bausteine unten sind Beispiele.</span></div>` : ''}
+      ${a.bloecke.map((b, bi) => blockHtml(b, 'b' + bi)).join('')}
+      <div class="hb-end">
+        <div class="hb-done${read.has(rkey(l, a)) ? ' on' : ''}">${ic('check')}<span>Gelesen</span></div>
+        ${nx ? `<button class="hb-next" data-act="article" data-l="${nx.l.id}" data-a="${nx.a.id}" data-replace="1" style="--c:${nx.l.farbe}">
+          <span><small>${nx.newLesson ? `Nächste Lektion · ${esc(nx.l.titel)}` : 'Weiter'}</small><b>${esc(nx.a.titel)}</b></span>${ic('chev-r')}</button>`
+          : `<button class="hb-next" data-act="back" style="--c:${l.farbe}"><span><small>Geschafft!</small><b>Zurück zur Übersicht</b></span>${ic('chev-r')}</button>`}
+      </div>
+    </article>`;
+}
+
+let endObs = null;
+function watchEnd(l, a) {
+  endObs?.disconnect();
+  const el = $('#hbArticle .hb-end');
+  if (!el || !('IntersectionObserver' in window)) return;
+  let t = 0; // erst nach kurzem Verweilen am Ende als gelesen zählen
+  endObs = new IntersectionObserver((es) => {
+    clearTimeout(t);
+    if (es.some((e) => e.isIntersecting) && G.active) t = setTimeout(() => { if (G.a === a.id) { markRead(l, a); endObs?.disconnect(); } }, 1500);
+  }, { threshold: 0.6 });
+  endObs.observe(el);
+}
+
+// ---------------------------------------------------------------- Bausteine
+/** Mini-Markdown: Absätze, **fett**, *kursiv*, "- " Listen, "## " Zwischentitel */
+function md(src) {
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>');
+  return String(src || '').trim().split(/\n\s*\n/).map((para) => {
+    const lines = para.split('\n');
+    if (lines.every((x) => /^\s*-\s+/.test(x))) return `<ul>${lines.map((x) => `<li>${inline(x.replace(/^\s*-\s+/, ''))}</li>`).join('')}</ul>`;
+    if (/^##\s+/.test(lines[0])) return `<h3>${inline(lines[0].replace(/^##\s+/, ''))}</h3>${lines.length > 1 ? `<p>${lines.slice(1).map(inline).join('<br>')}</p>` : ''}`;
+    return `<p>${lines.map(inline).join('<br>')}</p>`;
+  }).join('');
+}
+
+const blockRegistry = new Map(); // id → Baustein-Daten
+
+function blockHtml(b, id) {
+  blockRegistry.set(id, b);
+  switch (b.t) {
+    case 'text': return `<div class="hb-text">${md(b.text)}</div>`;
+    case 'pattern': return patternHtml(b, id);
+    case 'rolle': return rollHtml(b, id);
+    case 'regler': return knobsHtml(b);
+    case 'huelle': return envHtml(b);
+    case 'sound': return soundHtml(b, id);
+    case 'schritte': return stepsHtml(b);
+    case 'tasten': return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('grid')}${esc(b.titel)}</div>` : ''}<div class="hb-keys">${keysHtml(b.folge, true)}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+    case 'zahlen': return `<div class="hb-stats">${(b.items || []).map((x) => `<div class="hb-stat"><b>${esc(x.wert)}</b><span>${esc(x.label)}</span></div>`).join('')}</div>`;
+    case 'tipp': case 'warnung': case 'fakt': {
+      const icn = { tipp: 'bulb', warnung: 'alert', fakt: 'info' }[b.t];
+      return `<div class="hb-call ${b.t}">${ic(icn)}<div>${b.titel ? `<b>${esc(b.titel)}</b>` : ''}${md(b.text)}</div></div>`;
+    }
+    case 'bild': return b.src
+      ? `<figure class="hb-fig"><img src="${esc(b.src)}" alt="${esc(b.text || '')}" loading="lazy">${b.text ? `<figcaption>${esc(b.text)}</figcaption>` : ''}</figure>`
+      : `<figure class="hb-fig empty">${ic('image')}<figcaption>${esc(b.text || 'Bild folgt')}</figcaption></figure>`;
+    default: return '';
+  }
+}
+
+/** Tasten: "Pad 5" wird als Pad gezeichnet, Arrays = gleichzeitig drücken */
+function keyHtml(k) {
+  const s = String(k);
+  return /^pad\s*\d+/i.test(s) ? `<kbd class="hb-key pad">${esc(s.replace(/^pad\s*/i, ''))}</kbd>` : `<kbd class="hb-key">${esc(s)}</kbd>`;
+}
+function keysHtml(folge = [], arrows = false) {
+  return folge.map((k) => (Array.isArray(k) ? `<span class="hb-combo">${k.map(keyHtml).join('<i>+</i>')}</span>` : keyHtml(k))).join(arrows ? `<span class="hb-arrow">${ic('chev-r')}</span>` : '');
+}
+
+function stepsHtml(b) {
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('target')}${esc(b.titel)}</div>` : ''}<ol class="hb-steps">${(b.items || []).map((it) => {
+    const o = typeof it === 'string' ? { text: it } : it;
+    return `<li><span class="hb-snum"></span><div>${md(o.text)}${o.tasten ? `<div class="hb-keys sm">${keysHtml(o.tasten)}</div>` : ''}</div></li>`;
+  }).join('')}</ol></div>`;
+}
+
+// ---- Pattern (16tel-Raster + Electribe-Pads)
+function patternHtml(b, id) {
+  blockRegistry.set(id, b);
+  const sp = b.spuren || [];
+  const rows = sp.map((s) => (s.noten != null ? parseNotes(s.noten).map((n) => (n && n !== 'tie' ? 0.7 : 0)) : parseSteps(s.steps)));
+  const n = Math.max(16, ...rows.map((r) => r.length));
+  const bars = Math.ceil(n / 16);
+  const cell = (v, s) => `<i data-s="${s}" class="${v >= 1 ? 'on acc' : v > 0 ? 'on' : ''}${s % 4 === 0 ? ' beat' : ''}"></i>`;
+  let grid = '';
+  for (let bar = 0; bar < bars; bar++) {
+    if (bars > 1) grid += `<div class="hb-bar">Takt ${bar + 1}</div>`;
+    grid += `<div class="hb-row hb-nums"><span></span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => `<b data-s="${bar * 16 + k}" class="${k % 4 === 0 ? 'beat' : ''}">${k + 1}</b>`).join('')}</div></div>`;
+    grid += sp.map((s, i) => `<div class="hb-row" style="--c:${colorOf(s, i)}"><span class="hb-rname">${esc(s.name || s.sound)}</span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => cell(rows[i][bar * 16 + k] || 0, bar * 16 + k)).join('')}</div></div>`).join('');
+  }
+  const pads = sp.length ? `<div class="hb-pads" hidden>
+      ${sp.length > 1 ? `<div class="hb-padsel">${sp.map((s, i) => `<button class="lchip${i === 0 ? ' on' : ''}" data-act="padrow" data-r="${i}" style="--lane:${colorOf(s, i)}"><i></i><span>${esc(s.name || s.sound)}</span></button>`).join('')}</div>` : ''}
+      <div class="hb-padgrid" style="--c:${colorOf(sp[0], 0)}">${padCells(rows[0], 0)}</div>
+      <p class="hb-cap">So sieht ${bars > 1 ? 'Takt 1' : 'das Pattern'} auf den 16 Pads aus – leuchtende Pads sind gesetzte Steps.</p>
+    </div>` : '';
+  return `<div class="card hb-block hb-pattern${b.kompakt ? ' kompakt' : ''}" data-id="${id}" data-mount="pattern">
+    <div class="hb-phead">
+      <button class="hb-play" data-act="pplay" aria-label="Abspielen">${ic('play')}</button>
+      <div class="hb-pinfo"><b>${esc(b.titel || (b.kompakt ? 'Reinhören' : 'Pattern'))}</b><small>${b.bpm || 160} BPM · ${bars} ${bars === 1 ? 'Takt' : 'Takte'}</small></div>
+      ${b.kompakt ? '' : `<div class="seg sm hb-viewseg"><button class="on" data-act="pview" data-v="grid">Raster</button><button data-act="pview" data-v="pads">Pads</button></div>`}
+    </div>
+    <div class="hb-grid">${grid}</div>
+    ${b.kompakt ? '' : pads}
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}
+  </div>`;
+}
+function padCells(row, bar = 0) {
+  return Array.from({ length: 16 }, (_, k) => { const v = row[bar * 16 + k] || 0; return `<span data-s="${bar * 16 + k}" class="${v >= 1 ? 'on acc' : v > 0 ? 'on' : ''}"><em>${k + 1}</em></span>`; }).join('');
+}
+
+// ---- Pianorolle
+function rollHtml(b, id) {
+  const notes = parseNotes(b.noten);
+  const n = Math.max(16, notes.length);
+  const ms = notes.filter((x) => x && x !== 'tie').map((x) => x.midi);
+  const hi = Math.max(...ms, 0) + 1, lo = Math.min(...ms, 127) - 1;
+  const range = Math.max(5, hi - lo + 1);
+  const keys = [];
+  for (let m = lo + range - 1; m >= lo; m--) keys.push(m);
+  const black = (m) => [1, 3, 6, 8, 10].includes(m % 12);
+  const color = colorOf({ sound: b.sound }, 0);
+  const blocks = [];
+  notes.forEach((x, s) => { if (x && x !== 'tie') blocks.push(`<i style="left:${(s / n) * 100}%;width:${(x.len / n) * 100}%;top:${((lo + range - 1 - x.midi) / range) * 100}%;height:${100 / range}%"><span>${midiToName(x.midi)}</span></i>`); });
+  return `<div class="card hb-block hb-roll" data-id="${id}" data-mount="roll" style="--c:${color};--rows:${range};--n:${n}">
+    <div class="hb-phead">
+      <button class="hb-play" data-act="rplay" aria-label="Abspielen">${ic('play')}</button>
+      <div class="hb-pinfo"><b>${esc(b.titel || 'Pianorolle')}</b><small>${b.bpm || 160} BPM · ${Math.ceil(n / 16)} ${n > 16 ? 'Takte' : 'Takt'}</small></div>
+    </div>
+    <div class="hb-rollbox">
+      <div class="hb-keysv">${keys.map((m) => `<span class="${black(m) ? 'bk' : ''}">${m % 12 === 0 || keys.length <= 12 || ms.includes(m) ? midiToName(m) : ''}</span>`).join('')}</div>
+      <div class="hb-rollgrid">
+        ${keys.map((m) => `<div class="hb-lane${black(m) ? ' bk' : ''}"></div>`).join('')}
+        <div class="hb-rollcols">${Array.from({ length: n }, (_, k) => `<span class="${k % 4 === 0 ? 'beat' : ''}"></span>`).join('')}</div>
+        <div class="hb-notes">${blocks.join('')}</div>
+        <div class="hb-head" hidden></div>
+      </div>
+    </div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}
+  </div>`;
+}
+
+// ---- Regler
+function knobSvg(k) {
+  const min = k.min ?? 0, max = k.max ?? 127, v = Math.max(min, Math.min(max, k.wert ?? 0));
+  const A0 = -135, A1 = 135;
+  const ang = A0 + ((v - min) / (max - min)) * (A1 - A0);
+  const bip = min < 0;
+  const p = (a, r) => { const rad = ((a - 90) * Math.PI) / 180; return [32 + r * Math.cos(rad), 32 + r * Math.sin(rad)]; };
+  const arc = (a, b, r) => { const [x0, y0] = p(a, r), [x1, y1] = p(b, r); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${Math.abs(b - a) > 180 ? 1 : 0} ${b > a ? 1 : 0} ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
+  const from = bip ? 0 : A0;
+  const [px, py] = p(ang, 17);
+  return `<svg viewBox="0 0 64 64" class="hb-knob"><path class="trk" d="${arc(A0, A1, 26)}"/>${Math.abs(ang - from) > 0.5 ? `<path class="val" d="${arc(Math.min(from, ang), Math.max(from, ang), 26)}"/>` : ''}<circle class="cap" cx="32" cy="32" r="19"/><path class="ptr" d="M32 32L${px.toFixed(2)} ${py.toFixed(2)}"/></svg>`;
+}
+function knobsHtml(b) {
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('sliders')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-knobs">${(b.regler || []).map((k) => `<div class="hb-k${k.hl ? ' hl' : ''}">${knobSvg(k)}<b>${esc(String(k.wert ?? 0))}</b><span>${esc(k.name)}</span>${k.info ? `<em>${esc(k.info)}</em>` : ''}</div>`).join('')}</div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Hüllkurve
+let envId = 0;
+function envHtml(b) {
+  const W = 300, H = 110, top = 12, base = H - 16;
+  const a = b.a ?? 0, d = b.d ?? 64, s = b.s ?? 0, r = b.r ?? 30;
+  const seg = (v) => 10 + (v / 127) * 70;
+  const xa = 6 + seg(a), xd = xa + seg(d), xs = xd + 46, xr = xs + seg(r);
+  const sc = (W - 12) / (xr - 6);
+  const X = (x) => (6 + (x - 6) * sc).toFixed(1);
+  const ys = base - (s / 127) * (base - top);
+  const path = `M6 ${base}L${X(xa)} ${top}L${X(xd)} ${ys.toFixed(1)}L${X(xs)} ${ys.toFixed(1)}L${X(xr)} ${base}`;
+  const lab = (x0, x1, t, v) => `<text x="${((+X(x0) + +X(x1)) / 2).toFixed(1)}" y="${H - 2}">${t} ${v}</text>`;
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+    <svg class="hb-env" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><linearGradient id="hbEnvG${++envId}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--c);stop-opacity:.45"/><stop offset="1" style="stop-color:var(--c);stop-opacity:0"/></linearGradient></defs>
+      <path class="fill" d="${path}Z" fill="url(#hbEnvG${envId})"/><path class="line" d="${path}" pathLength="1"/>
+      ${[xa, xd, xs].map((x) => `<line x1="${X(x)}" x2="${X(x)}" y1="${top - 4}" y2="${base}"/>`).join('')}
+      ${lab(6, xa, 'A', a)}${lab(xa, xd, 'D', d)}${lab(xd, xs, 'S', s)}${lab(xs, xr, 'R', r)}
+    </svg>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Sound-Vergleich
+function soundHtml(b, id) {
+  const vs = b.varianten || [];
+  return `<div class="card hb-block hb-sound" data-id="${id}">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-svars${vs.length === 2 ? ' two' : ''}">${vs.map((v, i) => `<button class="hb-svar" data-act="splay" data-v="${i}" data-mount="sound" style="--c:${colorOf(v, i)}">
+      <span class="hb-svtop">${ic('play')}<b>${esc(v.name || v.sound)}</b></span>
+      <span class="hb-swave"><canvas></canvas><span class="hb-shead"></span></span>
+      ${v.text ? `<small>${esc(v.text)}</small>` : ''}</button>`).join('')}</div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---------------------------------------------------------------- Zeichnen (erst wenn sichtbar)
+const mounts = [];
+const pcmCache = new Map();
+function soundPcm(v) {
+  const k = JSON.stringify([v.sound, v.params]);
+  if (!pcmCache.has(k)) pcmCache.set(k, renderSound(v.sound, v.params || {}));
+  return pcmCache.get(k);
+}
+function mountVisible() {
+  for (const el of mounts) if (el.dataset.mount === 'sound') drawSound(el);
+}
+function drawSound(btn) {
+  const cv = btn.querySelector('canvas');
+  if (!cv.clientWidth) return;
+  const box = btn.closest('.hb-sound');
+  const v = blockRegistry.get(box.dataset.id).varianten[+btn.dataset.v];
+  const pcm = soundPcm(v);
+  const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  const pk = computePeaks(pcm, w);
+  const col = getComputedStyle(btn).getPropertyValue('--c').trim() || '#4d8dff';
+  const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, col); grd.addColorStop(0.5, col + 'cc'); grd.addColorStop(1, col);
+  g.fillStyle = grd;
+  for (let x = 0; x < w; x++) { const y0 = h / 2 - pk.maxs[x] * h * 0.46, y1 = h / 2 - pk.mins[x] * h * 0.46; g.fillRect(x, y0, 1, Math.max(1, y1 - y0)); }
+  g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, h / 2, w, 1);
+}
+
+// ---------------------------------------------------------------- Wiedergabe
+function setPlayBtn(btn, on) { if (btn) { btn.classList.toggle('playing', on); btn.innerHTML = ic(on ? 'stop' : 'play'); } }
+
+function playPatternBlock(box) {
+  const b = blockRegistry.get(box.dataset.id);
+  const btn = box.querySelector('[data-act=pplay]');
+  if (playingOwner() === box) { stopAll(); return; }
+  const { pcm, stepDur, steps } = renderPattern(b.spuren, b.bpm || 160);
+  let last = -1;
+  const cells = (s) => box.querySelectorAll(`[data-s="${s}"]`);
+  setPlayBtn(btn, true);
+  play(pcm, {
+    owner: box, loop: true,
+    onFrame: (el) => {
+      const s = Math.floor(el / stepDur) % steps;
+      if (s === last) return;
+      if (last >= 0) cells(last).forEach((c) => c.classList.remove('now'));
+      cells(s).forEach((c) => c.classList.add('now'));
+      last = s;
+    },
+    onStop: () => { setPlayBtn(btn, false); box.querySelectorAll('.now').forEach((c) => c.classList.remove('now')); },
+  });
+}
+
+function playRollBlock(box) {
+  const b = blockRegistry.get(box.dataset.id);
+  const btn = box.querySelector('[data-act=rplay]');
+  if (playingOwner() === box) { stopAll(); return; }
+  const { pcm, stepDur, steps } = renderPattern([{ sound: b.sound || 'bass', noten: b.noten, params: b.params }], b.bpm || 160);
+  const head = box.querySelector('.hb-head');
+  const total = stepDur * steps;
+  head.hidden = false;
+  setPlayBtn(btn, true);
+  play(pcm, {
+    owner: box, loop: true,
+    onFrame: (el) => {
+      const f = (el % total) / total;
+      head.style.left = f * 100 + '%';
+      const s = Math.floor(f * steps);
+      box.querySelectorAll('.hb-notes i').forEach((n) => {
+        const l = parseFloat(n.style.left) / 100 * steps, w = parseFloat(n.style.width) / 100 * steps;
+        n.classList.toggle('now', s >= Math.round(l) && s < Math.round(l + w));
+      });
+    },
+    onStop: () => { setPlayBtn(btn, false); head.hidden = true; box.querySelectorAll('.hb-notes i.now').forEach((n) => n.classList.remove('now')); },
+  });
+}
+
+function playSoundVar(btn) {
+  const box = btn.closest('.hb-sound');
+  const v = blockRegistry.get(box.dataset.id).varianten[+btn.dataset.v];
+  if (playingOwner() === btn) { stopAll(); return; }
+  const pcm = soundPcm(v);
+  const head = btn.querySelector('.hb-shead');
+  const dur = pcm.length / 44100;
+  btn.classList.add('playing');
+  btn.querySelector('.hb-svtop .i').outerHTML = ic('stop');
+  play(pcm, {
+    owner: btn,
+    onFrame: (el) => { head.style.left = Math.min(1, el / dur) * 100 + '%'; head.style.opacity = 1; },
+    onStop: () => { btn.classList.remove('playing'); head.style.opacity = 0; const i = btn.querySelector('.hb-svtop .i'); if (i) i.outerHTML = ic('play'); },
+  });
+}
+
+// ---------------------------------------------------------------- Klicks
+function onClick(e) {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const act = el.dataset.act;
+  switch (act) {
+    case 'lesson': {
+      if (el.dataset.replace && G.view === 'lesson') { // Lektion wechseln ohne neuen Verlaufseintrag
+        stopAll(); G.l = el.dataset.l; render();
+        try { history.replaceState({ hb: { view: 'lesson', l: G.l, a: null, depth: G.depth } }, ''); } catch (er) { /* ignore */ }
+        return;
+      }
+      return show('lesson', el.dataset.l);
+    }
+    case 'article':
+      if (el.dataset.replace && G.view === 'article') return replaceArticle(el.dataset.l, el.dataset.a);
+      return show('article', el.dataset.l, el.dataset.a);
+    case 'art-prev': case 'art-next': {
+      const l = lessonById(G.l); const i = l.artikel.findIndex((x) => x.id === G.a);
+      const a = l.artikel[i + (act === 'art-next' ? 1 : -1)];
+      if (a) replaceArticle(l.id, a.id);
+      return;
+    }
+    case 'back': return goBack();
+    case 'pplay': return playPatternBlock(el.closest('.hb-pattern'));
+    case 'rplay': return playRollBlock(el.closest('.hb-roll'));
+    case 'splay': return playSoundVar(el);
+    case 'pview': {
+      const box = el.closest('.hb-pattern');
+      $$('[data-act=pview]', box).forEach((x) => x.classList.toggle('on', x === el));
+      const pads = el.dataset.v === 'pads';
+      box.querySelector('.hb-grid').hidden = pads;
+      box.querySelector('.hb-pads').hidden = !pads;
+      return;
+    }
+    case 'padrow': {
+      const box = el.closest('.hb-pattern');
+      const b = blockRegistry.get(box.dataset.id);
+      const i = +el.dataset.r, sp = b.spuren[i];
+      $$('[data-act=padrow]', box).forEach((x) => x.classList.toggle('on', x === el));
+      const row = sp.noten != null ? parseNotes(sp.noten).map((n) => (n && n !== 'tie' ? 0.7 : 0)) : parseSteps(sp.steps);
+      const pg = box.querySelector('.hb-padgrid');
+      pg.style.setProperty('--c', colorOf(sp, i));
+      pg.innerHTML = padCells(row, 0);
+      return;
+    }
+  }
+}
+
+/** Artikel wechseln (Weiter / ‹ ›) – ersetzt den Verlaufseintrag statt ihn zu stapeln */
+function replaceArticle(lid, aid) {
+  stopAll();
+  G.view = 'article'; G.l = lid; G.a = aid;
+  try { history.replaceState({ hb: { view: 'article', l: lid, a: aid, depth: G.depth } }, ''); } catch (e) { /* ignore */ }
+  render();
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+  stopSample();
+}

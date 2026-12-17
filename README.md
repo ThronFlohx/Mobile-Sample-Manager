@@ -36,6 +36,12 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - **Verlustfreie Kompression:** Jedes Sample wird vor dem Hochladen bitgenau komprimiert (eigener Codec nach dem FLAC-Prinzip: Vorhersage + Rice-Codierung). Typisch 30–60 % kleiner, Drums oft noch mehr, ohne jeden Qualitätsverlust. Marker, Loop, Kategorie und +12 dB bleiben erhalten
 - Jedes Sample liegt als eigene Datei im Speicher: Beim Anhören wird nur dieses eine Sample geladen, das spart Datenvolumen
 
+**Handbuch (Hardtekk auf der Electribe 2 Sampler)**
+- Anfänger-Handbuch mit den Lektionen Kick, Bass, Snare, Hi-Hat und Melo, jeweils mit Artikeln zum Legen, Bauen und Wissenswertem
+- Stark visuell: abspielbare Step-Patterns (umschaltbar auf die 16 Electribe-Pads), Pianorollen, Drehregler, Hüllkurven, Wellenform-Vergleiche zum Anhören, Tastenfolgen, nummerierte Anleitungen
+- Lesefortschritt pro Lektion, Zurück-Geste, Weiter zum nächsten Artikel
+- Inhalte stehen in `js/handbuch-inhalt.js` – Format siehe [docs/HANDBUCH.md](docs/HANDBUCH.md)
+
 **Melodie-Cutter (mehrspurig)**
 - Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei auf ±0,05 BPM genau erkannt, das Beat-Raster sitzt auf ±5 ms an den Schlägen (plus ÷2, ×2, Tap, manuell)
 - **Übersicht + Editor:** kompakte Spurliste (Name, Länge, Position, Tempo, Mini-Wellenform, Anhören) mit Ziel-Tempo, Mix und Export; Antippen öffnet den Editor für genau eine Spur. Zwischen Spuren per Chips oder ‹ › wechseln, zurück per Button oder Zurück-Geste

@@ -7,9 +7,10 @@ import { initGlass } from './glass.js';
 import { lib, restoreLast, hasSaved } from './state.js';
 import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
+import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 
-export const APP_VERSION = '1.10.0';
-const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', info: 'Info' };
+export const APP_VERSION = '1.11.0';
+const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
 function updateNav() {
@@ -19,6 +20,7 @@ function updateNav() {
   if (current === 'loop') sub.textContent = '1–4 Takte schneiden & auf dein Tempo stretchen';
   else if (current === 'info') sub.textContent = 'Für den Korg Electribe 2 Sampler';
   else if (current === 'hub') onHubShown();
+  else if (current === 'guide') onHandbuchShown();
   else renderLibrary();
 }
 
@@ -79,6 +81,7 @@ function switchTab(name) {
   if (name !== 'loop') cutterHidden(); else requestAnimationFrame(cutterShown);
   if (name !== 'lib') stopSample();
   if (name !== 'hub') onHubHidden();
+  if (name !== 'guide') onHandbuchHidden();
   updateNav();
   refreshSelBar();
   window.scrollTo({ top: 0 });
@@ -92,6 +95,7 @@ async function init() {
   initLibrary();
   initCutter({ switchTab });
   initHub({ switchTab });
+  initHandbuch();
   $$('.tabbar button').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   $('#versionLabel').textContent = 'Version ' + APP_VERSION;
   moveIndicator(false);

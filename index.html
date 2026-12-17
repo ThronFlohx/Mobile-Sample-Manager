@@ -71,6 +71,15 @@
       <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
       <symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.6 7.2l3 2.6M17.4 7.2l-3 2.6M6.6 16.8l3-2.6M17.4 16.8l-3-2.6"/></symbol>
       <symbol id="i-select" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.5 9.5"/></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14.5H7.5A2.5 2.5 0 0 0 5 20z"/><path d="M5 20a1.5 1.5 0 0 0 1.5 1.5H19v-4"/><path d="M9 7.5h6M9 11h4"/></symbol>
+      <symbol id="i-kick" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3"/></symbol>
+      <symbol id="i-bass" viewBox="0 0 24 24"><path d="M2.5 12c1.6-5.5 3.2-5.5 4.8 0s3.2 5.5 4.8 0 3.2-5.5 4.8 0 3.2 5.5 4.6 0"/></symbol>
+      <symbol id="i-snare" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="2.8"/><path d="M4 10v6.5c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9V10"/><path d="M6.5 3.5l4 4.5M17.5 3.5l-4 4.5"/></symbol>
+      <symbol id="i-hat" viewBox="0 0 24 24"><path d="M3 9.5c3.5-2.2 14.5-2.2 18 0"/><path d="M4.5 13c3.5 1.8 11.5 1.8 15 0"/><path d="M12 5v15.5M9 20.5h6"/></symbol>
+      <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></symbol>
+      <symbol id="i-bulb" viewBox="0 0 24 24"><path d="M9.5 18h5M10.5 21h3"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.1v.1h5v-.1c0-.8.4-1.6 1.1-2.1A6 6 0 0 0 12 3z"/></symbol>
+      <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M21 15.5l-5-4.8-8.5 8.8"/></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><path d="M10.3 4.2a2 2 0 0 1 3.4 0l7.6 13.2a2 2 0 0 1-1.7 3H4.4a2 2 0 0 1-1.7-3z"/><path d="M12 9.5v4.5M12 17.2v.1"/></symbol>
     </defs>
   </svg>
 
@@ -243,6 +252,11 @@
     <section class="tab" id="tab-hub" aria-label="Sample Hub"></section>
     <input type="file" id="fileHub" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
+    <!-- ============================== HANDBUCH ============================== -->
+    <section class="tab" id="tab-guide" aria-label="Handbuch">
+      <div id="hbRoot"></div>
+    </section>
+
     <section class="tab" id="tab-info" aria-label="Info">
       <div class="info-hero">
         <div class="hero-icon sm"><svg class="i"><use href="#i-wave"/></svg></div>
@@ -302,6 +316,15 @@
         </details>
 
         <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-book"/></svg></span><span class="acc-t"><b>Handbuch</b><small>Hardtekk auf der Electribe lernen</small></span></summary>
+          <dl class="kv">
+            <dt>Lektionen</dt><dd>Kick, Bass, Snare, Hi-Hat und Melo – jede mit Artikeln zum Legen, Bauen und Wissenswertem.</dd>
+            <dt>Anhören</dt><dd>Patterns, Pianorollen und Sound-Vergleiche lassen sich abspielen. Bei Patterns zeigt „Pads“, welche der 16 Pads leuchten.</dd>
+            <dt>Fortschritt</dt><dd>Wer einen Artikel bis zum Ende liest, bekommt einen Haken; die Ringe zeigen den Fortschritt pro Lektion.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
           <summary><span class="acc-ic"><svg class="i"><use href="#i-more"/></svg></span><span class="acc-t"><b>Menü ⋯</b><small>Speichern, Patterns, Werkzeuge, Teilen</small></span></summary>
           <dl class="kv">
             <dt>Speichern</dt><dd>Diskette oben: .all und Patterns bleiben in der App und öffnen sich beim nächsten Start von selbst. Der orange Punkt zeigt ungespeicherte Änderungen. Am Computer (Chrome/Edge) wird auch die Originaldatei überschrieben.</dd>
@@ -348,6 +371,7 @@
     <button data-tab="lib" class="on"><svg class="i"><use href="#i-library"/></svg>Bibliothek</button>
     <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
     <button data-tab="hub"><svg class="i"><use href="#i-hub"/></svg>Hub</button>
+    <button data-tab="guide"><svg class="i"><use href="#i-book"/></svg>Handbuch</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>
   </nav>
 
