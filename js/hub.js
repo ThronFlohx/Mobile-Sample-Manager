@@ -218,7 +218,16 @@ function renderFeed() {
       <button class="btn small" id="hubRetry">Erneut versuchen</button></div></div>`;
     $('#hubRetry').onclick = () => reload();
   } else if (!H.posts.length && H.loaded) {
-    root.innerHTML = `<div class="empty-state small">${H.q ? 'Keine Posts gefunden.' : 'Noch keine Posts – sei der Erste und teile deine Samples!'}</div>`;
+    root.innerHTML = H.q
+      ? `<div class="empty-state small">Keine Posts zu „${esc(H.q)}“ gefunden.</div>`
+      : `<div class="empty-state hub-empty">
+          <div class="hero-icon">${ic('hub')}</div>
+          <h2>Noch ist es ruhig hier</h2>
+          <p>Teile als Erste:r deine Samples – ein Drumkit, eine Melodie oder Loops aus dem Cutter.</p>
+          <p><button class="btn primary large hub-first">${ic('plus')}Ersten Post erstellen</button></p>
+        </div>`;
+    const first = $('.hub-first', root);
+    if (first) first.onclick = () => openCompose();
   } else {
     root.innerHTML = H.posts.map(postHtml).join('');
   }
@@ -313,14 +322,14 @@ function composeHtml() {
   return `<div class="compose">
     <div class="form-row"><label for="hcName">Dein Name</label><input type="text" id="hcName" maxlength="40" autocomplete="nickname" placeholder="z. B. DJ Flo"></div>
     <div class="form-row"><label for="hcDesc">Beschreibung</label><textarea id="hcDesc" rows="3" maxlength="1000" placeholder="z. B. Melodie und Vocals aus meinem neuen Track, 128 BPM"></textarea></div>
-    <div class="group-head"><div class="group-title">Samples</div><span class="muted small" id="hcSum"></span></div>
-    <ul class="list compose-list" id="hcList"></ul>
+    <div class="group-head"><div class="group-title">Samples hinzufügen</div><span class="muted small" id="hcSum"></span></div>
     <div class="compose-add">
       <button class="tile" data-src="device">${ic('doc-plus')}<span>Vom Gerät</span></button>
       <button class="tile" data-src="all">${ic('library')}<span>Aus meiner .all</span></button>
       <button class="tile" data-src="cutter">${ic('scissors')}<span>Aus dem Cutter</span></button>
     </div>
-    <p class="muted small">Beliebig viele Samples pro Post – z. B. ein ganzes Drumkit. Alles wird als Mono · 48 kHz geteilt. Bitte nur Samples hochladen, die du teilen darfst.</p>
+    <ul class="list compose-list" id="hcList"></ul>
+    <p class="muted small compose-note">Beliebig viele Samples pro Post, z. B. ein ganzes Drumkit. Geteilt wird verlustfrei komprimiert in Mono · 48 kHz. Bitte nur Samples hochladen, die du teilen darfst.</p>
     <div class="compose-foot">
       <button class="btn" id="hcCancel">Abbrechen</button>
       <button class="btn primary" id="hcPost" disabled>${ic('share')}Veröffentlichen</button>
@@ -337,7 +346,7 @@ function renderCompose() {
       <button class="play${isPlaying(it.s.uid) ? ' playing' : ''}" aria-label="Anhören">${ic(isPlaying(it.s.uid) ? 'stop' : 'play')}</button>
       <div class="meta"><input class="ci-name" value="${esc(it.s.name)}" maxlength="16" spellcheck="false" aria-label="Name"><div class="sub">${esc(it.from)} · ${catName(it.s.category)} · ${fmtSec(E.sampleDuration(it.s))}</div></div>
       <button class="more ci-del" aria-label="Entfernen">${ic('x')}</button></li>`).join('')
-    || '<li class="empty-state small">Noch keine Samples – füge unten welche hinzu.</li>';
+    || '';
   const bytes = c.items.reduce((a, it) => a + E.sampleBytes(it.s), 0);
   const dur = c.items.reduce((a, it) => a + E.sampleDuration(it.s), 0);
   $('#hcSum').textContent = c.items.length ? `${c.items.length} · ${fmtSec1(dur)} · ${fmtMB(bytes)}` : '';
@@ -589,7 +598,7 @@ export function initHub(opts) {
   tab.innerHTML = `
     <div id="hubMain">
       <div class="filters hub-top">
-        <div class="searchbar"><svg class="i"><use href="#i-search"/></svg><input type="search" id="hubSearch" placeholder="Posts durchsuchen" autocomplete="off"></div>
+        <div class="searchbar"><svg class="i"><use href="#i-search"/></svg><input type="search" id="hubSearch" placeholder="Suchen" autocomplete="off"></div>
         <button class="icon-btn" id="hubKey" aria-label="Mein Hub-Schlüssel" title="Mein Hub-Schlüssel">${ic('key')}</button>
         <button class="btn primary" id="hubNew">${ic('plus')}Posten</button>
       </div>

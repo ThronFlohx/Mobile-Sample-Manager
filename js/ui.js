@@ -36,6 +36,14 @@ export function toast(msg, ms = 2400) {
   }, ms);
 }
 
+/** Hinweis sofort ausblenden (z. B. beim Tabwechsel) */
+export function hideToast() {
+  const t = $('#toast');
+  clearTimeout(toastTimer); clearTimeout(toastHide);
+  t.classList.remove('show');
+  toastHide = setTimeout(() => { t.hidden = true; }, 350);
+}
+
 export async function busy(text, fn) {
   const b = $('#busy');
   $('#busyText').textContent = text || 'Bitte warten…';

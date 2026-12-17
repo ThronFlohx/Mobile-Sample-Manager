@@ -184,8 +184,8 @@
           </div>
           <div class="tp-foot">
             <span class="muted small" id="mixInfo">Gestretcht, im Ziel-Tempo</span>
-            <label class="metro"><svg class="i"><use href="#i-metro"/></svg><input type="checkbox" class="switch sm" id="metroOn" checked></label>
-            <input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke">
+            <label class="metro" title="Metronom an/aus"><svg class="i"><use href="#i-metro"/></svg><input type="checkbox" class="switch sm" id="metroOn" checked aria-label="Metronom"></label>
+            <input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke" title="Metronom-Lautstärke">
           </div>
         </div>
 
@@ -235,58 +235,84 @@
     <input type="file" id="fileHub" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
     <section class="tab" id="tab-info" aria-label="Info">
-      <div class="group-title">So funktioniert's</div>
-      <div class="group prose">
-        <ol>
-          <li><b>Am Electribe:</b> im Data-Utility-Menü <i>Export All Samples</i> auf die SD-Karte ausführen. Es entsteht <code>e2sSample.all</code>.</li>
-          <li>Datei hier öffnen. Alles passiert lokal – keine Uploads.</li>
-          <li>Samples antippen zum Auswählen, unten erscheinen die Aktionen.</li>
-          <li><b>Exportieren</b> – auf der SD-Karte muss die Datei exakt <code>e2sSample.all</code> heißen (Browser hängen manchmal „(1)“ an).</li>
-          <li>Am Electribe: <i>Import All Samples</i>. Das ersetzt alle Samples auf dem Gerät.</li>
-        </ol>
+      <div class="info-hero">
+        <div class="hero-icon sm"><svg class="i"><use href="#i-wave"/></svg></div>
+        <div>
+          <div class="info-hero-title">Mobile Sample Manager</div>
+          <div class="muted small">Verwalten, schneiden und teilen – direkt am Handy.</div>
+        </div>
       </div>
-      <div class="group-title">Tipps</div>
-      <div class="group prose">
-        <ul>
-          <li><b>Mehrfachauswahl:</b> Antippen wählt einzeln, lange drücken (oder Shift-Klick) wählt den Bereich.</li>
-          <li><b>Neu anordnen:</b> Am Griff ziehen, mit ▲▼ schieben oder „Verschieben“: Die Auswahl landet ab dem Ziel-Slot als Block (z. B. 600, 601, 602 …). Samples, die dort liegen, weichen zur nächsten Lücke aus – nach vorn oder hinten, wo am wenigsten bewegt werden muss. Die Vorschau zeigt vorher jede Änderung.</li>
-          <li><b>Umbenennen mehrerer:</b> „Snare“ → Snare 1, Snare 2 … von oben nach unten.</li>
-          <li><b>+12 dB</b> setzt dasselbe Flag wie im Sample-Edit des Electribe.</li>
-          <li><b>Speicher sparen („Optimieren“):</b> Große Samples (z. B. Melodie-Loops) werden eine Oktave höher und doppelt so schnell gespeichert und brauchen nur noch die halbe Zeit. Am Electribe den <b>Pitch</b> des Parts auf <b>−48</b> stellen (48 Schritte = 12 Halbtöne) – dann klingt es wieder wie das Original. Nur −48 entspricht exakt einer Oktave, da die Pitch-Skala der Electribe nicht linear ist. Der Name bekommt den Hinweis „-48“.</li>
-          <li><b>Melodie-Cutter:</b> Mehrere Dateien = mehrere Spuren. „Synchron“ verbindet Spuren (z. B. Vocals + Melodie), sodass sie exakt an derselben Stelle geschnitten werden. „Nächster Abschnitt“ legt eine weitere Spur für die folgenden Takte an.</li>
-          <li>Slots: 19–421 (ersetzen Werks-Samples) und 501–999.</li>
-        </ul>
+
+      <div class="acc-list">
+        <details class="acc" open>
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-bolt"/></svg></span><span class="acc-t"><b>Schnellstart</b><small>In 4 Schritten vom Gerät zur App und zurück</small></span></summary>
+          <ol class="steps-list">
+            <li><b>Am Electribe</b> im Data-Utility-Menü <i>Export All Samples</i> wählen. Auf der SD-Karte entsteht <code>e2sSample.all</code>.</li>
+            <li><b>Hier öffnen</b> (Tab Bibliothek → „Datei öffnen“). Alles passiert auf deinem Gerät.</li>
+            <li><b>Bearbeiten:</b> Samples antippen zum Auswählen, unten erscheinen die Aktionen.</li>
+            <li><b>Exportieren</b> und die Datei als <code>e2sSample.all</code> auf die SD-Karte legen (Browser hängen manchmal „(1)“ an – umbenennen). Am Electribe <i>Import All Samples</i>.</li>
+          </ol>
+          <p class="acc-note">Vor dem Import aufs Gerät immer ein Backup der Original-Datei behalten.</p>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-library"/></svg></span><span class="acc-t"><b>Bibliothek</b><small>Auswählen, verschieben, Speicher sparen</small></span></summary>
+          <dl class="kv">
+            <dt>Auswählen</dt><dd>Antippen wählt einzeln, lange drücken (oder Shift-Klick) wählt einen Bereich.</dd>
+            <dt>Details</dt><dd>⋯ an einem Sample: Name, Kategorie, +12 dB, Loop und Infos.</dd>
+            <dt>Verschieben</dt><dd>Am Griff ≡ ziehen oder „Verschieben“: Die Auswahl landet ab dem Ziel-Slot als Block. Belegte Slots weichen zur nächsten Lücke aus. Die Vorschau zeigt vorher jede Änderung.</dd>
+            <dt>Umbenennen</dt><dd>Bei mehreren: „Snare“ → Snare 1, Snare 2 … von oben nach unten.</dd>
+            <dt>Speicher halbieren</dt><dd>Speichert ein Sample eine Oktave höher – es braucht nur noch die halbe Zeit. Am Electribe den <b>Pitch</b> des Parts auf <b>−48</b> stellen, dann klingt es wie das Original. Nur −48 entspricht exakt einer Oktave (die Pitch-Skala ist nicht linear). Der Name bekommt „-48“.</dd>
+            <dt>Speicher</dt><dd>Oben siehst du die freie Zeit (max. 273 s, Mono 48 kHz). Neue Samples werden automatisch umgewandelt.</dd>
+            <dt>Slots</dt><dd>19–421 ersetzen Werks-Samples (standardmäßig eingeklappt), 501–999 sind frei.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-scissors"/></svg></span><span class="acc-t"><b>Melodie-Cutter</b><small>Takte aus Songs schneiden und ins Tempo bringen</small></span></summary>
+          <dl class="kv">
+            <dt>Spuren</dt><dd>Jede geladene Datei wird eine Spur. Das Tempo wird automatisch erkannt (korrigierbar mit ÷2, ×2, Tap).</dd>
+            <dt>Ausschnitt</dt><dd>1, 2 oder 4 Takte wählen, im Fenster ziehen oder „Auf Transient“ einrasten. Alles wird auf dein Ziel-Tempo gestretcht.</dd>
+            <dt>Synchron</dt><dd>Stems desselben Songs (z. B. Vocals + Melodie) verbinden – sie werden exakt an derselben Stelle geschnitten.</dd>
+            <dt>Nächster Abschnitt</dt><dd>Legt eine weitere Spur für die folgenden Takte an.</dd>
+            <dt>Übernehmen</dt><dd>Direkt in deine .all, als WAV oder in den Sample Hub.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-hub"/></svg></span><span class="acc-t"><b>Sample Hub</b><small>Samples mit der Community teilen</small></span></summary>
+          <dl class="kv">
+            <dt>Stöbern</dt><dd>▶ zum Anhören, Samples antippen zum Auswählen, dann „importieren“ – oder „Alle importieren“. Sie landen auf den nächsten freien Slots.</dd>
+            <dt>Posten</dt><dd>„Posten“ → Name, Beschreibung, Samples vom Gerät, aus deiner .all oder aus dem Cutter. Schneller: Samples auswählen → Mehr → „Im Sample Hub“.</dd>
+            <dt>Hub-Schlüssel</dt><dd>Schlüssel-Symbol neben „Posten“. Daran erkennt die App deine Posts. Gut aufheben: Auf einem neuen Handy, in einem anderen Browser oder nach dem Löschen der App-Daten gibst du ihn ein und kannst deine Posts wieder löschen.</dd>
+            <dt>Qualität</dt><dd>Samples werden verlustfrei komprimiert (meist 30–60 % kleiner) – was ankommt, ist bitgenau das Original.</dd>
+          </dl>
+          <p class="acc-note">Bitte nur Samples teilen, die du teilen darfst.</p>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-more"/></svg></span><span class="acc-t"><b>Menü ⋯</b><small>Speichern, Patterns, Werkzeuge, Teilen</small></span></summary>
+          <dl class="kv">
+            <dt>Speichern</dt><dd>Diskette oben: .all und Patterns bleiben in der App und öffnen sich beim nächsten Start von selbst. Der orange Punkt zeigt ungespeicherte Änderungen. Am Computer (Chrome/Edge) wird auch die Originaldatei überschrieben.</dd>
+            <dt>Patterns mitziehen</dt><dd>Patterns am Electribe exportieren (<code>.e2sallpat</code>) und hier dazuladen. Beim Verschieben zeigen sie weiter auf die richtigen Samples. Die angepasste Datei mit exportieren und am Gerät importieren.</dd>
+            <dt>Stille kürzen (alle)</dt><dd>Kürzt nur das Ende – der Anfang bleibt, damit alles im Takt bleibt.</dd>
+            <dt>Duplikate finden</dt><dd>Gleiche Samples aufspüren und Platz sparen.</dd>
+            <dt>Zweite .all</dt><dd>Schwebendes Fenster zum Reinhören. Mit ＋ übernehmen oder am Griff ≡ auf einen Slot ziehen.</dd>
+            <dt>Per QR-Code teilen</dt><dd>Samples auswählen → Mehr → „Per QR-Code“. Dein Freund tippt auf „Samples empfangen“ und scannt den Code, du scannst seinen Antwort-Code. Am besten im selben WLAN. Klappt es nicht: „Als Kit-Datei“ schicken.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-download"/></svg></span><span class="acc-t"><b>App installieren</b><small>Auf den Home-Bildschirm, läuft offline</small></span></summary>
+          <dl class="kv">
+            <dt>iPhone/iPad</dt><dd>In Safari: Teilen → „Zum Home-Bildschirm“.</dd>
+            <dt>Android</dt><dd>In Chrome: Menü ⋮ → „App installieren“.</dd>
+            <dt>Offline</dt><dd>Danach läuft die App auch ohne Internet (außer Sample Hub). Kein Ton auf dem iPhone? Stummschalter prüfen.</dd>
+          </dl>
+        </details>
       </div>
-      <div class="group-title">Sample Hub</div>
-      <div class="group prose">
-        <ul>
-          <li><b>Stöbern:</b> Im Tab „Hub“ siehst du die Posts der Community. ▶ zum Anhören, Samples antippen zum Auswählen, dann „importieren“ – oder gleich „Alle importieren“. Die Samples landen auf den nächsten freien Slots deiner .all.</li>
-          <li><b>Posten:</b> „Posten“ → Name und Beschreibung eingeben → Samples vom Gerät, aus deiner .all oder aus dem Cutter hinzufügen. Beliebig viele, z. B. ein ganzes Drumkit. Schneller: Samples auswählen → Mehr → „Im Sample Hub“.</li>
-          <li>Eigene Posts kannst du über den Papierkorb wieder löschen. Bitte nur Samples teilen, die du teilen darfst.</li>
-          <li><b>Hub-Schlüssel</b> (Schlüssel-Symbol neben „Posten“): Daran erkennt die App deine Posts. Sichere ihn – auf einem neuen Handy, in einem anderen Browser oder nach dem Löschen der App-Daten gibst du ihn dort ein und kannst deine Posts wieder löschen.</li>
-          <li>Samples werden beim Hochladen <b>verlustfrei</b> komprimiert (meist 30–60 % kleiner) – was ankommt, ist bitgenau dein Original.</li>
-        </ul>
-      </div>
-      <div class="group-title">Menü ⋯</div>
-      <div class="group prose">
-        <ul>
-          <li><b>Speichern</b> (Diskette oben): Deine .all und Patterns bleiben in der App und öffnen sich beim nächsten Start von selbst. Der orange Punkt zeigt ungespeicherte Änderungen. Am Computer (Chrome/Edge) wird auch die Originaldatei überschrieben.</li>
-          <li><b>Patterns mitziehen:</b> Exportiere am Electribe die Patterns auf die SD-Karte (<code>.e2sallpat</code>) und lade sie hier dazu. Beim Verschieben zeigen deine Patterns dann weiter auf die richtigen Samples. Beim Exportieren die angepasste Pattern-Datei mit exportieren und am Gerät importieren.</li>
-          <li><b>Stille am Ende kürzen (alle):</b> nur das Ende – der Anfang bleibt, damit alles im Takt bleibt.</li>
-          <li><b>Duplikate finden:</b> gleiche Samples aufspüren und Platz sparen.</li>
-          <li><b>Zweite .all durchstöbern:</b> schwebendes Fenster zum Reinhören. Mit ＋ übernehmen oder am Griff ≡ auf einen Slot ziehen. Oben ziehen = Fenster verschieben.</li>
-          <li><b>Teilen:</b> Samples auswählen → Mehr → Per QR-Code. Dein Freund tippt auf <i>Samples empfangen</i>, scannt deinen Code, du scannst seinen Antwort-Code – fertig. Am besten im selben WLAN, Kamera-Zugriff erlauben. Klappt es nicht: „Als Kit-Datei“ schicken.</li>
-        </ul>
-      </div>
-      <div class="group-title">App installieren</div>
-      <div class="group prose">
-        <ul>
-          <li><b>iPhone/iPad:</b> In Safari Teilen → „Zum Home-Bildschirm“.</li>
-          <li><b>Android:</b> In Chrome Menü → „App installieren“.</li>
-          <li>Danach läuft die App auch offline. Auf dem iPhone ggf. den Stummschalter deaktivieren.</li>
-        </ul>
-      </div>
-      <p class="footnote">Inoffizielles Fan-Tool, nicht mit KORG verbunden. Vor dem Import aufs Gerät immer ein Backup der Original-Datei machen.<br><span id="versionLabel"></span></p>
+
+      <p class="footnote">Inoffizielles Fan-Tool, nicht mit KORG verbunden.<br><span id="versionLabel"></span></p>
     </section>
   </main>
 

@@ -156,7 +156,7 @@ export async function addFiles(files, startSlot) {
   const memFree = P.freeBytes(lib.samples);
   if (memFree < E.SEC_BYTES * 0.05) {
     return alertDialog('Sample ist zu groß für den Speicher',
-      `<p>Der Speicher der e2sSample.all ist voll (${Math.floor(E.MAX_SECONDS)} s belegt).</p><p class="muted small">Lösche Samples oder verkleinere sie mit „Optimieren“ (1 Oktave höher, am Electribe Pitch −48) bzw. „Stille kürzen“.</p>`);
+      `<p>Der Speicher der e2sSample.all ist voll (${Math.floor(E.MAX_SECONDS)} s belegt).</p><p class="muted small">Lösche Samples oder verkleinere sie mit „Speicher halbieren“ (1 Oktave höher, am Electribe Pitch −48) bzw. „Stille kürzen“.</p>`);
   }
   const start = startSlot ?? O.firstFreeSlot(lib.samples);
   const catOpts = `<option value="auto">Automatisch (aus Dateiname)</option>` + E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
@@ -168,7 +168,7 @@ export async function addFiles(files, startSlot) {
       <div class="form-row">${switchRow('addNorm', 'Normalisieren')}</div>
       <div class="form-row">${switchRow('addTrim', 'Stille am Ende kürzen', true)}</div>
       <div class="form-row">${switchRow('addLoop', 'Als Loop abspielen')}</div>
-      <div class="form-row"><label>Speicher sparen (hochpitchen)</label>${P.pitchSelectHtml('addPitch', 0)}</div>
+      <div class="form-row"><label>Speicher halbieren (1 Oktave hoch)</label>${P.pitchSelectHtml('addPitch', 0)}</div>
       <div class="form-row" id="addSufRow" hidden>${switchRow('addSuf', 'Hinweis „-48“ an Namen hängen', true)}</div>
       <div class="muted small" style="margin:0 4px">Alle Dateien werden automatisch ins Electribe-Format umgewandelt: <b>Mono · 48 kHz · 16 Bit</b>. ${free} Slots · ${P.fmtSec1(E.bytesToSec(memFree))} Speicher frei.</div>`,
     onOpen: (b) => { const u = () => { $('#addSufRow', b).hidden = !+$('#addPitch', b).value; }; $('#addPitch', b).onchange = u; u(); },
@@ -361,7 +361,10 @@ function drawThumb(cv) {
   g.clearRect(0, 0, cv.width, cv.height);
   g.fillStyle = s.plus12db ? '#ff9f0a' : 'rgba(235,235,245,0.55)';
   const mid = cv.height / 2;
-  const amp = s.plus12db ? 4 : 1;
+  // Für die Vorschau auf den lautesten Punkt normalisieren (max. ×8), sonst sind leise Samples nur ein Strich
+  let peak = 0;
+  for (let x = 0; x < cv.width; x++) peak = Math.max(peak, -pk.mins[x], pk.maxs[x]);
+  const amp = Math.min(8, 0.95 / Math.max(peak * (s.plus12db ? 4 : 1), 1e-4)) * (s.plus12db ? 4 : 1);
   for (let x = 0; x < cv.width; x++) {
     const a = Math.max(-1, pk.mins[x] * amp), b = Math.min(1, pk.maxs[x] * amp);
     const y0 = mid - b * mid, y1 = mid - a * mid;
@@ -376,7 +379,7 @@ function rowHtml(s) {
     <span class="slot">${s.osc}</span>
     <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${ic(isPlaying(s.uid) ? 'stop' : 'play')}</button>
     <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}${badges}</div>
-      <div class="sub">${catName(s.category)} · ${fmtSec(dur)} · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz</div></div>
+      <div class="sub">${fmtSec(dur)} · ${catName(s.category)}${s.rate !== 48000 ? ` · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz` : ''}</div></div>
     <canvas class="wave" data-uid="${s.uid}"></canvas>
     <button class="more" aria-label="Details">${ic('more')}</button>
     <span class="handle" title="Ziehen zum Verschieben">${ic('grip')}</span>
@@ -630,7 +633,7 @@ async function openDetails(uid) {
         <button class="btn small" id="dPlay">${ic('play')}Abspielen</button>
         ${P.pitchSemisOf(s) ? `<button class="btn small" id="dOrig">${ic('play')}Original (−48)</button>` : ''}
         <button class="btn small" id="dTrim">${ic('scissors')}Stille kürzen</button>
-        <button class="btn small" id="dPitch">${ic('sparkle')}Speicher sparen</button>
+        <button class="btn small" id="dPitch">${ic('sparkle')}Speicher halbieren</button>
         <button class="btn small" id="dWav">${ic('download')}WAV</button>
         <button class="btn small" id="dMove">${ic('move')}Slot ändern</button>
         <button class="btn small danger" id="dDel">${ic('trash')}Löschen</button>
@@ -722,12 +725,10 @@ async function actMore(ss) {
   const res = await modal({
     title: ss.length === 1 ? `„${ss[0].name}“` : `${ss.length} Samples`,
     html: `
-      <div class="tile-title">Anordnen</div>
-      <div class="tiles">${tile('move', 'move', 'Verschieben')}${tile('sort', 'sort', 'Sortieren')}${tile('up', 'up', 'Hoch')}${tile('down', 'down', 'Runter')}</div>
-      <div class="tile-title">Bearbeiten</div>
-      <div class="tiles">${tile('rename', 'pencil', 'Umbenennen')}${tile('category', 'tag', 'Kategorie')}${tile('gain', 'bolt', gainOn ? '+12 dB aus' : '+12 dB an', gainOn ? 'on' : '')}${tile('loop', 'loop', loopOn ? 'One-Shot' : 'Loop', loopOn ? 'on' : '')}</div>
+      <div class="tile-title">Eigenschaften</div>
+      <div class="tiles">${tile('category', 'tag', 'Kategorie')}${tile('gain', 'bolt', gainOn ? '+12 dB aus' : '+12 dB an', gainOn ? 'on' : '')}${tile('loop', 'loop', loopOn ? 'Als One-Shot' : 'Als Loop', loopOn ? 'on' : '')}${tile('sort', 'sort', 'Sortieren')}</div>
       <div class="tile-title">Audio</div>
-      <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher sparen')}${tile('wav', 'download', 'Als WAV')}${tile('delete', 'trash', 'Löschen', 'danger')}</div>
+      <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher halbieren')}${tile('wav', 'download', 'Als WAV')}</div>
       <div class="tile-title">Teilen</div>
       <div class="tiles">${tile('shareqr', 'qr', 'Per QR-Code')}${tile('sharefile', 'share', 'Als Kit-Datei')}${tile('sharehub', 'hub', 'Im Sample Hub')}</div>`,
     buttons: [{ label: 'Schließen', value: null, cls: 'ghost' }],
@@ -891,13 +892,13 @@ async function actPitch(ss) {
     return { s, ok, nb, saved: E.sampleBytes(s) - nb };
   });
   const res = await modal({
-    title: ss.length === 1 ? 'Speicher sparen' : `${ss.length} Samples: Speicher sparen`,
+    title: ss.length === 1 ? 'Speicher halbieren' : `${ss.length} Samples: Speicher halbieren`,
     html: `<p class="small">Das Sample wird <b>eine Oktave höher</b> (doppelt so schnell) gespeichert und braucht nur noch <b>die halbe Zeit</b>. Auf der Electribe stellst du den <b>Pitch</b> des Parts auf <b>−48</b> (= exakt 12 Halbtöne) und hörst wieder das Original.</p>
       <p class="muted small">Höhen über ca. 12 kHz gehen dabei verloren – für Melodie-Loops meist unhörbar.</p>
       <div class="form-row">${switchRow('ptSuf', 'Hinweis „-48“ an Namen hängen', true)}</div>
       <div class="form-row"><label>Vorschau</label><div class="preview-list" id="ptPrev"></div></div>
       <div class="muted small" id="ptSum"></div>`,
-    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Optimieren', cls: 'primary', value: () => ({ semis, suffix }) }],
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Halbieren', cls: 'primary', value: () => ({ semis, suffix }) }],
     onOpen: (b) => {
       const upd = () => {
         suffix = $('#ptSuf', b).checked;

@@ -800,7 +800,7 @@ async function checkFits(lanes, slots, opts) {
 }
 
 const pitchFormHtml = (pre) => `
-      <div class="form-row"><label>Speicher sparen (hochpitchen)</label>${P.pitchSelectHtml(pre + 'Pitch', 0)}</div>
+      <div class="form-row"><label>Speicher halbieren (1 Oktave hoch)</label>${P.pitchSelectHtml(pre + 'Pitch', 0)}</div>
       <div class="form-row" id="${pre}SufRow" hidden>${switchRow(pre + 'Suf', 'Hinweis „-48“ an Namen hängen', true)}</div>`;
 const pitchFormVal = (b, pre) => ({ pitch: +$('#' + pre + 'Pitch', b).value, suffix: $('#' + pre + 'Suf', b).checked });
 

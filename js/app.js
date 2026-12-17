@@ -2,13 +2,13 @@
 import { initLibrary, render as renderLibrary, refreshSelBar } from './library.js';
 import { initCutter, onTabHidden as cutterHidden, onTabShown as cutterShown } from './cutter.js';
 import { installUnlock, stopSample } from './audio.js';
-import { $, $$, toast } from './ui.js';
+import { $, $$, toast, hideToast } from './ui.js';
 import { initGlass } from './glass.js';
 import { lib, restoreLast, hasSaved } from './state.js';
 import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
 
-export const APP_VERSION = '1.8.0';
+export const APP_VERSION = '1.9.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', info: 'Info' };
 let current = 'lib';
 
@@ -72,6 +72,7 @@ function initFileMenu() {
 function switchTab(name) {
   if (name === current) return;
   current = name;
+  hideToast();
   $$('.tab').forEach((t) => t.classList.toggle('active', t.id === 'tab-' + name));
   $$('.tabbar button').forEach((b) => b.classList.toggle('on', b.dataset.tab === name));
   moveIndicator(true);

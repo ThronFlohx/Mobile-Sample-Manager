@@ -1,4 +1,4 @@
-// pitch.js — Speicher sparen durch Hochpitchen + Speicher-Prüfung.
+// pitch.js — Speicher halbieren durch Hochpitchen + Speicher-Prüfung.
 //
 // Idee: Ein Sample wird eine Oktave höher (doppelt so schnell, halbe Länge) gespeichert.
 // Auf der Electribe stellt man den Pitch des Parts anschließend auf −48 und hört wieder
@@ -73,10 +73,10 @@ export function tooBigHtml({ need, free, names = [], esc = (x) => x, hintPitch =
   const list = names.length ? `<div class="preview-list" style="margin:10px 0">${names.slice(0, 20).map((n) => `<div><span>${esc(n.name)}</span><span class="dim">${fmtSec1(E.bytesToSec(n.bytes))}</span></div>`).join('')}${names.length > 20 ? '<div class="dim">…</div>' : ''}</div>` : '';
   const half = E.bytesToSec(need) / 2;
   return `<p>Benötigt <b>${fmtSec1(E.bytesToSec(need))}</b>, frei sind nur noch <b>${fmtSec1(E.bytesToSec(free))}</b> (max. ${Math.floor(E.MAX_SECONDS)} s).</p>${list}
-    <p class="muted small">Tipps: ${hintPitch ? `„Speicher sparen“ (1 Oktave höher, am Electribe Pitch −48) halbiert die Länge – ${fmtSec1(half)} statt ${fmtSec1(E.bytesToSec(need))}. ` : ''}${hintPitch ? 'Oder a' : 'A'}ndere Samples löschen bzw. mit „Optimieren“ / „Stille kürzen“ verkleinern.</p>`;
+    <p class="muted small">Tipps: ${hintPitch ? `„Speicher halbieren“ (1 Oktave höher, am Electribe Pitch −48) halbiert die Länge – ${fmtSec1(half)} statt ${fmtSec1(E.bytesToSec(need))}. ` : ''}${hintPitch ? 'Oder a' : 'A'}ndere Samples löschen bzw. mit „Stille kürzen“ verkleinern.</p>`;
 }
 
-/** <select>-Optionen für „Speicher sparen“ */
+/** <select>-Optionen für „Speicher halbieren“ */
 export function pitchSelectHtml(id, selected = 0) {
   const opt = (v, t) => `<option value="${v}"${v === selected ? ' selected' : ''}>${t}</option>`;
   return `<select id="${id}">${opt(0, 'Aus – Originaltonhöhe')}${opt(OCTAVE, '1 Oktave höher · am Electribe Pitch −48 · spart 50 %')}</select>`;
