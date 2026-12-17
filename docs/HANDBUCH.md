@@ -8,20 +8,22 @@ Sounds, Noten …).
 ## Aufbau
 
 ```
-LEKTIONEN          Kick · Bass · Snare · Hi-Hat · Melo
- └─ artikel        z. B. „So legst du die Kick“ (art: legen | bauen | wissen)
+LEKTIONEN          Neues Pattern · Top Kick · Bass · Snare · Hi Hat · Melo · Tipps und Tricks
+ └─ artikel        z. B. „Top Kick legen“ (art: grundlagen | legen | bauen | wissen)
      └─ bloecke    Text, Pattern, Regler, Hüllkurve, Sound-Vergleich …
 ```
 
 ```js
 {
   id: 'kick', titel: 'Kick', untertitel: 'Das Fundament', farbe: '#ff5a52', icon: 'kick',
-  vorschau: { bpm: 180, spuren: [{ name: 'Kick', sound: 'kick', steps: 'X...X...X...X...' }] },
+  vorschau: { spuren: [{ name: 'Top Kick', sound: 'kick', steps: '■□□□ ■□□□ ■□□□ ■□□□' }] },
   artikel: [
     { id: 'legen', art: 'legen', titel: 'So legst du die Kick', kurz: 'Untertitel', bloecke: [ … ] },
   ],
 }
 ```
+
+`breit: true` an einer Lektion zeigt sie auf der Startseite über die ganze Breite.
 
 `entwurf: true` an einem Artikel zeigt den Hinweis „Entwurf · Text folgt“ – entfernen, sobald der Text fertig ist.
 
@@ -29,23 +31,27 @@ LEKTIONEN          Kick · Bass · Snare · Hi-Hat · Melo
 
 | `t` | Felder | Darstellung |
 |---|---|---|
-| `text` | `text` | Fließtext. Leerzeile = neuer Absatz, `**fett**`, `*kursiv*`, Zeilen mit `- ` = Liste, `## ` = Zwischentitel |
-| `pattern` | `bpm`, `spuren: [{ name, sound, steps \| noten, params }]`, `titel?`, `text?` | 16tel-Raster wie ein Step-Sequencer, umschaltbar auf die 16 Electribe-Pads, mit Abspielen und Laufpunkt. Mehr als 16 Steps = mehrere Takte |
+| `text` | `text` | Fließtext. Leerzeile = neuer Absatz, `**fett**`, `*kursiv*`, Zeilen mit `- ` = Liste, `## ` = Zwischentitel, `[[Record]]` = Taste als graues 3D-Kästchen, `{{Decay}}` = Regler-Markierung |
+| `pattern` | `bpm?`, `spuren: [{ name, sound, steps \| noten, params, vol? }]`, `titel?`, `text?`, `ansicht: 'pads'?`, `abspielen: false?` | 16tel-Raster wie ein Step-Sequencer, umschaltbar auf die 16 Electribe-Pads, mit Abspielen und Laufpunkt. Mehr als 16 Steps = mehrere Takte. `ansicht: 'pads'` zeigt zuerst die Pads, `abspielen: false` blendet den Abspielknopf aus, ohne `bpm` wird mit 180 BPM abgespielt und keine BPM angezeigt |
 | `rolle` | `bpm`, `sound`, `noten`, `params?`, `titel?`, `text?` | Pianorolle für Bass/Melo mit Abspielen |
-| `regler` | `titel?`, `regler: [{ name, wert, min?, max?, hl?, info? }]` | Drehregler mit Wert. Standard 0–127, `min: -63, max: 63` = Mittelstellung. `hl: true` hebt hervor, `info` = kleine Notiz |
+| `regler` | `titel?`, `text?`, `regler: [{ name, wert?, bereich?, anzeige?, richtung?, min?, max?, hl?, info? }]` | Drehregler. Standard 0–127, `min: -63, max: 63` = Mittelstellung. `bereich: [10, 18]` = Bereich, `anzeige: 'LPF'` = eigener Text statt Zahl, `richtung: 'runter' \| 'hoch'` = Pfeil, ohne `wert`/`bereich` = „nach Gehör“. `hl: true` hebt hervor, `info` = kleine Notiz |
 | `huelle` | `titel?`, `a`, `d`, `s`, `r` (0–127) | Gezeichnete Hüllkurve |
-| `sound` | `titel?`, `varianten: [{ name, sound, params?, text? }]` | Wellenformen nebeneinander zum Anhören (z. B. vorher/nachher) |
-| `schritte` | `titel?`, `items: ["Text", { text, tasten: [...] }]` | Nummerierte Anleitung, optional mit Tasten |
+| `sound` | `titel?`, `varianten: [{ name, sound, params?, text? } \| { name, sound, spuren, text? }]` | Wellenformen nebeneinander zum Anhören (z. B. vorher/nachher). Mit `spuren` wird ein ganzer Takt gerendert (z. B. Snare zu leise / laut genug). Gleicher Zeitmaßstab für alle Varianten |
+| `schritte` | `titel?`, `items: ["Text", { text, tasten?: [...], anzeige?: ['Length', '4'] }]` | Nummerierte Anleitung, optional mit Tasten und Display-Anzeige |
 | `tasten` | `titel?`, `folge: ["PLAY", ["SHIFT", "PART"], "Pad 5"]` | Tastenfolge. Array = gleichzeitig drücken, `"Pad n"` wird als leuchtendes Pad gezeichnet |
+| `filter` | `titel?`, `typ: 'LPF' \| 'HPF'`, `cutoff` (0–127), `text?` | Filterkurve: was durchkommt, was gefiltert wird |
+| `loop` | `titel?`, `takte` (Standard 4), `items: [{ name, laenge, text? }]` | Sample-Länge gegen Pattern-Länge: passt / wird abgeschnitten / endet zu früh |
+| `lektionen` | `ids: ['kick', …]` | Karten, die auf Lektionen verweisen (mit Mini-Pads) |
 | `zahlen` | `items: [{ wert, label }]` | Große Kennzahlen |
 | `tipp` / `warnung` / `fakt` | `titel?`, `text` | Farbige Hinweis-Kästen |
 | `bild` | `src`, `text?` | Eigenes Bild (z. B. `icons/handbuch/kick.jpg`); ohne `src` ein Platzhalter |
 
 ### Steps schreiben
 
-`X` = Schlag mit Akzent, `x` = Schlag, `.` = Pause. Leerzeichen und `|` sind egal:
+`■` oder `X` = Schlag, `x` = leiserer Schlag, `□` oder `.` = Pause. Leerzeichen und `|` sind egal:
 
 ```
+'■□□□ ■□□□ ■□□□ ■□□□'       Top Kick auf jedem Takt (wie auf den Pads)
 'X...X...X...X...'           Kick auf jeder Zählzeit
 'x.x. x.x. x.x. x.x.'        8tel
 ```

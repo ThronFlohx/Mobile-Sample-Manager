@@ -98,12 +98,16 @@ function dotsHtml(v) {
   if (!v) return '';
   return `<div class="hb-dots">${v.spuren.map((sp, i) => {
     const st = sp.noten != null ? parseNotes(sp.noten).map((n) => (n && n !== 'tie' ? 1 : n === 'tie' ? 0.5 : 0)) : parseSteps(sp.steps);
-    return `<div style="--c:${colorOf(sp, i)}">${st.slice(0, 16).map((x) => `<i class="${x >= 1 ? 'on acc' : x > 0.6 ? 'on' : x > 0 ? 'tie' : ''}"></i>`).join('')}</div>`;
+    return `<div style="--c:${colorOf(sp, i)}">${st.slice(0, 16).map((x) => `<i class="${x >= 1 ? 'on akz' : x > 0.6 ? 'on' : x > 0 ? 'tie' : ''}"></i>`).join('')}</div>`;
   }).join('')}</div>`;
 }
 
 function homeHtml() {
   const done = totalRead(), tot = totalArticles();
+  // breite Karten: ausdrücklich „breit“ – und eine übrig bleibende halbe Karte am Ende
+  const wide = new Set(LEKTIONEN.filter((l) => l.breit));
+  const halves = LEKTIONEN.filter((l) => !l.breit);
+  if (halves.length % 2) wide.add(halves[halves.length - 1]);
   return `
     <div class="card hb-hero">
       <div class="hb-hero-top">
@@ -117,7 +121,7 @@ function homeHtml() {
     <div class="group-title">Lektionen</div>
     <div class="hb-lessons">
       ${LEKTIONEN.map((l, i) => `
-        <button class="hb-lesson" data-act="lesson" data-l="${l.id}" style="--c:${l.farbe}">
+        <button class="hb-lesson${wide.has(l) ? ' wide' : ''}" data-act="lesson" data-l="${l.id}" style="--c:${l.farbe}">
           <span class="hb-lesson-glow"></span>
           <span class="hb-lesson-top"><span class="hb-licon">${ic(l.icon)}</span>${l.artikel.length ? ring(lessonRead(l), l.artikel.length, l.farbe) : ''}</span>
           <span class="hb-lnum">Lektion ${i + 1}</span>
@@ -185,7 +189,9 @@ function articleHtml(l, a) {
       ${a.bloecke.map((b, bi) => blockHtml(b, 'b' + bi)).join('')}
       <div class="hb-end">
         <div class="hb-done${read.has(rkey(l, a)) ? ' on' : ''}">${ic('check')}<span>Gelesen</span></div>
-        ${nx ? `<button class="hb-next" data-act="article" data-l="${nx.l.id}" data-a="${nx.a.id}" data-replace="1" style="--c:${nx.l.farbe}">
+        ${nx && !nx.a ? `<button class="hb-next" data-act="lesson" data-l="${nx.l.id}" style="--c:${nx.l.farbe}">
+          <span><small>Nächste Lektion</small><b>${esc(nx.l.titel)}</b></span>${ic('chev-r')}</button>`
+          : nx ? `<button class="hb-next" data-act="article" data-l="${nx.l.id}" data-a="${nx.a.id}" data-replace="1" style="--c:${nx.l.farbe}">
           <span><small>${nx.newLesson ? `Nächste Lektion · ${esc(nx.l.titel)}` : 'Weiter'}</small><b>${esc(nx.a.titel)}</b></span>${ic('chev-r')}</button>`
           : `<button class="hb-next" data-act="back" style="--c:${l.farbe}"><span><small>Geschafft!</small><b>Zurück zur Übersicht</b></span>${ic('chev-r')}</button>`}
       </div>
@@ -208,7 +214,9 @@ function watchEnd(l, a) {
 // ---------------------------------------------------------------- Bausteine
 /** Mini-Markdown: Absätze, **fett**, *kursiv*, "- " Listen, "## " Zwischentitel */
 function md(src) {
-  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>');
+  const inline = (s) => esc(s).replace(/\*\*(.+?)\*\*/g, '<b>$1</b>').replace(/\*(.+?)\*/g, '<i>$1</i>')
+    .replace(/\[\[(.+?)\]\]/g, (_, k) => keyHtml(k, false))
+    .replace(/\{\{(.+?)\}\}/g, (_, k) => `<span class="hb-param">${ic('knob')}${k}</span>`);
   return String(src || '').trim().split(/\n\s*\n/).map((para) => {
     const lines = para.split('\n');
     if (lines.every((x) => /^\s*-\s+/.test(x))) return `<ul>${lines.map((x) => `<li>${inline(x.replace(/^\s*-\s+/, ''))}</li>`).join('')}</ul>`;
@@ -230,6 +238,9 @@ function blockHtml(b, id) {
     case 'sound': return soundHtml(b, id);
     case 'schritte': return stepsHtml(b);
     case 'tasten': return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('grid')}${esc(b.titel)}</div>` : ''}<div class="hb-keys">${keysHtml(b.folge, true)}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+    case 'filter': return filterHtml(b);
+    case 'loop': return loopHtml(b);
+    case 'lektionen': return lessonLinksHtml(b);
     case 'zahlen': return `<div class="hb-stats">${(b.items || []).map((x) => `<div class="hb-stat"><b>${esc(x.wert)}</b><span>${esc(x.label)}</span></div>`).join('')}</div>`;
     case 'tipp': case 'warnung': case 'fakt': {
       const icn = { tipp: 'bulb', warnung: 'alert', fakt: 'info' }[b.t];
@@ -243,10 +254,12 @@ function blockHtml(b, id) {
 }
 
 /** Tasten: "Pad 5" wird als Pad gezeichnet, Arrays = gleichzeitig drücken */
-function keyHtml(k) {
-  const s = String(k);
-  return /^pad\s*\d+/i.test(s) ? `<kbd class="hb-key pad">${esc(s.replace(/^pad\s*/i, ''))}</kbd>` : `<kbd class="hb-key">${esc(s)}</kbd>`;
+function keyHtml(k, escape = true) {
+  const s = String(k), e = (x) => (escape ? esc(x) : x);
+  return /^pad(\s*\d+)?$/i.test(s) ? `<kbd class="hb-key pad">${e(s.replace(/^pad\s*/i, ''))}</kbd>` : `<kbd class="hb-key">${e(s)}</kbd>`;
 }
+/** LCD-Anzeige der Electribe: ['Length', '4'] */
+const lcdHtml = (d) => `<span class="hb-lcd"><span>${esc(d[0])}</span><b>${esc(d[1] ?? '')}</b></span>`;
 function keysHtml(folge = [], arrows = false) {
   return folge.map((k) => (Array.isArray(k) ? `<span class="hb-combo">${k.map(keyHtml).join('<i>+</i>')}</span>` : keyHtml(k))).join(arrows ? `<span class="hb-arrow">${ic('chev-r')}</span>` : '');
 }
@@ -254,7 +267,7 @@ function keysHtml(folge = [], arrows = false) {
 function stepsHtml(b) {
   return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('target')}${esc(b.titel)}</div>` : ''}<ol class="hb-steps">${(b.items || []).map((it) => {
     const o = typeof it === 'string' ? { text: it } : it;
-    return `<li><span class="hb-snum"></span><div>${md(o.text)}${o.tasten ? `<div class="hb-keys sm">${keysHtml(o.tasten)}</div>` : ''}</div></li>`;
+    return `<li><span class="hb-snum"></span><div>${md(o.text)}${o.tasten ? `<div class="hb-keys sm">${keysHtml(o.tasten)}</div>` : ''}${o.anzeige ? `<div class="hb-lcdrow">${lcdHtml(o.anzeige)}</div>` : ''}</div></li>`;
   }).join('')}</ol></div>`;
 }
 
@@ -265,31 +278,34 @@ function patternHtml(b, id) {
   const rows = sp.map((s) => (s.noten != null ? parseNotes(s.noten).map((n) => (n && n !== 'tie' ? 0.7 : 0)) : parseSteps(s.steps)));
   const n = Math.max(16, ...rows.map((r) => r.length));
   const bars = Math.ceil(n / 16);
-  const cell = (v, s) => `<i data-s="${s}" class="${v >= 1 ? 'on acc' : v > 0 ? 'on' : ''}${s % 4 === 0 ? ' beat' : ''}"></i>`;
+  const cell = (v, s) => `<i data-s="${s}" class="${v >= 1 ? 'on akz' : v > 0 ? 'on' : ''}${s % 4 === 0 ? ' beat' : ''}"></i>`;
   let grid = '';
   for (let bar = 0; bar < bars; bar++) {
     if (bars > 1) grid += `<div class="hb-bar">Takt ${bar + 1}</div>`;
     grid += `<div class="hb-row hb-nums"><span></span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => `<b data-s="${bar * 16 + k}" class="${k % 4 === 0 ? 'beat' : ''}">${k + 1}</b>`).join('')}</div></div>`;
     grid += sp.map((s, i) => `<div class="hb-row" style="--c:${colorOf(s, i)}"><span class="hb-rname">${esc(s.name || s.sound)}</span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => cell(rows[i][bar * 16 + k] || 0, bar * 16 + k)).join('')}</div></div>`).join('');
   }
-  const pads = sp.length ? `<div class="hb-pads" hidden>
+  const padsFirst = b.ansicht === 'pads' && !b.kompakt;
+  const pads = sp.length ? `<div class="hb-pads"${padsFirst ? '' : ' hidden'}>
       ${sp.length > 1 ? `<div class="hb-padsel">${sp.map((s, i) => `<button class="lchip${i === 0 ? ' on' : ''}" data-act="padrow" data-r="${i}" style="--lane:${colorOf(s, i)}"><i></i><span>${esc(s.name || s.sound)}</span></button>`).join('')}</div>` : ''}
       <div class="hb-padgrid" style="--c:${colorOf(sp[0], 0)}">${padCells(rows[0], 0)}</div>
-      <p class="hb-cap">So sieht ${bars > 1 ? 'Takt 1' : 'das Pattern'} auf den 16 Pads aus – leuchtende Pads sind gesetzte Steps.</p>
+      ${b.text ? '' : `<p class="hb-cap">So sieht ${bars > 1 ? 'Takt 1' : 'das Pattern'} auf den 16 Pads aus – leuchtende Pads sind gesetzte Steps.</p>`}
     </div>` : '';
+  const playable = b.abspielen !== false;
+  const meta = [b.bpm ? `${b.bpm} BPM` : '', bars > 1 ? `${bars} Takte` : '', sp.length > 1 ? `${sp.length} Spuren` : ''].filter(Boolean).join(' · ');
   return `<div class="card hb-block hb-pattern${b.kompakt ? ' kompakt' : ''}" data-id="${id}" data-mount="pattern">
     <div class="hb-phead">
-      <button class="hb-play" data-act="pplay" aria-label="Abspielen">${ic('play')}</button>
-      <div class="hb-pinfo"><b>${esc(b.titel || (b.kompakt ? 'Reinhören' : 'Pattern'))}</b><small>${b.bpm || 160} BPM · ${bars} ${bars === 1 ? 'Takt' : 'Takte'}</small></div>
-      ${b.kompakt ? '' : `<div class="seg sm hb-viewseg"><button class="on" data-act="pview" data-v="grid">Raster</button><button data-act="pview" data-v="pads">Pads</button></div>`}
+      ${playable ? `<button class="hb-play" data-act="pplay" aria-label="Abspielen">${ic('play')}</button>` : `<span class="hb-play off">${ic('grid')}</span>`}
+      <div class="hb-pinfo"><b>${esc(b.titel || (b.kompakt ? (playable ? 'Reinhören' : 'Pattern') : 'Pattern'))}</b><small>${meta}</small></div>
+      ${b.kompakt ? '' : `<div class="seg sm hb-viewseg"><button class="${padsFirst ? '' : 'on'}" data-act="pview" data-v="grid">Raster</button><button class="${padsFirst ? 'on' : ''}" data-act="pview" data-v="pads">Pads</button></div>`}
     </div>
-    <div class="hb-grid">${grid}</div>
+    <div class="hb-grid"${padsFirst ? ' hidden' : ''}>${grid}</div>
     ${b.kompakt ? '' : pads}
     ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}
   </div>`;
 }
 function padCells(row, bar = 0) {
-  return Array.from({ length: 16 }, (_, k) => { const v = row[bar * 16 + k] || 0; return `<span data-s="${bar * 16 + k}" class="${v >= 1 ? 'on acc' : v > 0 ? 'on' : ''}"><em>${k + 1}</em></span>`; }).join('');
+  return Array.from({ length: 16 }, (_, k) => { const v = row[bar * 16 + k] || 0; return `<span data-s="${bar * 16 + k}" class="${v >= 1 ? 'on akz' : v > 0 ? 'on' : ''}"><em>${k + 1}</em></span>`; }).join('');
 }
 
 // ---- Pianorolle
@@ -308,7 +324,7 @@ function rollHtml(b, id) {
   return `<div class="card hb-block hb-roll" data-id="${id}" data-mount="roll" style="--c:${color};--rows:${range};--n:${n}">
     <div class="hb-phead">
       <button class="hb-play" data-act="rplay" aria-label="Abspielen">${ic('play')}</button>
-      <div class="hb-pinfo"><b>${esc(b.titel || 'Pianorolle')}</b><small>${b.bpm || 160} BPM · ${Math.ceil(n / 16)} ${n > 16 ? 'Takte' : 'Takt'}</small></div>
+      <div class="hb-pinfo"><b>${esc(b.titel || 'Pianorolle')}</b><small>${b.bpm ? `${b.bpm} BPM · ` : ''}${Math.ceil(n / 16)} ${n > 16 ? 'Takte' : 'Takt'}</small></div>
     </div>
     <div class="hb-rollbox">
       <div class="hb-keysv">${keys.map((m) => `<span class="${black(m) ? 'bk' : ''}">${m % 12 === 0 || keys.length <= 12 || ms.includes(m) ? midiToName(m) : ''}</span>`).join('')}</div>
@@ -325,20 +341,76 @@ function rollHtml(b, id) {
 
 // ---- Regler
 function knobSvg(k) {
-  const min = k.min ?? 0, max = k.max ?? 127, v = Math.max(min, Math.min(max, k.wert ?? 0));
+  const min = k.min ?? 0, max = k.max ?? 127;
   const A0 = -135, A1 = 135;
-  const ang = A0 + ((v - min) / (max - min)) * (A1 - A0);
+  const angOf = (x) => A0 + ((Math.max(min, Math.min(max, x)) - min) / (max - min)) * (A1 - A0);
+  const v = k.bereich ? (k.bereich[0] + k.bereich[1]) / 2 : k.wert ?? 0;
+  const ang = angOf(v);
   const bip = min < 0;
   const p = (a, r) => { const rad = ((a - 90) * Math.PI) / 180; return [32 + r * Math.cos(rad), 32 + r * Math.sin(rad)]; };
   const arc = (a, b, r) => { const [x0, y0] = p(a, r), [x1, y1] = p(b, r); return `M${x0.toFixed(2)} ${y0.toFixed(2)}A${r} ${r} 0 ${Math.abs(b - a) > 180 ? 1 : 0} ${b > a ? 1 : 0} ${x1.toFixed(2)} ${y1.toFixed(2)}`; };
   const from = bip ? 0 : A0;
   const [px, py] = p(ang, 17);
-  return `<svg viewBox="0 0 64 64" class="hb-knob"><path class="trk" d="${arc(A0, A1, 26)}"/>${Math.abs(ang - from) > 0.5 ? `<path class="val" d="${arc(Math.min(from, ang), Math.max(from, ang), 26)}"/>` : ''}<circle class="cap" cx="32" cy="32" r="19"/><path class="ptr" d="M32 32L${px.toFixed(2)} ${py.toFixed(2)}"/></svg>`;
+  const offen = k.wert == null && !k.bereich; // „nach Gehör“: kein fester Wert
+  const valArc = k.bereich
+    ? `<path class="val range" d="${arc(angOf(k.bereich[0]), Math.max(angOf(k.bereich[1]), angOf(k.bereich[0]) + 4), 26)}"/>`
+    : !offen && Math.abs(ang - from) > 0.5 ? `<path class="val" d="${arc(Math.min(from, ang), Math.max(from, ang), 26)}"/>` : '';
+  const dir = k.richtung === 'runter' ? '<path class="dir" d="M32 25v12M27 32l5 5 5-5"/>' : k.richtung === 'hoch' ? '<path class="dir" d="M32 39V27M27 32l5-5 5 5"/>' : '';
+  return `<svg viewBox="0 0 64 64" class="hb-knob${offen ? ' offen' : ''}"><path class="trk" d="${arc(A0, A1, 26)}"/>${valArc}<circle class="cap" cx="32" cy="32" r="19"/>${dir || (offen ? '<path class="dir" d="M25 32c2.5-3.5 4.5-3.5 7 0s4.5 3.5 7 0"/>' : `<path class="ptr" d="M32 32L${px.toFixed(2)} ${py.toFixed(2)}"/>`)}</svg>`;
 }
 function knobsHtml(b) {
   return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('sliders')}${esc(b.titel)}</div>` : ''}
-    <div class="hb-knobs">${(b.regler || []).map((k) => `<div class="hb-k${k.hl ? ' hl' : ''}">${knobSvg(k)}<b>${esc(String(k.wert ?? 0))}</b><span>${esc(k.name)}</span>${k.info ? `<em>${esc(k.info)}</em>` : ''}</div>`).join('')}</div>
+    <div class="hb-knobs">${(b.regler || []).map((k) => `<div class="hb-k${k.hl ? ' hl' : ''}">${knobSvg(k)}<b>${esc(k.anzeige ?? (k.bereich ? `${k.bereich[0]}–${k.bereich[1]}` : String(k.wert ?? '')))}</b><span>${esc(k.name)}</span>${k.info ? `<em>${esc(k.info)}</em>` : ''}</div>`).join('')}</div>
     ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Filterkurve (LPF/HPF): was durchgelassen wird
+function filterHtml(b) {
+  const typ = (b.typ || 'LPF').toUpperCase();
+  const W = 300, H = 110, top = 18, base = 88;
+  const fc = 40 + ((b.cutoff ?? 45) / 127) * 220; // Position der Grenzfrequenz
+  const lp = typ !== 'HPF';
+  const path = lp
+    ? `M8 ${top}L${(fc - 14).toFixed(1)} ${top}C${(fc + 4).toFixed(1)} ${top} ${(fc + 10).toFixed(1)} ${top + 22} ${(fc + 46).toFixed(1)} ${base}L292 ${base}`
+    : `M8 ${base}L${(fc - 46).toFixed(1)} ${base}C${(fc - 10).toFixed(1)} ${top + 22} ${(fc - 4).toFixed(1)} ${top} ${(fc + 14).toFixed(1)} ${top}L292 ${top}`;
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+    <svg class="hb-filter" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <path class="fill" d="${path}L292 ${base}L8 ${base}Z"/><path class="line" d="${path}" pathLength="1"/>
+      <line x1="${fc.toFixed(1)}" x2="${fc.toFixed(1)}" y1="6" y2="${base}"/>
+      <text x="${(lp ? fc / 2 : (fc + 292) / 2).toFixed(1)}" y="${top + 26}" class="pass">${lp ? 'kommt durch' : 'kommt durch'}</text>
+      <text x="${(lp ? (fc + 300) / 2 + 10 : fc / 2).toFixed(1)}" y="${top + 26}" class="cut">wird gefiltert</text>
+      <text x="10" y="${H - 4}" class="ax" text-anchor="start">tief</text><text x="290" y="${H - 4}" class="ax" text-anchor="end">hoch</text>
+      <text x="${fc.toFixed(1)}" y="${H - 4}" class="ax">Filter</text>
+    </svg>
+    <div class="hb-filtertag"><span class="hb-lcd"><span>Filter</span><b>${esc(typ)}</b></span>${b.text ? `<span class="hb-cap">${esc(b.text)}</span>` : ''}</div></div>`;
+}
+
+// ---- Loop über Takte: passt das Sample in die Pattern-Länge?
+function loopHtml(b) {
+  const takte = b.takte || 4;
+  const row = (it) => {
+    const len = it.laenge ?? takte, w = Math.min(len, takte) / takte * 100;
+    const over = len > takte, short = len < takte;
+    return `<div class="hb-loop ${over ? 'over' : short ? 'short' : 'ok'}">
+      <div class="hb-loophead"><b>${esc(it.name)}</b><span>${over ? ic('scissors') : short ? ic('alert') : ic('check')}${esc(it.text || '')}</span></div>
+      <div class="hb-looptrack">${Array.from({ length: takte }, (_, i) => `<span>${i + 1}</span>`).join('')}
+        <i class="smp" style="width:${w}%"></i>${short ? `<i class="gap" style="left:${w}%;width:${100 - w}%"></i>` : ''}${over ? '<i class="cut"></i>' : ''}</div></div>`;
+  };
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('loop')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-loops">${(b.items || []).map(row).join('')}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Verweise auf Lektionen (mit Mini-Pads)
+function lessonLinksHtml(b) {
+  const ls = (b.ids || LEKTIONEN.map((l) => l.id)).map(lessonById).filter(Boolean);
+  return `<div class="hb-links">${ls.map((l) => `<button class="hb-link" data-act="lesson" data-l="${l.id}" style="--c:${l.farbe}">
+      <span class="hb-licon">${ic(l.icon)}</span><span class="hb-linkt"><b>${esc(l.titel)}</b>${l.vorschau ? miniPads(l.vorschau) : ''}</span>${ic('chev-r', 'hb-chev')}</button>`).join('')}</div>`;
+}
+/** 2 × 8 Mini-Pads der ersten Spur */
+function miniPads(v) {
+  const sp = v.spuren[v.spuren.length - 1];
+  const st = sp.noten != null ? parseNotes(sp.noten).map((n) => (n && n !== 'tie' ? 1 : 0)) : parseSteps(sp.steps);
+  return `<span class="hb-minipads">${Array.from({ length: 16 }, (_, k) => `<i class="${st[k] ? 'on' : ''}"></i>`).join('')}</span>`;
 }
 
 // ---- Hüllkurve
@@ -377,12 +449,15 @@ function soundHtml(b, id) {
 const mounts = [];
 const pcmCache = new Map();
 function soundPcm(v) {
-  const k = JSON.stringify([v.sound, v.params]);
-  if (!pcmCache.has(k)) pcmCache.set(k, renderSound(v.sound, v.params || {}));
+  const k = JSON.stringify([v.sound, v.params, v.spuren, v.bpm]);
+  if (!pcmCache.has(k)) pcmCache.set(k, v.spuren ? renderPattern(v.spuren, v.bpm || 180).pcm : renderSound(v.sound, v.params || {}));
   return pcmCache.get(k);
 }
 function mountVisible() {
   for (const el of mounts) if (el.dataset.mount === 'sound') drawSound(el);
+}
+function maxLen(box) {
+  return Math.max(...blockRegistry.get(box.dataset.id).varianten.map((x) => soundPcm(x).length));
 }
 function drawSound(btn) {
   const cv = btn.querySelector('canvas');
@@ -393,11 +468,13 @@ function drawSound(btn) {
   const dpr = Math.min(2, devicePixelRatio || 1), w = Math.round(cv.clientWidth * dpr), h = Math.round(cv.clientHeight * dpr);
   cv.width = w; cv.height = h;
   const g = cv.getContext('2d');
-  const pk = computePeaks(pcm, w);
+  // gemeinsamer Zeitmaßstab im Block: ein kurzer Sound wird auch kürzer gezeichnet
+  const ww = Math.max(2, Math.round(w * (pcm.length / maxLen(box))));
+  const pk = computePeaks(pcm, ww);
   const col = getComputedStyle(btn).getPropertyValue('--c').trim() || '#4d8dff';
   const grd = g.createLinearGradient(0, 0, 0, h); grd.addColorStop(0, col); grd.addColorStop(0.5, col + 'cc'); grd.addColorStop(1, col);
   g.fillStyle = grd;
-  for (let x = 0; x < w; x++) { const y0 = h / 2 - pk.maxs[x] * h * 0.46, y1 = h / 2 - pk.mins[x] * h * 0.46; g.fillRect(x, y0, 1, Math.max(1, y1 - y0)); }
+  for (let x = 0; x < ww; x++) { const y0 = h / 2 - pk.maxs[x] * h * 0.46, y1 = h / 2 - pk.mins[x] * h * 0.46; g.fillRect(x, y0, 1, Math.max(1, y1 - y0)); }
   g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, h / 2, w, 1);
 }
 
@@ -408,7 +485,7 @@ function playPatternBlock(box) {
   const b = blockRegistry.get(box.dataset.id);
   const btn = box.querySelector('[data-act=pplay]');
   if (playingOwner() === box) { stopAll(); return; }
-  const { pcm, stepDur, steps } = renderPattern(b.spuren, b.bpm || 160);
+  const { pcm, stepDur, steps } = renderPattern(b.spuren, b.bpm || 180);
   let last = -1;
   const cells = (s) => box.querySelectorAll(`[data-s="${s}"]`);
   setPlayBtn(btn, true);
@@ -429,7 +506,7 @@ function playRollBlock(box) {
   const b = blockRegistry.get(box.dataset.id);
   const btn = box.querySelector('[data-act=rplay]');
   if (playingOwner() === box) { stopAll(); return; }
-  const { pcm, stepDur, steps } = renderPattern([{ sound: b.sound || 'bass', noten: b.noten, params: b.params }], b.bpm || 160);
+  const { pcm, stepDur, steps } = renderPattern([{ sound: b.sound || 'bass', noten: b.noten, params: b.params }], b.bpm || 180);
   const head = box.querySelector('.hb-head');
   const total = stepDur * steps;
   head.hidden = false;
@@ -455,7 +532,7 @@ function playSoundVar(btn) {
   if (playingOwner() === btn) { stopAll(); return; }
   const pcm = soundPcm(v);
   const head = btn.querySelector('.hb-shead');
-  const dur = pcm.length / 44100;
+  const dur = maxLen(box) / 44100;
   btn.classList.add('playing');
   btn.querySelector('.hb-svtop .i').outerHTML = ic('stop');
   play(pcm, {

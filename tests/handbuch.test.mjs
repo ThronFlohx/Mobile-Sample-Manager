@@ -7,7 +7,7 @@ let fails = 0;
 const check = (c, msg) => { if (!c) { fails++; console.error('✗ ' + msg); } };
 const sprite = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const hasIcon = (n) => sprite.includes(`id="i-${n}"`);
-const TYPES = ['text', 'pattern', 'rolle', 'regler', 'huelle', 'sound', 'schritte', 'tasten', 'zahlen', 'tipp', 'warnung', 'fakt', 'bild'];
+const TYPES = ['text', 'pattern', 'rolle', 'regler', 'huelle', 'sound', 'schritte', 'tasten', 'zahlen', 'tipp', 'warnung', 'fakt', 'bild', 'filter', 'loop', 'lektionen'];
 
 check(HANDBUCH.titel && HANDBUCH.untertitel, 'Handbuch-Titel');
 const ids = new Set();
@@ -26,19 +26,21 @@ for (const l of LEKTIONEN) {
     for (const [i, b] of (a.bloecke || []).entries()) {
       const wb = `${wa} Block ${i + 1} (${b.t})`;
       check(TYPES.includes(b.t), `${wb}: unbekannter Baustein`);
-      const spuren = b.t === 'pattern' ? b.spuren : [];
+      const spuren = b.t === 'pattern' ? b.spuren : b.t === 'sound' ? (b.varianten || []).flatMap((v) => v.spuren || []) : [];
       for (const sp of spuren || []) {
         check(SOUNDS[sp.sound], `${wb}: Sound „${sp.sound}“ unbekannt`);
         if (sp.noten != null) check(parseNotes(sp.noten).some((n) => n && n !== 'tie'), `${wb}: keine Noten erkannt`);
-        else check(/^[Xxo1.\s|-]+$/.test(sp.steps || ''), `${wb}: steps nur aus X x . bauen`);
+        else check(/^[Xxo1.■□\s|-]+$/.test(sp.steps || ''), `${wb}: steps nur aus ■ □ X x . bauen`);
       }
       if (b.t === 'rolle') {
         const ns = b.noten.trim().split(/\s+/).filter((t) => t !== '|');
         const bad = ns.filter((t) => !['-', '_', '.'].includes(t) && parseNotes(t)[0] == null);
         check(!bad.length, `${wb}: unbekannte Noten ${bad.join(', ')}`);
       }
-      if (b.t === 'sound') for (const v of b.varianten || []) check(SOUNDS[v.sound], `${wb}: Sound „${v.sound}“ unbekannt`);
-      if (b.t === 'regler') for (const k of b.regler || []) check(k.name && Number.isFinite(k.wert), `${wb}: Regler braucht name und wert`);
+      if (b.t === 'sound') for (const v of b.varianten || []) check(v.spuren || SOUNDS[v.sound], `${wb}: Sound „${v.sound}“ unbekannt`);
+      if (b.t === 'regler') for (const k of b.regler || []) check(k.name && (k.wert == null || Number.isFinite(k.wert)) && (!k.bereich || k.bereich.length === 2), `${wb}: Regler braucht name (wert/bereich optional)`);
+      if (b.t === 'lektionen') for (const id of b.ids || []) check(LEKTIONEN.some((x) => x.id === id), `${wb}: Lektion „${id}“ unbekannt`);
+      if (b.t === 'loop') check((b.items || []).every((x) => x.name && x.laenge > 0), `${wb}: loop-items brauchen name und laenge`);
     }
   }
 }
@@ -46,6 +48,7 @@ for (const a of Object.values(ARTEN)) check(hasIcon(a.icon), `Art-Symbol i-${a.i
 
 // Synth
 check(parseSteps('X... x...').join() === '1,0,0,0,0.7,0,0,0', 'parseSteps');
+check(parseSteps('■□□□ □□■□').join() === '1,0,0,0,0,0,1,0', 'parseSteps ■□');
 const n = parseNotes('A1 - . C#2');
 check(n[0].len === 2 && n[1] === 'tie' && n[2] === null && n[3].midi === 37, 'parseNotes');
 const r = renderPattern([{ sound: 'kick', steps: 'X...X...X...X...' }, { sound: 'bass', noten: '. . A1 - . . A1 .' }], 180);

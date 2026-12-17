@@ -146,9 +146,9 @@ export function renderSound(sound, params = {}) {
   return normalize(fn(params));
 }
 
-/** Schritte-Text → Array: 'X' = Akzent (1), 'x'/'o'/'1' = Schlag (0.7), alles andere = Pause */
+/** Schritte-Text → Array: 'X'/'■' = Schlag mit Akzent (1), 'x'/'o'/'1' = Schlag (0.7), '.'/'□' = Pause */
 export function parseSteps(str) {
-  return String(str).replace(/[\s|]/g, '').split('').map((c) => (c === 'X' ? 1 : /[xo1]/.test(c) ? 0.7 : 0));
+  return String(str).replace(/[\s|]/g, '').split('').map((c) => (c === 'X' || c === '■' ? 1 : /[xo1]/.test(c) ? 0.7 : 0));
 }
 
 /** Noten-Text → Array je Step: { midi, len } am Notenanfang, 'tie' bei "-", null bei Pause */
@@ -235,4 +235,21 @@ export function play(pcm, { owner, loop = false, onFrame, onStop } = {}) {
   };
   me.raf = requestAnimationFrame(frame);
   return me;
+}
+
+/**
+ * Einzelne Ereignisse auf einem 16tel-Raster rendern (für Timing-Beispiele).
+ * events: [{ sound, step, params }], steps: Länge in 16teln → { pcm, stepDur, steps }
+ */
+export function renderEvents(events, steps = 16, bpm = 170) {
+  const stepDur = 60 / bpm / 4;
+  const total = Math.round(steps * stepDur * RATE);
+  const pcm = new Float32Array(total);
+  for (const e of events) {
+    const buf = normalize((SOUNDS[e.sound] || SOUNDS.kick)(e.params || {}));
+    const at = Math.round(e.step * stepDur * RATE);
+    for (let i = 0; i < buf.length; i++) pcm[(at + i) % total] += buf[i] * (e.vol ?? 1);
+  }
+  normalize(pcm, 0.9);
+  return { pcm, stepDur, steps };
 }
