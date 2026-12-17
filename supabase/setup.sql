@@ -43,6 +43,21 @@ end $$;
 revoke all on function public.delete_post(uuid, text) from public;
 grant execute on function public.delete_post(uuid, text) to anon, authenticated;
 
+-- ---------------------------------------------------------------- Wach halten
+-- Kostenlose Projekte pausieren nach 7 Tagen ohne Datenbank-Aktivität. Der GitHub-Workflow
+-- "Sample Hub wach halten" ruft diese Funktion alle 3 Tage auf (schreibt nur einen Zeitstempel).
+create table if not exists public.heartbeat (id int primary key, at timestamptz not null default now());
+alter table public.heartbeat enable row level security;
+create or replace function public.keepalive()
+returns timestamptz language plpgsql security definer set search_path = public as $$
+declare t timestamptz := now();
+begin
+  insert into public.heartbeat (id, at) values (1, t) on conflict (id) do update set at = excluded.at;
+  return t;
+end $$;
+revoke all on function public.keepalive() from public;
+grant execute on function public.keepalive() to anon, authenticated;
+
 -- ---------------------------------------------------------------- Speicher
 insert into storage.buckets (id, name, public, file_size_limit)
 values ('kits', 'kits', true, 52428800)

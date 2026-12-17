@@ -1,0 +1,30 @@
+name: Sample Hub wach halten
+
+# Supabase pausiert kostenlose Projekte nach 7 Tagen ohne Datenbank-Aktivität.
+# Dieser Workflow greift alle 3 Tage auf die Datenbank zu, damit das nicht passiert.
+on:
+  schedule:
+    - cron: '37 4 */3 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Supabase anstoßen
+        run: node scripts/keepalive.mjs
+      # GitHub deaktiviert zeitgesteuerte Workflows nach 60 Tagen ohne Aktivität im Repo.
+      # Das erneute Aktivieren setzt diesen Zähler zurück.
+      - name: Workflow aktiv halten
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X PUT "repos/${{ github.repository }}/actions/workflows/keepalive.yml/enable" || true
