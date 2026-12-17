@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>Mobile Sample Manager</title>
   <meta name="description" content="Sample-Manager für den Korg Electribe 2 Sampler: e2sSample.all bearbeiten, Loops schneiden & time-stretchen.">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#07080b">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -64,6 +64,8 @@
     </defs>
   </svg>
 
+  <div class="ambient" aria-hidden="true"><i></i><i></i><i></i></div>
+
   <header class="navbar">
     <div class="nav-inner">
       <div class="titles">
@@ -73,6 +75,13 @@
       <div class="nav-actions" id="libNavActions">
         <button class="icon-btn" id="btnUndo" title="Rückgängig" aria-label="Rückgängig" disabled><svg class="i"><use href="#i-undo"/></svg></button>
         <button class="icon-btn" id="btnRedo" title="Wiederholen" aria-label="Wiederholen" disabled><svg class="i"><use href="#i-redo"/></svg></button>
+        <div class="menu-wrap">
+          <button class="icon-btn" id="btnFileMenu" title="Datei" aria-label="Datei-Menü" aria-haspopup="true"><svg class="i"><use href="#i-folder"/></svg></button>
+          <div class="menu" id="fileMenu" hidden>
+            <button id="btnOpen"><svg class="i"><use href="#i-folder"/></svg>Andere .all öffnen</button>
+            <button id="btnNew"><svg class="i"><use href="#i-doc-plus"/></svg>Neue leere Bibliothek</button>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -80,14 +89,8 @@
   <main>
     <!-- ============================== BIBLIOTHEK ============================== -->
     <section class="tab active" id="tab-lib" aria-label="Bibliothek">
-      <div class="toolbar">
-        <button class="pill" id="btnOpen"><svg class="i"><use href="#i-folder"/></svg>Öffnen</button>
-        <button class="pill" id="btnAdd" disabled><svg class="i"><use href="#i-plus"/></svg>Samples</button>
-        <button class="pill" id="btnNew"><svg class="i"><use href="#i-doc-plus"/></svg>Neu</button>
-        <button class="pill primary" id="btnExport" disabled><svg class="i"><use href="#i-share"/></svg>Exportieren</button>
-        <input type="file" id="fileAll" hidden>
-        <input type="file" id="fileAudio" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
-      </div>
+      <input type="file" id="fileAll" hidden>
+      <input type="file" id="fileAudio" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
       <div class="banner" id="restoreBanner" hidden>
         <span id="restoreText">Letzte Sitzung gefunden.</span>
@@ -98,24 +101,31 @@
       </div>
 
       <div class="libbar" id="libBar" hidden>
-        <div class="memcard" title="Sample-Speicher des Electribe (max. ca. 25 MB)">
+        <div class="memcard" title="Sample-Speicher des Electribe">
           <div class="memhead">
             <span class="memfree" id="memFree">–</span>
             <span class="memtotal" id="memTotal"></span>
           </div>
           <div class="membar"><span id="memFill"></span><span id="memSel"></span></div>
           <div class="memsub"><span id="memText"></span></div>
-        </div>
-        <div class="searchbar">
-          <svg class="i"><use href="#i-search"/></svg>
-          <input type="search" id="search" placeholder="Suchen" autocomplete="off">
+          <div class="memactions">
+            <button class="btn" id="btnAdd" disabled><svg class="i"><use href="#i-plus"/></svg>Samples</button>
+            <button class="btn primary" id="btnExport" disabled><svg class="i"><use href="#i-share"/></svg>Exportieren</button>
+          </div>
         </div>
         <div class="filters">
+          <div class="searchbar">
+            <svg class="i"><use href="#i-search"/></svg>
+            <input type="search" id="search" placeholder="Suchen" autocomplete="off">
+          </div>
           <div class="seg" id="viewSeg">
             <button data-view="used" class="on">Belegt</button>
-            <button data-view="all">Alle Slots</button>
+            <button data-view="all">Alle</button>
           </div>
           <input type="checkbox" id="showEmpty" hidden>
+        </div>
+        <div class="list-head">
+          <span id="listCount"></span>
           <button class="btn small plain" id="btnSelectAll">Alle auswählen</button>
         </div>
       </div>
@@ -124,7 +134,7 @@
         <div class="hero-icon"><svg class="i"><use href="#i-wave"/></svg></div>
         <h2>e2sSample.all öffnen</h2>
         <p>Exportiere am Electribe 2 Sampler alle Samples auf die SD-Karte und öffne hier die Datei <b>e2sSample.all</b>.</p>
-        <p><button class="btn primary large" id="btnOpen2">Datei öffnen</button></p>
+        <p class="hero-actions"><button class="btn primary large" id="btnOpen2">Datei öffnen</button><button class="btn large" id="btnNew2">Neu anlegen</button></p>
         <p class="hint">Alles bleibt auf deinem Gerät – es wird nichts hochgeladen.</p>
       </div>
 
@@ -143,29 +153,24 @@
       <input type="file" id="fileLoop" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
       <div id="cutEditor" hidden>
-        <div class="group-title">Ausgabe</div>
-        <div class="group">
-          <div class="cell">
-            <span class="cell-label">Ziel-Tempo</span>
-            <div class="stepper">
-              <button data-step="-1" aria-label="Langsamer">−</button>
-              <input type="number" id="targetBpm" inputmode="decimal" step="0.1" min="30" max="300">
-              <button data-step="1" aria-label="Schneller">+</button>
+        <div class="card transport">
+          <div class="tp-row">
+            <button class="round-btn primary big" id="btnPlayMix" title="Ausgewählte Spuren zusammen abspielen"><svg class="i"><use href="#i-play"/></svg></button>
+            <div class="tp-tempo">
+              <div class="tp-label">Ziel-Tempo · BPM</div>
+              <div class="stepper">
+                <button data-step="-1" aria-label="Langsamer">−</button>
+                <input type="number" id="targetBpm" inputmode="decimal" step="0.1" min="30" max="300">
+                <button data-step="1" aria-label="Schneller">+</button>
+              </div>
             </div>
+            <span class="beat-dots" id="beatDots"><i></i><i></i><i></i><i></i></span>
           </div>
-          <div class="cell">
-            <span class="cell-label">Algorithmus</span>
-            <div class="seg" id="modeSeg">
-              <button data-mode="pv" class="on">Melodie</button>
-              <button data-mode="wsola">Drums</button>
-            </div>
+          <div class="tp-foot">
+            <span class="muted small" id="mixInfo">Gestretcht, im Ziel-Tempo</span>
+            <label class="metro"><svg class="i"><use href="#i-metro"/></svg><input type="checkbox" class="switch sm" id="metroOn" checked></label>
+            <input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke">
           </div>
-          <div class="cell">
-            <span class="cell-label">Übergang glätten</span>
-            <div class="cell-right"><input type="range" id="xfMs" min="0" max="80" step="1" value="10"><span class="value" id="xfLabel">10 ms</span></div>
-          </div>
-          <div class="cell"><span class="cell-label">Format</span><span class="value">Mono · 48 kHz · 16 Bit</span></div>
-          <label class="cell"><span class="cell-label">Normalisieren</span><input type="checkbox" class="switch" id="optNorm"></label>
         </div>
 
         <div class="group-head">
@@ -175,23 +180,6 @@
           </div>
         </div>
         <div id="lanes"></div>
-
-        <div class="group-title">Wiedergabe</div>
-        <div class="group">
-          <div class="cell transport-cell">
-            <button class="round-btn primary" id="btnPlayMix" title="Ausgewählte Spuren zusammen abspielen"><svg class="i"><use href="#i-play"/></svg></button>
-            <div class="cell-label">
-              <div>Ausgewählte Spuren zusammen</div>
-              <div class="muted small" id="mixInfo">Gestretcht, im Ziel-Tempo</div>
-            </div>
-            <span class="beat-dots" id="beatDots"><i></i><i></i><i></i><i></i></span>
-          </div>
-          <label class="cell"><span class="cell-label"><svg class="i inline"><use href="#i-metro"/></svg>Metronom</span><input type="checkbox" class="switch" id="metroOn" checked></label>
-          <div class="cell">
-            <span class="cell-label">Lautstärke Metronom</span>
-            <div class="cell-right"><input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke"></div>
-          </div>
-        </div>
 
         <div class="group-title">Ausgewählte Spuren</div>
         <div class="group buttons-group">
@@ -205,6 +193,23 @@
             </div>
           </div>
         </div>
+
+        <details class="group settings">
+          <summary class="cell"><span class="cell-label">Einstellungen</span><span class="value" id="setSummary">Melodie · 10 ms</span><svg class="i chev"><use href="#i-chev-r"/></svg></summary>
+          <div class="cell">
+            <span class="cell-label">Algorithmus</span>
+            <div class="seg" id="modeSeg">
+              <button data-mode="pv" class="on">Melodie</button>
+              <button data-mode="wsola">Drums</button>
+            </div>
+          </div>
+          <div class="cell">
+            <span class="cell-label">Übergang glätten</span>
+            <div class="cell-right"><input type="range" id="xfMs" min="0" max="80" step="1" value="10"><span class="value" id="xfLabel">10 ms</span></div>
+          </div>
+          <label class="cell"><span class="cell-label">Normalisieren</span><input type="checkbox" class="switch" id="optNorm"></label>
+          <div class="cell"><span class="cell-label">Format</span><span class="value">Mono · 48 kHz · 16 Bit</span></div>
+        </details>
       </div>
     </section>
 
@@ -251,24 +256,19 @@
       <button class="btn small plain" id="btnSelNone">Fertig</button>
     </div>
     <div class="selactions">
-      <button data-act="up"><svg class="i"><use href="#i-up"/></svg><span>Hoch</span></button>
-      <button data-act="down"><svg class="i"><use href="#i-down"/></svg><span>Runter</span></button>
+      <button data-act="up" class="narrow" aria-label="Hoch"><svg class="i"><use href="#i-up"/></svg><span>Hoch</span></button>
+      <button data-act="down" class="narrow" aria-label="Runter"><svg class="i"><use href="#i-down"/></svg><span>Runter</span></button>
       <button data-act="move"><svg class="i"><use href="#i-move"/></svg><span>Verschieben</span></button>
       <button data-act="rename"><svg class="i"><use href="#i-pencil"/></svg><span>Umbenennen</span></button>
-      <button data-act="sort"><svg class="i"><use href="#i-sort"/></svg><span>Sortieren</span></button>
-      <button data-act="gain"><svg class="i"><use href="#i-bolt"/></svg><span class="lbl">+12 dB</span></button>
-      <button data-act="trim"><svg class="i"><use href="#i-scissors"/></svg><span>Stille kürzen</span></button>
-      <button data-act="pitch"><svg class="i"><use href="#i-sparkle"/></svg><span>Optimieren</span></button>
-      <button data-act="category"><svg class="i"><use href="#i-tag"/></svg><span>Kategorie</span></button>
-      <button data-act="loop"><svg class="i"><use href="#i-loop"/></svg><span class="lbl">Loop</span></button>
-      <button data-act="wav"><svg class="i"><use href="#i-download"/></svg><span>WAV</span></button>
       <button data-act="delete" class="danger"><svg class="i"><use href="#i-trash"/></svg><span>Löschen</span></button>
+      <button data-act="more"><svg class="i"><use href="#i-more"/></svg><span>Mehr</span></button>
     </div>
   </div>
 
   <nav class="tabbar">
+    <span class="tab-ind" aria-hidden="true"></span>
     <button data-tab="lib" class="on"><svg class="i"><use href="#i-library"/></svg>Bibliothek</button>
-    <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Melodie-Cutter</button>
+    <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>
   </nav>
 

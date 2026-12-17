@@ -21,6 +21,7 @@ export function initLibrary() {
   $('#btnOpen2').onclick = () => $('#fileAll').click();
   $('#fileAll').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
   $('#btnNew').onclick = newLibrary;
+  $('#btnNew2').onclick = newLibrary;
   $('#btnAdd').onclick = () => { addStartSlot = null; $('#fileAudio').click(); };
   $('#fileAudio').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) addFiles(fs, addStartSlot); };
   $('#btnExport').onclick = exportAll;
@@ -305,9 +306,9 @@ function rowHtml(s) {
   const dur = E.sampleDuration(s);
   const badges = (s.plus12db ? '<span class="badge gain">+12dB</span>' : '') + (!s.oneShot ? '<span class="badge loop">LOOP</span>' : '') + (s.channels === 2 ? '<span class="badge st">ST</span>' : '') + (P.pitchSemisOf(s) && !/\s-\d+$/.test(s.name) ? `<span class="badge pitch" title="Am Electribe Pitch −48 einstellen">−48</span>` : '');
   return `<li class="row${sel.has(s.uid) ? ' sel' : ''}" data-uid="${s.uid}" data-osc="${s.osc}">
-    <span class="chk">${ic('check')}</span>
+    <span class="slot">${s.osc}</span>
     <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${ic(isPlaying(s.uid) ? 'stop' : 'play')}</button>
-    <div class="meta"><div class="name"><span class="slot">${s.osc}</span>${esc(s.name || '(ohne Name)')}${badges}</div>
+    <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}${badges}</div>
       <div class="sub">${catName(s.category)} · ${fmtSec(dur)} · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz</div></div>
     <canvas class="wave" data-uid="${s.uid}"></canvas>
     <button class="more" aria-label="Details">${ic('more')}</button>
@@ -343,6 +344,8 @@ export function render() {
     if (!vis.length) html = `<li class="empty-state small">${lib.samples.length ? 'Keine Treffer.' : 'Noch keine Samples – tippe auf „Samples“.'}</li>`;
   }
   list.innerHTML = html;
+  const q = $('#search').value.trim();
+  $('#listCount').textContent = q ? `${visibleSamples().length} Treffer` : `${lib.samples.length} Sample${lib.samples.length === 1 ? '' : 's'}`;
   if (observer) observer.disconnect();
   observer = new IntersectionObserver((entries) => {
     for (const en of entries) if (en.isIntersecting) { drawThumb(en.target); observer.unobserve(en.target); }
@@ -380,8 +383,6 @@ function updateSelBar() {
   $('#selCount').textContent = (n === 1 ? '1 ausgewählt' : `${n} ausgewählt`) + (n ? ` · ${fmtSec1(selSec)}` : '');
   if (lib.loaded) renderMemory();
   if (lib.loaded) updateSelectAllLabel();
-  $('#selBar [data-act=gain] .lbl').textContent = ss.length && ss.every((s) => s.plus12db) ? '+12 dB aus' : '+12 dB an';
-  $('#selBar [data-act=loop] .lbl').textContent = ss.length && ss.every((s) => !s.oneShot) ? 'One-Shot' : 'Loop';
 }
 export function refreshSelBar() { updateSelBar(); }
 function updateSelectAllLabel() {
@@ -598,6 +599,7 @@ async function doAction(act) {
       toast(on ? 'Loop aktiviert' : 'One-Shot aktiviert');
       break;
     }
+    case 'more': return actMore(ss);
     case 'trim': return actTrim(ss, uids);
     case 'pitch': return actPitch(ss);
     case 'category': return actCategory(ss, uids);
@@ -615,6 +617,27 @@ async function doAction(act) {
       break;
     }
   }
+}
+
+/** Alle weiteren Aktionen, übersichtlich gruppiert */
+async function actMore(ss) {
+  const gainOn = ss.every((s) => s.plus12db), loopOn = ss.every((s) => !s.oneShot);
+  const tile = (act, icon, label, cls = '') => `<button class="tile ${cls}" data-v="${act}">${ic(icon)}<span>${label}</span></button>`;
+  const res = await modal({
+    title: ss.length === 1 ? `„${ss[0].name}“` : `${ss.length} Samples`,
+    html: `
+      <div class="tile-title">Anordnen</div>
+      <div class="tiles">${tile('move', 'move', 'Verschieben')}${tile('sort', 'sort', 'Sortieren')}${tile('up', 'up', 'Hoch')}${tile('down', 'down', 'Runter')}</div>
+      <div class="tile-title">Bearbeiten</div>
+      <div class="tiles">${tile('rename', 'pencil', 'Umbenennen')}${tile('category', 'tag', 'Kategorie')}${tile('gain', 'bolt', gainOn ? '+12 dB aus' : '+12 dB an', gainOn ? 'on' : '')}${tile('loop', 'loop', loopOn ? 'One-Shot' : 'Loop', loopOn ? 'on' : '')}</div>
+      <div class="tile-title">Audio</div>
+      <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher sparen')}${tile('wav', 'download', 'Als WAV')}${tile('delete', 'trash', 'Löschen', 'danger')}</div>`,
+    buttons: [{ label: 'Schließen', value: null, cls: 'ghost' }],
+    onOpen: (b, close) => { $$('.tile', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
+  });
+  if (!res) return;
+  await new Promise((r) => setTimeout(r, 260));
+  doAction(res);
 }
 
 async function actMove(ss, uids) {

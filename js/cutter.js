@@ -44,9 +44,11 @@ export function initCutter(opts) {
   $('#targetBpm').onchange = () => setTargetBpm(parseFloat(String($('#targetBpm').value).replace(',', '.')));
   $$('.stepper [data-step]').forEach((b) => { b.onclick = () => setTargetBpm(Math.round(((C.targetBpm || 120) + +b.dataset.step) * 10) / 10); });
   $$('#modeSeg button').forEach((b) => {
-    b.onclick = () => { $$('#modeSeg button').forEach((x) => x.classList.toggle('on', x === b)); C.mode = b.dataset.mode; invalidateAll(); };
+    b.onclick = () => { $$('#modeSeg button').forEach((x) => x.classList.toggle('on', x === b)); C.mode = b.dataset.mode; invalidateAll(); setSummary(); };
   });
-  $('#xfMs').oninput = () => { $('#xfLabel').textContent = $('#xfMs').value + ' ms'; invalidateAll(); };
+  $('#xfMs').oninput = () => { $('#xfLabel').textContent = $('#xfMs').value + ' ms'; invalidateAll(); setSummary(); };
+  $('#optNorm').addEventListener('change', setSummary);
+  setSummary();
   $('#optNorm').onchange = invalidateAll;
   $('#metroOn').onchange = () => { player.metroOn = $('#metroOn').checked; };
   $('#metroVol').oninput = () => { player.metroVol = +$('#metroVol').value; };
@@ -72,6 +74,10 @@ function setTargetBpm(v) {
   $('#targetBpm').value = v;
   try { localStorage.setItem('msm.targetBpm', String(v)); } catch (e) { /* ignore */ }
   invalidateAll();
+}
+
+function setSummary() {
+  $('#setSummary').textContent = `${C.mode === 'pv' ? 'Melodie' : 'Drums'} · ${$('#xfMs').value} ms${$('#optNorm').checked ? ' · Normalisiert' : ''}`;
 }
 
 function invalidateAll() {
