@@ -730,3 +730,16 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 .drag-ghost.ok { background: linear-gradient(135deg, rgba(77, 141, 255, 0.9), rgba(139, 109, 255, 0.85)); }
 @media (min-width: 900px) { .peek { right: 24px; bottom: auto; top: calc(var(--safe-t) + 90px); max-height: min(70vh, 620px); } }
 .peek .prow { padding: 4px 6px; }
+
+/* ---------- Werks-Slots einklappbar ---------- */
+.sec-toggle { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 14px; border-radius: 16px; cursor: pointer; position: relative; z-index: 4; transition: background 0.2s; user-select: none; -webkit-user-select: none; }
+.sec-toggle:active { background: var(--fill2); }
+.sec-chev { width: 30px; height: 30px; border-radius: 50%; background: var(--fill2); display: grid; place-items: center; flex: none; color: var(--label2); }
+.sec-chev .i { width: 15px; height: 15px; transition: transform 0.35s var(--spring); }
+.sec-toggle.open .sec-chev .i { transform: rotate(90deg); }
+.sec-main { display: flex; flex-direction: column; min-width: 0; }
+.sec-title { font-size: 15px; font-weight: 600; color: var(--label2); }
+.sec-sub { font-size: 12.5px; color: var(--label3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sec-toggle + .row::after, .sec-label + .row::after { display: none; }
+.sec-toggle { border-bottom: 1px solid var(--sep); border-radius: 16px 16px 0 0; margin-bottom: 2px; }
+.sec-label { font-size: 11.5px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--label3); padding: 14px 14px 6px; border-top: 1px solid var(--sep); margin-top: 4px; position: relative; z-index: 4; }

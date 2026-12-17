@@ -326,9 +326,15 @@ export const selectUids = (uids) => { sel.clear(); uids.forEach((u) => sel.add(u
 export const clearSelection = () => { sel.clear(); render(); };
 
 // ---------------------------------------------------------------- Rendering
+// Werks-Slots (unter 501) sind standardmäßig eingeklappt
+const FACTORY_END = 500;
+const isFactory = (osc) => osc <= FACTORY_END;
+let showFactory = localStorage.getItem('showFactory') === '1';
+function setShowFactory(on) { showFactory = on; try { localStorage.setItem('showFactory', on ? '1' : '0'); } catch (e) { /* ignore */ } }
+
 function visibleSamples() {
   const q = $('#search').value.trim().toLowerCase();
-  if (!q) return lib.samples;
+  if (!q) return showFactory ? lib.samples : lib.samples.filter((s) => !isFactory(s.osc));
   return lib.samples.filter((s) => s.name.toLowerCase().includes(q) || String(s.osc) === q || catName(s.category).toLowerCase().includes(q));
 }
 
@@ -393,16 +399,30 @@ export function render() {
 
   const list = $('#list');
   if (!has) { list.innerHTML = ''; updateSelBar(); return; }
-  const showEmpty = $('#showEmpty').checked && !$('#search').value.trim();
+  const searching = !!$('#search').value.trim();
+  const showEmpty = $('#showEmpty').checked && !searching;
   let html = '';
-  if (showEmpty) {
-    const byOsc = new Map(lib.samples.map((s) => [s.osc, s]));
-    const oscs = new Set([...E.allUserSlots(), ...lib.samples.map((s) => s.osc)]);
-    for (const osc of [...oscs].sort((a, b) => a - b)) html += byOsc.has(osc) ? rowHtml(byOsc.get(osc)) : emptyRowHtml(osc);
-  } else {
+  if (searching) {
     const vis = visibleSamples();
-    html = vis.map(rowHtml).join('');
-    if (!vis.length) html = `<li class="empty-state small">${lib.samples.length ? 'Keine Treffer.' : 'Noch keine Samples – tippe auf „Samples“.'}</li>`;
+    html = vis.map(rowHtml).join('') || '<li class="empty-state small">Keine Treffer.</li>';
+  } else {
+    const byOsc = new Map(lib.samples.map((s) => [s.osc, s]));
+    const oscs = showEmpty ? [...new Set([...E.allUserSlots(), ...lib.samples.map((s) => s.osc)])].sort((a, b) => a - b) : lib.samples.map((s) => s.osc);
+    const item = (osc) => (byOsc.has(osc) ? rowHtml(byOsc.get(osc)) : emptyRowHtml(osc));
+    const fac = oscs.filter(isFactory), usr = oscs.filter((o) => !isFactory(o));
+    // Werks-Bereich: eine aufklappbare Zeile
+    const facSamples = lib.samples.filter((x) => isFactory(x.osc));
+    const facSec = E.bytesToSec(E.totalBytes(facSamples));
+    html += `<li class="sec-toggle${showFactory ? ' open' : ''}" data-toggle="factory" role="button" aria-expanded="${showFactory}">
+      <span class="sec-chev">${ic('chev-r')}</span>
+      <span class="sec-main"><span class="sec-title">Werks-Slots 19–421</span>
+      <span class="sec-sub">${facSamples.length ? `${facSamples.length} Sample${facSamples.length > 1 ? 's' : ''} · ${fmtSec1(facSec)} · ersetzen Werks-Samples` : 'leer · hier liegen die Werks-Samples des Electribe'}</span></span></li>`;
+    if (showFactory) {
+      html += fac.map(item).join('');
+      html += '<li class="sec-label">User-Slots 501–999</li>';
+    }
+    html += usr.map(item).join('');
+    if (!usr.length && !showEmpty) html += '<li class="empty-state small">Noch keine User-Samples – tippe auf „Samples“.</li>';
   }
   list.innerHTML = html;
   const q = $('#search').value.trim();
@@ -452,6 +472,8 @@ function updateSelectAllLabel() {
 }
 
 function scrollToUid(uid) {
+  const s = sampleByUid(uid);
+  if (s && isFactory(s.osc) && !showFactory && !$('#search').value.trim()) { setShowFactory(true); render(); }
   const el = $(`#list [data-uid="${uid}"]`);
   if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); }
 }
@@ -459,7 +481,7 @@ function scrollToUid(uid) {
 // ---------------------------------------------------------------- Listen-Interaktion
 function toggleSel(uid, range = false) {
   if (range && anchorUid && sampleByUid(anchorUid)) {
-    const vis = $('#showEmpty').checked ? lib.samples : visibleSamples();
+    const vis = $('#showEmpty').checked && !$('#search').value.trim() ? lib.samples.filter((s) => showFactory || !isFactory(s.osc)) : visibleSamples();
     const a = vis.findIndex((s) => s.uid === anchorUid), b = vis.findIndex((s) => s.uid === uid);
     if (a >= 0 && b >= 0) {
       const [x, y] = a < b ? [a, b] : [b, a];
@@ -478,6 +500,7 @@ function initListEvents() {
   let pressTimer = null, pressStart = null, longPressed = false;
 
   list.addEventListener('click', (e) => {
+    if (e.target.closest('[data-toggle=factory]')) { setShowFactory(!showFactory); render(); return; }
     const row = e.target.closest('.row');
     if (!row) return;
     const addBtn = e.target.closest('[data-add]');

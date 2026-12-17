@@ -5,7 +5,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 ## Funktionen
 
 **Bibliothek (`e2sSample.all`)**
-- `e2sSample.all` öffnen, alle Slots & Samples anzeigen (optional inkl. leerer Slots), Suche
+- `e2sSample.all` öffnen, alle Slots & Samples anzeigen (optional inkl. leerer Slots), Suche. Die Werks-Slots 19–421 sind eingeklappt – sichtbar sind zuerst die User-Samples ab 501
 - Samples abspielen (mit +12 dB-Vorschau), Mini-Wellenform, Speicheranzeige (max. ~25 MB)
 - Samples hinzufügen (WAV, MP3, M4A …) – werden automatisch ins Electribe-Format **Mono · 48 kHz · 16 Bit** umgewandelt (hochwertiges Resampling); optional Normalisieren, Stille kürzen
 - Mehrfachauswahl (Tippen, lang drücken = Bereich, Shift-Klick)

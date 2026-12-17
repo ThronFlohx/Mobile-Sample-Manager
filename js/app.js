@@ -7,7 +7,7 @@ import { initGlass } from './glass.js';
 import { lib, restoreLast, hasSaved } from './state.js';
 import { MENU_ACTIONS, saveAll } from './tools.js';
 
-export const APP_VERSION = '1.6.0';
+export const APP_VERSION = '1.6.1';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', info: 'Info' };
 let current = 'lib';
 
