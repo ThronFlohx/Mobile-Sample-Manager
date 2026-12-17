@@ -13,6 +13,8 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Umbenennen – auch mehrere: „Snare“ → Snare 1, Snare 2 … (von oben nach unten)
 - +12 dB an/aus (Flag wie im Sample-Edit des Electribe), Loop/One-Shot, Kategorie
 - Stille am Ende kürzen (mit Vorschau & Bestätigung, einzeln oder mehrere)
+- **Speicher sparen:** Samples um eine Oktave hochpitchen (doppelt so schnell → halbe Länge). Am Electribe den Pitch des Parts auf **−48** stellen (48 Schritte = 12 Halbtöne), dann klingt es wie das Original. Alternativ +7 HT (Pitch −28, spart 33 %) oder +5 HT (Pitch −20, spart 25 %). Auch direkt beim Hinzufügen und bei der Übernahme aus dem Melodie-Cutter wählbar
+- Speicher-Prüfung: passt ein Sample nicht mehr in die 273 s, erscheint „Sample ist zu groß für den Speicher“ – mit Angebot, es eine Oktave höher einzufügen
 - Einzelne Samples als WAV (mehrere als ZIP) speichern
 - Rückgängig/Wiederholen, automatisches Zwischenspeichern der Sitzung
 - Export der fertigen `e2sSample.all`
@@ -56,6 +58,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 
 - `js/e2s.js` – Lesen/Schreiben des `.all`-Formats (16-Byte-Header, 1020 Zeiger, RIFF/WAVE-Samples mit Korg-`esli`-Chunk). Unbekannte Bytes des `esli`-Chunks bleiben erhalten.
 - `js/dsp.js` – BPM-Erkennung (Spectral Flux + Autokorrelation), Time-Stretch (Phase-Vocoder mit Phase-Locking, WSOLA), Stille-Erkennung, WAV.
+- `js/pitch.js` – Speicher sparen durch Hochpitchen (Sinc-Resampling mit Anti-Aliasing, Marker/Slices werden mitskaliert) und Speicher-Prüfung.
 - `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen).
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
 

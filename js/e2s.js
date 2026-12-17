@@ -401,6 +401,36 @@ export function withNewPcm(s, pcm) {
   return n;
 }
 
+/**
+ * Neues (zeitlich gestauchtes/gestrecktes) Audio einsetzen und alle Marker
+ * (Start, Loop, Ende, Slices) im Verhältnis newLen/oldLen mitskalieren.
+ */
+export function withScaledPcm(s, pcm) {
+  const ba = s.channels * 2;
+  const oldFrames = Math.max(1, Math.floor(s.pcm.length / s.channels));
+  const newFrames = Math.floor(pcm.length / s.channels);
+  const k = newFrames / oldFrames;
+  const sc = (bytes) => Math.round((bytes / ba) * k) * ba;
+  const wasFull = s.startPoint + s.endPoint >= s.pcm.length * 2 - ba;
+  const n = { ...s, pcm, startPoint: sc(s.startPoint) };
+  const maxEnd = Math.max(0, pcm.length * 2 - ba - n.startPoint);
+  n.endPoint = wasFull ? maxEnd : Math.min(sc(s.endPoint), maxEnd);
+  n.loopStart = s.oneShot ? n.endPoint : Math.min(sc(s.loopStart), n.endPoint);
+  if (s.esliRaw) { // Slices (in Frames) mitskalieren
+    const e = s.esliRaw.slice();
+    const dv = new DataView(e.buffer);
+    for (let i = 0; i < 64; i++) {
+      const b = 0x50 + i * 16;
+      if (!dv.getUint32(b + 4, true)) continue;
+      dv.setInt32(b, Math.round(dv.getInt32(b, true) * k), true);
+      dv.setUint32(b + 4, Math.max(1, Math.round(dv.getUint32(b + 4, true) * k)), true);
+      dv.setUint32(b + 8, Math.round(dv.getUint32(b + 8, true) * k), true);
+    }
+    n.esliRaw = e;
+  }
+  return n;
+}
+
 export function setLoopMode(s, loop) {
   return { ...s, oneShot: !loop, loopStart: loop ? 0 : s.endPoint };
 }

@@ -8,6 +8,7 @@ import { lib, onChange } from './state.js';
 import { addSampleObjects } from './library.js';
 import { $, $$, esc, fmtSec, fmtNum, toast, busy, setBusyText, modal, alertDialog, confirmDialog, ic, switchRow } from './ui.js';
 import { saveFile, makeZip } from './store.js';
+import * as P from './pitch.js';
 
 const COLORS = ['#0a84ff', '#ff9f0a', '#30d158', '#bf5af2', '#ff375f', '#64d2ff', '#ffd60a', '#ac8e68'];
 const C = {
@@ -750,11 +751,45 @@ const catOptions = (sel = E.CAT.Loop) => E.SAMPLE_CATEGORIES.map((c) => `<option
 const newLibWarn = () => (!lib.loaded ? '<div class="warn">Es ist noch keine e2sSample.all geöffnet – es wird eine neue, leere Bibliothek angelegt. Besser vorher im Tab „Bibliothek“ deine Datei öffnen.</div>' : '');
 
 function makeSample(l, name, osc, opts) {
-  return E.createSample({
+  const s = E.createSample({
     pcm: floatChannelsToInt16(l.result), rate: l.resultRate, channels: l.result.length, name, osc,
     category: opts.cat, loop: opts.loop, plus12db: opts.gain,
   });
+  return opts.pitch ? P.pitchUpSample(s, opts.pitch, { suffix: opts.suffix }) : s;
 }
+
+/** Bytes einer Spur in der .all (optional hochgepitcht) */
+const laneAllBytes = (l, pitch) => {
+  const b = l.result ? l.result[0].length * 2 * l.result.length : laneBytes(l);
+  return pitch ? P.pitchedBytes(b, pitch, l.result ? l.result.length : 1) : b;
+};
+
+/** Speicher prüfen, bevor übernommen wird. true = passt. */
+async function checkFits(lanes, slots, opts) {
+  const need = lanes.reduce((a, l) => a + laneAllBytes(l, opts.pitch), 0);
+  const free = P.freeBytes(lib.samples, slots);
+  if (need <= free) return true;
+  const names = lanes.map((l) => ({ name: E.sanitizeName(l.name), bytes: laneAllBytes(l, opts.pitch) }));
+  const octave = lanes.reduce((a, l) => a + laneAllBytes(l, 12), 0);
+  const canOct = (opts.pitch || 0) < 12 && octave <= free;
+  const go = await modal({
+    title: lanes.length > 1 ? 'Samples sind zu groß für den Speicher' : 'Sample ist zu groß für den Speicher',
+    html: P.tooBigHtml({ need, free, names, esc, hintPitch: (opts.pitch || 0) < 12 && !canOct })
+      + (canOct ? `<p class="small">Eine Oktave höher (am Electribe Pitch −48) bräuchte nur <b>${P.fmtSec1(E.bytesToSec(octave))}</b> – das passt.</p>` : ''),
+    buttons: canOct
+      ? [{ label: 'Abbrechen', value: false, cls: 'ghost' }, { label: 'Oktave höher übernehmen', value: true, cls: 'primary' }]
+      : [{ label: 'OK', value: false, cls: 'primary' }],
+  });
+  if (!go) return false;
+  opts.pitch = 12;
+  if (opts.suffix == null) opts.suffix = true;
+  return true;
+}
+
+const pitchFormHtml = (pre) => `
+      <div class="form-row"><label>Speicher sparen (hochpitchen)</label>${P.pitchSelectHtml(pre + 'Pitch', 0)}</div>
+      <div class="form-row" id="${pre}SufRow" hidden>${switchRow(pre + 'Suf', 'Pitch-Hinweis an Namen hängen (z. B. „Piano -48“)', true)}</div>`;
+const pitchFormVal = (b, pre) => ({ pitch: +$('#' + pre + 'Pitch', b).value, suffix: $('#' + pre + 'Suf', b).checked });
 
 async function laneToAll(lane) {
   await ensureResults([lane]);
@@ -767,27 +802,35 @@ async function laneToAll(lane) {
       <div class="muted small" id="taInfo" style="margin:-6px 4px 12px"></div>
       <div class="form-row"><label>Kategorie</label><select id="taCat">${catOptions()}</select></div>
       <div class="form-row">${switchRow('taLoop', 'Als Loop abspielen', true)}</div>
-      <div class="form-row">${switchRow('taGain', '+12 dB')}</div>`,
+      <div class="form-row">${switchRow('taGain', '+12 dB')}</div>
+      ${pitchFormHtml('ta')}
+      <div class="muted small" id="taMem" style="margin:0 4px"></div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Übernehmen', cls: 'primary',
       validate: (b) => { if (!E.isUserSlot(+$('#taSlot', b).value)) { toast('Slot muss 19–421 oder 501–999 sein'); return false; } if (!$('#taName', b).value.trim()) { toast('Bitte einen Namen eingeben'); return false; } return true; },
-      value: (b) => ({ slot: +$('#taSlot', b).value, name: $('#taName', b).value, cat: +$('#taCat', b).value, loop: $('#taLoop', b).checked, gain: $('#taGain', b).checked }),
+      value: (b) => ({ slot: +$('#taSlot', b).value, name: $('#taName', b).value, cat: +$('#taCat', b).value, loop: $('#taLoop', b).checked, gain: $('#taGain', b).checked, ...pitchFormVal(b, 'ta') }),
     }],
     onOpen: (b) => {
       const upd = () => {
         const v = +$('#taSlot', b).value;
         const occ = lib.samples.find((s) => s.osc === v);
         $('#taInfo', b).innerHTML = !E.isUserSlot(v) ? 'Erlaubt: 19–421 und 501–999' : occ ? `Belegt mit „${esc(occ.name)}“ – wird ersetzt.` : 'Slot ist frei.';
+        const pitch = +$('#taPitch', b).value;
+        $('#taSufRow', b).hidden = !pitch;
+        const need = laneAllBytes(lane, pitch), free = P.freeBytes(lib.samples, [v]);
+        $('#taMem', b).innerHTML = `Braucht ${P.fmtSec1(E.bytesToSec(need))} · ${need <= free ? `danach ${P.fmtSec1(E.bytesToSec(free - need))} frei` : `<span style="color:var(--red)">nur ${P.fmtSec1(E.bytesToSec(free))} frei – zu groß!</span>`}`;
       };
-      $('#taSlot', b).oninput = upd; upd();
+      $('#taSlot', b).oninput = upd; $('#taPitch', b).onchange = upd; upd();
     },
   });
   if (!opts) return;
   lane.name = E.sanitizeName(opts.name);
   const inp = laneEl(lane.id)?.querySelector('.lane-name'); if (inp) inp.value = lane.name;
-  const s = makeSample(lane, lane.name, opts.slot, opts);
+  if (!(await checkFits([lane], [opts.slot], opts))) return;
+  let s;
+  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { s = makeSample(lane, lane.name, opts.slot, opts); });
   addSampleObjects([s]);
-  await afterTransfer(`„${esc(s.name)}“ liegt jetzt auf Slot ${opts.slot}.`);
+  await afterTransfer(`„${esc(s.name)}“ liegt jetzt auf Slot ${opts.slot}.${pitchNote(opts)}`);
 }
 
 async function bulkToAll() {
@@ -804,12 +847,14 @@ async function bulkToAll() {
       <div class="form-row"><label>Belegung</label><div class="preview-list" id="bkPrev"></div></div>
       <div class="form-row"><label>Kategorie</label><select id="bkCat">${catOptions()}</select></div>
       <div class="form-row">${switchRow('bkLoop', 'Als Loop abspielen', true)}</div>
-      <div class="form-row">${switchRow('bkGain', '+12 dB')}</div>`,
+      <div class="form-row">${switchRow('bkGain', '+12 dB')}</div>
+      ${pitchFormHtml('bk')}
+      <div class="muted small" id="bkMem" style="margin:0 4px"></div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Übernehmen', cls: 'primary',
       value: (b) => ({
         names: $$('.bulk-name', b).map((x) => E.sanitizeName(x.value) || 'Loop'),
-        slot: +$('#bkSlot', b).value, cat: +$('#bkCat', b).value, loop: $('#bkLoop', b).checked, gain: $('#bkGain', b).checked,
+        slot: +$('#bkSlot', b).value, cat: +$('#bkCat', b).value, loop: $('#bkLoop', b).checked, gain: $('#bkGain', b).checked, ...pitchFormVal(b, 'bk'),
       }),
     }],
     onOpen: (b) => {
@@ -818,8 +863,12 @@ async function bulkToAll() {
         const names = $$('.bulk-name', b).map((x) => E.sanitizeName(x.value));
         $('#bkPrev', b).innerHTML = lanes.map((l, i) => `<div><span>${slots[i] ?? '–'}</span><span class="dim">${esc(names[i])}</span></div>`).join('')
           + (slots.length < lanes.length ? '<div class="dim">Nicht genug freie Slots!</div>' : '');
+        const pitch = +$('#bkPitch', b).value;
+        $('#bkSufRow', b).hidden = !pitch;
+        const need = lanes.reduce((a, l) => a + laneAllBytes(l, pitch), 0), free = P.freeBytes(lib.samples);
+        $('#bkMem', b).innerHTML = `Braucht ${P.fmtSec1(E.bytesToSec(need))} · ${need <= free ? `danach ${P.fmtSec1(E.bytesToSec(free - need))} frei` : `<span style="color:var(--red)">nur ${P.fmtSec1(E.bytesToSec(free))} frei – zu groß!</span>`}`;
       };
-      $('#bkSlot', b).oninput = upd;
+      $('#bkSlot', b).oninput = upd; $('#bkPitch', b).onchange = upd;
       $$('.bulk-name', b).forEach((x) => { x.oninput = upd; });
       upd();
     },
@@ -829,11 +878,15 @@ async function bulkToAll() {
   if (slots.length < lanes.length) { alertDialog('Nicht genug Platz', 'Ab diesem Slot gibt es nicht genug freie Slots.'); return; }
   lanes.forEach((l, i) => { l.name = opts.names[i]; });
   await ensureResults(lanes);
-  const samples = lanes.map((l, i) => makeSample(l, l.name, slots[i], opts));
+  if (!(await checkFits(lanes, slots, opts))) return;
+  let samples;
+  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { samples = lanes.map((l, i) => makeSample(l, l.name, slots[i], opts)); });
   addSampleObjects(samples);
   renderLanes();
-  await afterTransfer(`${samples.length} Samples auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.`);
+  await afterTransfer(`${samples.length} Sample${samples.length > 1 ? "s" : ""} auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.${pitchNote(opts)}`);
 }
+
+const pitchNote = (opts) => (opts.pitch ? ` <br>Gespeichert +${opts.pitch} Halbtöne höher – am Electribe den <b>Pitch auf ${P.e2PitchFor(opts.pitch)}</b> stellen.` : '');
 
 async function afterTransfer(msg) {
   const go = await modal({

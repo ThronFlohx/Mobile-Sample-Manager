@@ -53,7 +53,7 @@ export function stopSample() {
 export function isPlaying(uid) { return current && current.uid === uid; }
 
 /** Sample (Electribe-Objekt) abspielen. onEnd wird beim Ende/Stop aufgerufen. */
-export function playSample(s, onEnd) {
+export function playSample(s, onEnd, { playbackRate = 1 } = {}) {
   stopSample();
   const c = audioCtx();
   const ba = s.channels * 2;
@@ -64,6 +64,7 @@ export function playSample(s, onEnd) {
   const buf = bufferFromChannels(chs, s.rate);
   const src = c.createBufferSource();
   src.buffer = buf;
+  src.playbackRate.value = playbackRate;
   const g = c.createGain();
   g.gain.value = s.plus12db ? 3.98 : 1; // +12 dB
   src.connect(g).connect(c.destination);

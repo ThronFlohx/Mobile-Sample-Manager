@@ -215,6 +215,7 @@ input[type=range]::-moz-range-thumb { width: 26px; height: 26px; border: none; b
 .badge.gain { background: rgba(255, 159, 10, 0.2); color: var(--orange); }
 .badge.loop { background: rgba(10, 132, 255, 0.2); color: var(--accent); }
 .badge.st { background: var(--fill2); color: var(--label2); }
+.badge.pitch { background: rgba(191, 90, 242, 0.2); color: #bf5af2; }
 .row canvas.wave { width: 72px; height: 26px; flex: none; }
 .row .more, .row .handle { background: none; border: none; color: var(--label3); padding: 6px; cursor: pointer; flex: none; display: grid; place-items: center; }
 .row .handle { cursor: grab; touch-action: none; margin-right: -4px; }

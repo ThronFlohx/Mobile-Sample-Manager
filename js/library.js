@@ -6,6 +6,7 @@ import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, getSa
 import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
 import { playSample, stopSample, isPlaying, decodeAudioFile, conversionLabel } from './audio.js';
 import { saveFile, canShareFiles, makeZip } from './store.js';
+import * as P from './pitch.js';
 
 const sel = new Set();
 let anchorUid = null;
@@ -128,6 +129,11 @@ export async function addFiles(files, startSlot) {
   ensureLibrary();
   const free = O.countFreeSlots(lib.samples);
   if (!free) return alertDialog('Kein Platz', 'Alle Slots sind belegt.');
+  const memFree = P.freeBytes(lib.samples);
+  if (memFree < E.SEC_BYTES * 0.05) {
+    return alertDialog('Sample ist zu groß für den Speicher',
+      `<p>Der Speicher der e2sSample.all ist voll (${Math.floor(E.MAX_SECONDS)} s belegt).</p><p class="muted small">Lösche Samples oder verkleinere sie mit „Optimieren“ (1 Oktave höher, am Electribe Pitch −48) bzw. „Stille kürzen“.</p>`);
+  }
   const start = startSlot ?? O.firstFreeSlot(lib.samples);
   const catOpts = `<option value="auto">Automatisch (aus Dateiname)</option>` + E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}">${c.name}</option>`).join('');
   const opts = await modal({
@@ -138,10 +144,13 @@ export async function addFiles(files, startSlot) {
       <div class="form-row">${switchRow('addNorm', 'Normalisieren')}</div>
       <div class="form-row">${switchRow('addTrim', 'Stille am Ende kürzen', true)}</div>
       <div class="form-row">${switchRow('addLoop', 'Als Loop abspielen')}</div>
-      <div class="muted small" style="margin:0 4px">Alle Dateien werden automatisch ins Electribe-Format umgewandelt: <b>Mono · 48 kHz · 16 Bit</b>. ${free} Slots frei.</div>`,
+      <div class="form-row"><label>Speicher sparen (hochpitchen)</label>${P.pitchSelectHtml('addPitch', 0)}</div>
+      <div class="form-row" id="addSufRow" hidden>${switchRow('addSuf', 'Pitch-Hinweis an Namen hängen (z. B. „Piano -48“)', true)}</div>
+      <div class="muted small" style="margin:0 4px">Alle Dateien werden automatisch ins Electribe-Format umgewandelt: <b>Mono · 48 kHz · 16 Bit</b>. ${free} Slots · ${P.fmtSec1(E.bytesToSec(memFree))} Speicher frei.</div>`,
+    onOpen: (b) => { const u = () => { $('#addSufRow', b).hidden = !+$('#addPitch', b).value; }; $('#addPitch', b).onchange = u; u(); },
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Hinzufügen', cls: 'primary',
-      value: (b) => ({ slot: +$('#addSlot', b).value, cat: $('#addCat', b).value, norm: $('#addNorm', b).checked, trim: $('#addTrim', b).checked, loop: $('#addLoop', b).checked }),
+      value: (b) => ({ slot: +$('#addSlot', b).value, cat: $('#addCat', b).value, norm: $('#addNorm', b).checked, trim: $('#addTrim', b).checked, loop: $('#addLoop', b).checked, pitch: +$('#addPitch', b).value, suffix: $('#addSuf', b).checked }),
     }],
   });
   if (!opts) return;
@@ -149,8 +158,11 @@ export async function addFiles(files, startSlot) {
   const added = [];
   const failed = [];
   const converted = [];
+  const tooBig = [];     // { raw (ungepitcht), name, bytes }
+  let used = E.totalBytes(lib.samples);
+  let slotIdx = 0;
   await busy('Importiere…', async () => {
-    for (let i = 0; i < files.length && i < slots.length; i++) {
+    for (let i = 0; i < files.length && slotIdx < slots.length; i++) {
       const f = files[i];
       setBusyText(`Importiere ${i + 1}/${files.length}: ${f.name}`);
       try {
@@ -165,7 +177,14 @@ export async function addFiles(files, startSlot) {
         }
         const base = f.name.replace(/\.[^.]+$/, '');
         const category = opts.cat === 'auto' ? O.guessCategory(base, E.CAT) : +opts.cat;
-        added.push(E.createSample({ pcm, rate: dec.rate, channels: chs.length, name: base, osc: slots[i], category, loop: opts.loop }));
+        const raw = E.createSample({ pcm, rate: dec.rate, channels: chs.length, name: base, osc: slots[slotIdx], category, loop: opts.loop });
+        if (opts.pitch) setBusyText(`Pitche ${f.name} um +${opts.pitch} Halbtöne…`);
+        const s = opts.pitch ? P.pitchUpSample(raw, opts.pitch, { suffix: opts.suffix }) : raw;
+        const bytes = E.sampleBytes(s);
+        if (used + bytes > E.MAX_DATA_SIZE) { tooBig.push({ raw, name: s.name, bytes }); continue; }
+        used += bytes;
+        slotIdx++;
+        added.push(s);
       } catch (err) {
         failed.push(f.name);
       }
@@ -178,13 +197,53 @@ export async function addFiles(files, startSlot) {
     render();
     scrollToUid(added[0].uid);
   }
-  const skipped = files.length - slots.length;
+  const skipped = files.length - added.length - failed.length - tooBig.length;
   let msg = `${added.length} hinzugefügt`;
   if (failed.length) msg += `, ${failed.length} fehlgeschlagen`;
+  if (tooBig.length) msg += `, ${tooBig.length} zu groß für den Speicher`;
   if (skipped > 0) msg += `, ${skipped} ohne freien Slot`;
   if (converted.length) msg += ` · ${converted.length} in Mono 48 kHz umgewandelt`;
+  if (opts.pitch && added.length) msg += ` · Pitch am Electribe: ${P.e2PitchFor(opts.pitch)}`;
+  if (tooBig.length) return handleTooBig(tooBig, opts, failed);
   if (failed.length) alertDialog('Import', esc(msg) + '<br><br><span class="muted small">Nicht lesbar: ' + esc(failed.join(', ')) + '</span>');
   else toast(msg, 3200);
+}
+
+/** Fehlermeldung „Sample ist zu groß für den Speicher“ – mit Angebot, eine Oktave höher einzufügen. */
+async function handleTooBig(tooBig, opts, failed = []) {
+  const need = tooBig.reduce((a, x) => a + x.bytes, 0);
+  const free = P.freeBytes(lib.samples);
+  const canOctave = (opts.pitch || 0) < 12;
+  const octBytes = tooBig.reduce((a, x) => a + P.pitchedBytes(E.sampleBytes(x.raw), 12, x.raw.channels), 0);
+  const html = P.tooBigHtml({ need, free, names: tooBig, esc, hintPitch: false })
+    + (canOctave ? `<p class="small">Eine Oktave höher (Pitch −48) bräuchte ${octBytes <= free ? 'nur' : 'immer noch'} <b>${P.fmtSec1(E.bytesToSec(octBytes))}</b>.</p>` : '')
+    + (failed.length ? `<p class="muted small">Nicht lesbar: ${esc(failed.join(', '))}</p>` : '');
+  const buttons = [{ label: 'OK', value: false, cls: canOctave ? 'ghost' : 'primary' }];
+  if (canOctave) buttons.push({ label: 'Oktave höher einfügen', value: true, cls: 'primary' });
+  const go = await modal({ title: tooBig.length > 1 ? 'Samples sind zu groß für den Speicher' : 'Sample ist zu groß für den Speicher', html, buttons });
+  if (!go) return;
+  const added = [], still = [];
+  let used = E.totalBytes(lib.samples);
+  await busy('Pitche um eine Oktave…', async () => {
+    const slots = O.freeSlots(lib.samples, tooBig[0].raw.osc, tooBig.length);
+    let k = 0;
+    for (const x of tooBig) {
+      if (k >= slots.length) break;
+      const s = P.pitchUpSample({ ...x.raw, osc: slots[k] }, 12, { suffix: opts.suffix !== false });
+      const bytes = E.sampleBytes(s);
+      if (used + bytes > E.MAX_DATA_SIZE) { still.push({ raw: x.raw, name: s.name, bytes }); continue; }
+      used += bytes; k++; added.push(s);
+      await new Promise((r) => setTimeout(r, 0));
+    }
+  });
+  if (added.length) {
+    commit([...lib.samples, ...added], `${added.length} Samples hinzugefügt (−48)`);
+    sel.clear(); added.forEach((s) => sel.add(s.uid));
+    render();
+    scrollToUid(added[0].uid);
+    toast(`${added.length} eine Oktave höher hinzugefügt · am Electribe Pitch −48 einstellen`, 4000);
+  }
+  if (still.length) handleTooBig(still, { ...opts, pitch: 12 });
 }
 
 /** Wird von der Loop-Werkstatt genutzt */
@@ -244,7 +303,7 @@ function drawThumb(cv) {
 
 function rowHtml(s) {
   const dur = E.sampleDuration(s);
-  const badges = (s.plus12db ? '<span class="badge gain">+12dB</span>' : '') + (!s.oneShot ? '<span class="badge loop">LOOP</span>' : '') + (s.channels === 2 ? '<span class="badge st">ST</span>' : '');
+  const badges = (s.plus12db ? '<span class="badge gain">+12dB</span>' : '') + (!s.oneShot ? '<span class="badge loop">LOOP</span>' : '') + (s.channels === 2 ? '<span class="badge st">ST</span>' : '') + (P.pitchSemisOf(s) && !/\s-\d+$/.test(s.name) ? `<span class="badge pitch" title="Am Electribe Pitch ${P.e2PitchFor(P.pitchSemisOf(s))} einstellen">${P.e2PitchFor(P.pitchSemisOf(s))}</span>` : '');
   return `<li class="row${sel.has(s.uid) ? ' sel' : ''}" data-uid="${s.uid}" data-osc="${s.osc}">
     <span class="chk">${ic('check')}</span>
     <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${ic(isPlaying(s.uid) ? 'stop' : 'play')}</button>
@@ -479,10 +538,13 @@ async function openDetails(uid) {
         <span>Länge</span><span>${fmtSec(E.sampleDuration(s))}</span>
         <span>Format</span><span>${s.rate} Hz · ${s.channels === 2 ? 'Stereo' : 'Mono'} · 16 Bit</span>
         <span>Größe</span><span>${fmtMB(E.sampleBytes(s))}</span>
+        ${P.pitchSemisOf(s) ? `<span>Pitch am Electribe</span><span><b>${P.e2PitchFor(P.pitchSemisOf(s))}</b> (gespeichert +${P.pitchSemisOf(s)} HT)</span>` : ''}
       </div>
       <div class="chips">
         <button class="btn small" id="dPlay">${ic('play')}Abspielen</button>
+        ${P.pitchSemisOf(s) ? `<button class="btn small" id="dOrig">${ic('play')}Original (${P.e2PitchFor(P.pitchSemisOf(s))})</button>` : ''}
         <button class="btn small" id="dTrim">${ic('scissors')}Stille kürzen</button>
+        <button class="btn small" id="dPitch">${ic('sparkle')}Speicher sparen</button>
         <button class="btn small" id="dWav">${ic('download')}WAV</button>
         <button class="btn small" id="dMove">${ic('move')}Slot ändern</button>
         <button class="btn small danger" id="dDel">${ic('trash')}Löschen</button>
@@ -495,6 +557,8 @@ async function openDetails(uid) {
       $('#dPlay', b).onclick = () => (isPlaying(uid) ? stopSample() : playSample({ ...s, plus12db: $('#dGain', b).checked }));
       const only = (act) => () => { close(null); sel.clear(); sel.add(uid); render(); doAction(act); };
       $('#dTrim', b).onclick = only('trim');
+      $('#dPitch', b).onclick = only('pitch');
+      if ($('#dOrig', b)) $('#dOrig', b).onclick = () => (isPlaying(uid) ? stopSample() : playSample({ ...s, plus12db: $('#dGain', b).checked }, null, { playbackRate: 1 / P.factorFor(P.pitchSemisOf(s)) }));
       $('#dWav', b).onclick = only('wav');
       $('#dMove', b).onclick = only('move');
       $('#dDel', b).onclick = only('delete');
@@ -535,6 +599,7 @@ async function doAction(act) {
       break;
     }
     case 'trim': return actTrim(ss, uids);
+    case 'pitch': return actPitch(ss);
     case 'category': return actCategory(ss, uids);
     case 'wav': return actWav(ss);
     case 'delete': {
@@ -659,6 +724,60 @@ async function actTrim(ss, uids) {
   const map = new Map(rows.map((r) => [r.s.uid, E.withNewPcm(r.s, cutInt16(r.s.pcm, r.s.channels, r.newFrames, r.s.rate))]));
   commit(lib.samples.map((s) => map.get(s.uid) || s), 'Stille gekürzt');
   toast(`${rows.length} Sample${rows.length > 1 ? 's' : ''} gekürzt`);
+}
+
+async function actPitch(ss) {
+  const MAX_SEMIS = 63 / P.STEPS_PER_SEMI; // Electribe-Pitch reicht bis −63
+  let semis = 12, suffix = true;
+  const plan = () => ss.map((s) => {
+    const cur = P.pitchSemisOf(s);
+    const ok = cur + semis <= MAX_SEMIS;
+    const nb = ok ? P.pitchedBytes(E.sampleBytes(s), semis, s.channels) : E.sampleBytes(s);
+    return { s, ok, cur, nb, saved: E.sampleBytes(s) - nb };
+  });
+  const res = await modal({
+    title: ss.length === 1 ? 'Speicher sparen' : `${ss.length} Samples: Speicher sparen`,
+    html: `<p class="small">Das Sample wird <b>höher und schneller</b> gespeichert und belegt dadurch weniger Sekunden. Auf der Electribe stellst du den <b>Pitch</b> des Parts entsprechend nach unten und hörst wieder das Original (48 Schritte = 12 Halbtöne = 1 Oktave).</p>
+      <div class="form-row radio-list">${P.PITCH_STEPS.map((p, i) => `<label><input type="radio" name="ptSemis" value="${p.semis}"${i === 0 ? ' checked' : ''}><span>+${p.semis} Halbtöne (${p.label}) → Pitch <b>${p.e2}</b><small>Spart ${Math.round((1 - 1 / P.factorFor(p.semis)) * 100)} % · Höhen über ca. ${Math.round(24 / P.factorFor(p.semis))} kHz gehen verloren</small></span></label>`).join('')}</div>
+      <div class="form-row">${switchRow('ptSuf', 'Pitch-Hinweis an Namen hängen (z. B. „Piano -48“)', true)}</div>
+      <div class="form-row"><label>Vorschau</label><div class="preview-list" id="ptPrev"></div></div>
+      <div class="muted small" id="ptSum"></div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Optimieren', cls: 'primary', value: () => ({ semis, suffix }) }],
+    onOpen: (b) => {
+      const upd = () => {
+        semis = +$('input[name=ptSemis]:checked', b).value;
+        suffix = $('#ptSuf', b).checked;
+        const rows = plan();
+        $('#ptPrev', b).innerHTML = rows.map((r) => {
+          const nm = r.ok && suffix ? P.suffixName(r.s.name, r.cur + semis) : r.s.name;
+          return `<div><span>${r.s.osc} ${esc(nm)}</span><span class="dim">${r.ok ? `${P.fmtSec1(E.bytesToSec(E.sampleBytes(r.s)))} → ${P.fmtSec1(E.bytesToSec(r.nb))}` : 'schon zu hoch'}</span></div>`;
+        }).join('');
+        const saved = rows.reduce((a, r) => a + r.saved, 0);
+        const freeAfter = P.freeBytes(lib.samples) + saved;
+        $('#ptSum', b).innerHTML = `Spart <b>${P.fmtSec1(E.bytesToSec(saved))}</b> · danach ${freeAfter >= 0 ? P.fmtSec1(E.bytesToSec(freeAfter)) + ' frei' : P.fmtSec1(E.bytesToSec(-freeAfter)) + ' zu viel'}`
+          + (rows.some((r) => !r.ok) ? '<br>Mehr als Pitch −63 kann die Electribe nicht – diese Samples bleiben unverändert.' : '');
+      };
+      $$('input[name=ptSemis]', b).forEach((x) => { x.onchange = upd; });
+      $('#ptSuf', b).onchange = upd;
+      upd();
+    },
+  });
+  if (!res) return;
+  stopSample();
+  const rows = plan().filter((r) => r.ok);
+  if (!rows.length) return;
+  const map = new Map();
+  await busy('Pitche…', async () => {
+    let i = 0;
+    for (const r of rows) {
+      setBusyText(`Pitche ${++i}/${rows.length}: ${r.s.name}`);
+      await new Promise((ok) => setTimeout(ok, 0));
+      map.set(r.s.uid, P.pitchUpSample(r.s, res.semis, { suffix: res.suffix }));
+    }
+  });
+  const saved = rows.reduce((a, r) => a + E.sampleBytes(r.s) - E.sampleBytes(map.get(r.s.uid)), 0);
+  commit(lib.samples.map((s) => map.get(s.uid) || s), `Speicher optimiert (+${res.semis} HT)`);
+  toast(`${P.fmtSec1(E.bytesToSec(saved))} gespart · am Electribe Pitch ${P.e2PitchFor(res.semis)} einstellen`, 4200);
 }
 
 async function actCategory(ss, uids) {
