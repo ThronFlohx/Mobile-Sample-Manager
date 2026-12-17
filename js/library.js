@@ -3,7 +3,7 @@ import * as E from './e2s.js';
 import * as O from './ops.js';
 import { trailingSilenceCut, cutInt16, computePeaks, floatChannelsToInt16, mixToMono, normalize, encodeWavInt16 } from './dsp.js';
 import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, getSavedSession, clearSavedSession } from './state.js';
-import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog } from './ui.js';
+import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
 import { playSample, stopSample, isPlaying, decodeAudioFile } from './audio.js';
 import { saveFile, canShareFiles, makeZip } from './store.js';
 
@@ -31,7 +31,13 @@ export function initLibrary() {
     if (e.key === 'Delete' && sel.size && $('#tab-lib').classList.contains('active')) doAction('delete');
   });
   $('#search').oninput = render;
-  $('#showEmpty').onchange = render;
+  $$('#viewSeg button').forEach((b) => {
+    b.onclick = () => {
+      $$('#viewSeg button').forEach((x) => x.classList.toggle('on', x === b));
+      $('#showEmpty').checked = b.dataset.view === 'all';
+      render();
+    };
+  });
   $('#btnSelectAll').onclick = () => {
     const vis = visibleSamples();
     const all = vis.length && vis.every((s) => sel.has(s.uid));
@@ -98,7 +104,7 @@ async function exportAll() {
     if (!mode) return;
   }
   const res = await saveFile(bytes, 'e2sSample.all', 'application/octet-stream', { preferShare: mode === 'share' });
-  if (res !== 'aborted') { lib.dirty = false; renderHeader(); toast('Exportiert ✓'); }
+  if (res !== 'aborted') { lib.dirty = false; renderHeader(); toast('Exportiert'); }
 }
 
 async function checkSavedSession() {
@@ -129,10 +135,10 @@ export async function addFiles(files, startSlot) {
     html: `
       <div class="form-row"><label>Ab Slot (nächste freie Slots werden genutzt)</label><input type="number" id="addSlot" value="${start}" min="19" max="999"></div>
       <div class="form-row"><label>Kategorie</label><select id="addCat">${catOpts}</select></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="addMono" checked> In Mono umwandeln (halber Speicher)</label></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="addNorm"> Normalisieren</label></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="addTrim" checked> Stille am Ende kürzen</label></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="addLoop"> Als Loop abspielen</label></div>
+      <div class="form-row">${switchRow('addMono', 'In Mono umwandeln', true)}</div>
+      <div class="form-row">${switchRow('addNorm', 'Normalisieren')}</div>
+      <div class="form-row">${switchRow('addTrim', 'Stille am Ende kürzen', true)}</div>
+      <div class="form-row">${switchRow('addLoop', 'Als Loop abspielen')}</div>
       <div class="muted small">${free} Slots frei.</div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Hinzufügen', cls: 'primary',
@@ -190,6 +196,15 @@ export function addSampleObject(sample) {
   render();
 }
 
+/** Mehrere Samples auf einmal übernehmen (Melodie-Cutter). Belegte Ziel-Slots werden ersetzt. */
+export function addSampleObjects(samples) {
+  ensureLibrary();
+  const oscs = new Set(samples.map((s) => s.osc));
+  commit([...lib.samples.filter((s) => !oscs.has(s.osc)), ...samples], `${samples.length} Samples übernommen`);
+  sel.clear(); samples.forEach((s) => sel.add(s.uid));
+  render();
+}
+
 // ---------------------------------------------------------------- Rendering
 function visibleSamples() {
   const q = $('#search').value.trim().toLowerCase();
@@ -199,7 +214,7 @@ function visibleSamples() {
 
 function renderHeader() {
   const count = lib.samples.length;
-  $('#fileLabel').textContent = lib.loaded ? `${lib.fileName} · ${count} Samples${lib.dirty ? ' · geändert' : ''}` : 'Keine Datei geladen';
+  if ($('#tab-lib').classList.contains('active')) $('#fileLabel').textContent = lib.loaded ? `${lib.fileName} · ${count} Samples${lib.dirty ? ' · geändert' : ''}` : 'Keine Datei geladen';
   $('#btnUndo').disabled = !canUndo();
   $('#btnRedo').disabled = !canRedo();
 }
@@ -216,7 +231,7 @@ function drawThumb(cv) {
   if (!pk || pk.mins.length !== cv.width) { pk = computePeaks(s.pcm, cv.width, s.channels); peakCache.set(s.pcm, pk); }
   const g = cv.getContext('2d');
   g.clearRect(0, 0, cv.width, cv.height);
-  g.fillStyle = s.plus12db ? '#ffb02b' : '#ff6a2b';
+  g.fillStyle = s.plus12db ? '#ff9f0a' : 'rgba(235,235,245,0.55)';
   const mid = cv.height / 2;
   const amp = s.plus12db ? 4 : 1;
   for (let x = 0; x < cv.width; x++) {
@@ -230,17 +245,16 @@ function rowHtml(s) {
   const dur = E.sampleDuration(s);
   const badges = (s.plus12db ? '<span class="badge gain">+12dB</span>' : '') + (!s.oneShot ? '<span class="badge loop">LOOP</span>' : '') + (s.channels === 2 ? '<span class="badge st">ST</span>' : '');
   return `<li class="row${sel.has(s.uid) ? ' sel' : ''}" data-uid="${s.uid}" data-osc="${s.osc}">
-    <span class="handle" title="Ziehen zum Verschieben">⋮⋮</span>
-    <span class="chk"></span>
-    <span class="slot">${s.osc}</span>
-    <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${isPlaying(s.uid) ? '■' : '▶'}</button>
-    <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}${badges}</div>
+    <span class="chk">${ic('check')}</span>
+    <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${ic(isPlaying(s.uid) ? 'stop' : 'play')}</button>
+    <div class="meta"><div class="name"><span class="slot">${s.osc}</span>${esc(s.name || '(ohne Name)')}${badges}</div>
       <div class="sub">${catName(s.category)} · ${fmtSec(dur)} · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz</div></div>
     <canvas class="wave" data-uid="${s.uid}"></canvas>
-    <button class="more" aria-label="Details">⋯</button>
+    <button class="more" aria-label="Details">${ic('more')}</button>
+    <span class="handle" title="Ziehen zum Verschieben">${ic('grip')}</span>
   </li>`;
 }
-const emptyRowHtml = (osc) => `<li class="row empty" data-osc="${osc}"><span class="handle"></span><span class="slot">${osc}</span><span class="muted">leer</span><button class="btn small ghost add-here" data-add="${osc}">＋ Sample</button></li>`;
+const emptyRowHtml = (osc) => `<li class="row empty" data-osc="${osc}"><span class="slot">${osc}</span><span>Leer</span><button class="btn small plain add-here" data-add="${osc}">${ic('plus')}Sample</button></li>`;
 
 export function render() {
   renderHeader();
@@ -257,6 +271,7 @@ export function render() {
   const pct = Math.min(100, (total / E.MAX_DATA_SIZE) * 100);
   $('#memFill').style.width = pct + '%';
   $('#memFill').classList.toggle('full', total > E.MAX_DATA_SIZE);
+  $('#memFill').classList.toggle('warn', total > E.MAX_DATA_SIZE * 0.85 && total <= E.MAX_DATA_SIZE);
   $('#memText').textContent = `${fmtMB(total)} / ${fmtMB(E.MAX_DATA_SIZE)} · ${O.countFreeSlots(lib.samples)} Slots frei`;
 
   const list = $('#list');
@@ -270,7 +285,7 @@ export function render() {
   } else {
     const vis = visibleSamples();
     html = vis.map(rowHtml).join('');
-    if (!vis.length) html = `<li class="empty-state">${lib.samples.length ? 'Keine Treffer.' : 'Noch keine Samples. Tippe auf „＋ Samples“.'}</li>`;
+    if (!vis.length) html = `<li class="empty-state small">${lib.samples.length ? 'Keine Treffer.' : 'Noch keine Samples – tippe auf „Samples“.'}</li>`;
   }
   list.innerHTML = html;
   if (observer) observer.disconnect();
@@ -286,17 +301,20 @@ function updateSelBar() {
   $('#selBar').hidden = n === 0 || !$('#tab-lib').classList.contains('active');
   document.body.classList.toggle('has-sel', !$('#selBar').hidden);
   $('#selCount').textContent = n === 1 ? '1 ausgewählt' : `${n} ausgewählt`;
+  if (lib.loaded) updateSelectAllLabel();
   const ss = selectedSamples();
-  const gainBtn = $('#selBar [data-act=gain]');
-  gainBtn.textContent = ss.length && ss.every((s) => s.plus12db) ? '+12 dB aus' : '+12 dB an';
-  const loopBtn = $('#selBar [data-act=loop]');
-  loopBtn.textContent = ss.length && ss.every((s) => !s.oneShot) ? '↻ Loop aus' : '↻ Loop an';
+  $('#selBar [data-act=gain] .lbl').textContent = ss.length && ss.every((s) => s.plus12db) ? '+12 dB aus' : '+12 dB an';
+  $('#selBar [data-act=loop] .lbl').textContent = ss.length && ss.every((s) => !s.oneShot) ? 'One-Shot' : 'Loop';
 }
 export function refreshSelBar() { updateSelBar(); }
+function updateSelectAllLabel() {
+  const vis = visibleSamples();
+  $('#btnSelectAll').textContent = vis.length && vis.every((s) => sel.has(s.uid)) ? 'Keine auswählen' : 'Alle auswählen';
+}
 
 function scrollToUid(uid) {
   const el = $(`#list [data-uid="${uid}"]`);
-  if (el) el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  if (el) { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); el.classList.add('flash'); }
 }
 
 // ---------------------------------------------------------------- Listen-Interaktion
@@ -421,7 +439,7 @@ function togglePlay(uid) {
   const s = sampleByUid(uid);
   const setBtn = (on) => {
     const b = $(`#list [data-uid="${uid}"] .play`);
-    if (b) { b.classList.toggle('playing', on); b.textContent = on ? '■' : '▶'; }
+    if (b) { b.classList.toggle('playing', on); b.innerHTML = ic(on ? 'stop' : 'play'); }
   };
   playSample(s, () => setBtn(false));
   setBtn(true);
@@ -437,19 +455,19 @@ async function openDetails(uid) {
     html: `
       <div class="form-row"><label>Name (max. 16 Zeichen)</label><input type="text" id="dName" maxlength="16" value="${esc(s.name)}" autocomplete="off"></div>
       <div class="form-row"><label>Kategorie</label><select id="dCat">${catOpts}</select></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="dGain"${s.plus12db ? ' checked' : ''}> +12 dB (Amp-Boost wie im Sample-Edit)</label></div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="dLoop"${!s.oneShot ? ' checked' : ''}> Loop (statt One-Shot)</label></div>
+      <div class="form-row">${switchRow('dGain', '+12 dB', s.plus12db)}</div>
+      <div class="form-row">${switchRow('dLoop', 'Loop (statt One-Shot)', !s.oneShot)}</div>
       <div class="info-grid">
         <span>Länge</span><span>${fmtSec(E.sampleDuration(s))}</span>
         <span>Format</span><span>${s.rate} Hz · ${s.channels === 2 ? 'Stereo' : 'Mono'} · 16 Bit</span>
         <span>Größe</span><span>${fmtMB(E.sampleBytes(s))}</span>
       </div>
-      <div class="inline wrap">
-        <button class="btn small" id="dPlay">▶ Abspielen</button>
-        <button class="btn small" id="dTrim">✂ Stille kürzen</button>
-        <button class="btn small" id="dWav">💾 Als WAV</button>
-        <button class="btn small" id="dMove">⇅ Slot ändern</button>
-        <button class="btn small danger" id="dDel">🗑 Löschen</button>
+      <div class="chips">
+        <button class="btn small" id="dPlay">${ic('play')}Abspielen</button>
+        <button class="btn small" id="dTrim">${ic('scissors')}Stille kürzen</button>
+        <button class="btn small" id="dWav">${ic('download')}WAV</button>
+        <button class="btn small" id="dMove">${ic('move')}Slot ändern</button>
+        <button class="btn small danger" id="dDel">${ic('trash')}Löschen</button>
       </div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Speichern', cls: 'primary',
@@ -583,7 +601,7 @@ async function actSort(ss, uids) {
     title: 'Sortieren',
     html: `<p class="muted small">Gilt für ${scopeLabel}. Die Samples werden auf ihre bisherigen Slots neu verteilt.</p>
       <div class="form-row radio-list">${Object.entries(O.SORT_KEYS).map(([k, v], i) => `<label><input type="radio" name="sortKey" value="${k}"${i === 0 ? ' checked' : ''}> ${v.label}</label>`).join('')}</div>
-      <div class="form-row"><label class="toggle"><input type="checkbox" id="sortCompact"> Lücken schließen (lückenlos ab erstem Slot)</label></div>`,
+      <div class="form-row">${switchRow('sortCompact', 'Lücken schließen')}</div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Sortieren', cls: 'primary',
       value: (b) => ({ key: $('input[name=sortKey]:checked', b).value, compact: $('#sortCompact', b).checked }),

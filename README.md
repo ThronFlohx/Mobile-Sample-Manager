@@ -17,12 +17,14 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Rückgängig/Wiederholen, automatisches Zwischenspeichern der Sitzung
 - Export der fertigen `e2sSample.all`
 
-**Loop-Werkstatt**
-- Song/Ausschnitt importieren, BPM-Erkennung (plus ÷2, ×2, Tap-Tempo, manuelle Eingabe)
-- 1, 2 oder 4 Takte ausschneiden – mit Beat-Raster, Feinjustierung, „Auf Transient“
+**Melodie-Cutter (mehrspurig)**
+- Mehrere Songs/Stems gleichzeitig laden – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
+- Pro Spur 1, 2 oder 4 Takte ausschneiden – mit Beat-Raster, Feinjustierung und „Auf Transient“
+- **Synchron schneiden:** Stems desselben Songs (z. B. Vocals + Melodie) verbinden, dann werden sie exakt an derselben Stelle geschnitten und bleiben auf dem Electribe im Takt
+- **Nächster Abschnitt:** weitere Spur für die folgenden Takte (bei Sync-Gruppen für alle Stems)
 - Time-Stretching auf Ziel-BPM ohne Tonhöhenänderung (Phase-Vocoder für Melodien, WSOLA für Drums)
-- Loop-Vorschau (Original & Ergebnis) mit Metronom, Crossfade gegen Knackser am Loop-Punkt
-- Direkt auf einen beliebigen Slot der `.all` übertragen oder als WAV speichern
+- Vorhören: Original-Ausschnitt, Ergebnis oder alle ausgewählten Spuren zusammen – mit Metronom
+- Sample-Name pro Spur eingebbar; einzeln oder gesammelt in die `.all` übernehmen oder als WAV/ZIP exportieren
 
 ## Benutzung
 

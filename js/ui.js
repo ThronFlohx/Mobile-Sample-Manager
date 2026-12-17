@@ -17,13 +17,23 @@ export function fmtMB(bytes) {
 }
 export function fmtNum(n, d = 1) { return Number(n).toFixed(d).replace('.', ','); }
 
-let toastTimer = null;
-export function toast(msg, ms = 2600) {
+/** SVG-Icon aus dem Sprite */
+export const ic = (name, cls = '') => `<svg class="i ${cls}"><use href="#i-${name}"/></svg>`;
+/** iOS-Schalter als Formularzeile */
+export const switchRow = (id, label, checked = false) =>
+  `<label class="toggle"><span>${label}</span><input type="checkbox" class="switch" id="${id}"${checked ? ' checked' : ''}></label>`;
+
+let toastTimer = null, toastHide = null;
+export function toast(msg, ms = 2400) {
   const t = $('#toast');
   t.textContent = msg;
+  clearTimeout(toastTimer); clearTimeout(toastHide);
   t.hidden = false;
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { t.hidden = true; }, ms);
+  requestAnimationFrame(() => requestAnimationFrame(() => t.classList.add('show')));
+  toastTimer = setTimeout(() => {
+    t.classList.remove('show');
+    toastHide = setTimeout(() => { t.hidden = true; }, 350);
+  }, ms);
 }
 
 export async function busy(text, fn) {
@@ -37,6 +47,7 @@ export async function busy(text, fn) {
 export function setBusyText(text) { $('#busyText').textContent = text; }
 
 let modalResolve = null;
+let modalHideTimer = null;
 /**
  * Dialog anzeigen.
  * buttons: [{ label, value, cls }] – liefert value des geklickten Buttons (Abbrechen/Backdrop → null).
@@ -52,7 +63,9 @@ export function modal({ title, html = '', buttons = [{ label: 'OK', value: true,
   return new Promise((resolve) => {
     modalResolve = resolve;
     const close = (v) => {
-      m.hidden = true;
+      m.classList.remove('open');
+      clearTimeout(modalHideTimer);
+      modalHideTimer = setTimeout(() => { m.hidden = true; }, 380);
       m.onclick = null;
       document.removeEventListener('keydown', onKey);
       modalResolve = null;
@@ -77,7 +90,10 @@ export function modal({ title, html = '', buttons = [{ label: 'OK', value: true,
     };
     document.addEventListener('keydown', onKey);
     m.onclick = (e) => { if (e.target === m && cancelable) close(null); };
+    clearTimeout(modalHideTimer);
+    const wasOpen = !m.hidden && m.classList.contains('open');
     m.hidden = false;
+    if (!wasOpen) { void m.offsetHeight; requestAnimationFrame(() => m.classList.add('open')); } else m.classList.add('open');
     if (onOpen) onOpen(body, close);
     const first = body.querySelector('input[type=text], input[type=number]');
     if (first && matchMedia('(pointer: fine)').matches) setTimeout(() => { first.focus(); first.select?.(); }, 50);

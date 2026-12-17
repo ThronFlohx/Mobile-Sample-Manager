@@ -108,43 +108,51 @@ export async function decodeAudioFile(file, { maxRate = 48000 } = {}) {
 }
 
 // ---------------------------------------------------------------- Loop-Player + Metronom
+/**
+ * Spielt eine oder mehrere Loops sample-genau synchron ab (gleiche Startzeit),
+ * inkl. Metronom. onFrame(elapsedSec) für Playheads, onBeat(beatIndex) für Anzeige.
+ */
 export class LoopPlayer {
   constructor() {
-    this.src = null;
+    this.srcs = [];
     this.timer = null;
     this.metroOn = true;
     this.metroVol = 0.5;
     this.onBeat = null;
-    this.raf = null;
     this.onFrame = null;
+    this.raf = null;
   }
-  get playing() { return !!this.src; }
+  get playing() { return this.srcs.length > 0; }
 
-  /** buffer abspielen, loopStart/loopEnd in Sek., bpm fürs Metronom */
-  play(buffer, { loopStart = 0, loopEnd = buffer.duration, bpm = 120, beats = 16 }) {
+  /** items: [{ buffer, loopStart, loopEnd }], beatDur in Sek., beatsPerBar für Akzent */
+  play(items, { beatDur = 0.5, beatsPerLoop = 16 } = {}) {
     this.stop();
     const c = audioCtx();
-    const src = c.createBufferSource();
-    src.buffer = buffer;
-    src.loop = true;
-    src.loopStart = loopStart;
-    src.loopEnd = loopEnd;
-    src.connect(c.destination);
     const t0 = c.currentTime + 0.08;
-    src.start(t0, loopStart);
-    this.src = src;
+    const master = c.createGain();
+    master.gain.value = items.length > 1 ? 1 / Math.sqrt(items.length) : 1;
+    master.connect(c.destination);
+    this.master = master;
+    for (const it of items) {
+      const src = c.createBufferSource();
+      src.buffer = it.buffer;
+      src.loop = true;
+      src.loopStart = it.loopStart ?? 0;
+      src.loopEnd = it.loopEnd ?? it.buffer.duration;
+      src.connect(master);
+      src.start(t0, src.loopStart);
+      this.srcs.push(src);
+    }
     this.t0 = t0;
-    this.loopLen = loopEnd - loopStart;
-    this.beatDur = this.loopLen / beats;
-    this.beats = beats;
+    this.beatDur = beatDur;
+    this.beatsPerLoop = beatsPerLoop;
     this.nextBeat = 0;
-    this.bpm = bpm;
     this.timer = setInterval(() => this.schedule(), 25);
     this.schedule();
     const frame = () => {
-      if (!this.src) return;
-      const pos = (c.currentTime - this.t0) % this.loopLen;
-      if (this.onFrame && pos >= 0) this.onFrame(pos / this.loopLen, pos);
+      if (!this.srcs.length) return;
+      const el = c.currentTime - this.t0;
+      if (this.onFrame && el >= 0) this.onFrame(el);
       this.raf = requestAnimationFrame(frame);
     };
     this.raf = requestAnimationFrame(frame);
@@ -155,11 +163,10 @@ export class LoopPlayer {
     const ahead = c.currentTime + 0.12;
     while (this.t0 + this.nextBeat * this.beatDur < ahead) {
       const t = this.t0 + this.nextBeat * this.beatDur;
-      const beatInLoop = this.nextBeat % this.beats;
-      if (this.metroOn && this.metroVol > 0) this.click(t, beatInLoop % 4 === 0, beatInLoop === 0);
+      const b = this.nextBeat % this.beatsPerLoop;
+      if (this.metroOn && this.metroVol > 0) this.click(t, b % 4 === 0, b === 0);
       const delay = Math.max(0, (t - c.currentTime) * 1000);
-      const b = beatInLoop;
-      setTimeout(() => { if (this.src && this.onBeat) this.onBeat(b); }, delay);
+      setTimeout(() => { if (this.srcs.length && this.onBeat) this.onBeat(b); }, delay);
       this.nextBeat++;
     }
   }
@@ -168,21 +175,23 @@ export class LoopPlayer {
     const c = audioCtx();
     const o = c.createOscillator();
     const g = c.createGain();
-    o.frequency.value = loopStart ? 1760 : accent ? 1320 : 880;
-    const v = this.metroVol * (accent ? 0.9 : 0.55);
+    o.type = 'sine';
+    o.frequency.value = loopStart ? 1760 : accent ? 1320 : 990;
+    const v = this.metroVol * (accent ? 0.8 : 0.45);
     g.gain.setValueAtTime(0, t);
     g.gain.linearRampToValueAtTime(v, t + 0.002);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.045);
     o.connect(g).connect(c.destination);
     o.start(t);
     o.stop(t + 0.06);
   }
 
   stop() {
-    if (this.src) { try { this.src.stop(); } catch (e) { /* ignore */ } this.src.disconnect(); }
-    this.src = null;
+    for (const s of this.srcs) { try { s.stop(); } catch (e) { /* ignore */ } s.disconnect(); }
+    this.srcs = [];
+    if (this.master) { this.master.disconnect(); this.master = null; }
     clearInterval(this.timer); this.timer = null;
     cancelAnimationFrame(this.raf);
-    if (this.onFrame) this.onFrame(-1, -1);
+    if (this.onFrame) this.onFrame(-1);
   }
 }
