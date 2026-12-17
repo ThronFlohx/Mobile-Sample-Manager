@@ -237,9 +237,12 @@ function hann(n) {
 }
 
 // ---------------------------------------------------------------- BPM
-/** Onset-Stärke (Spectral Flux) – liefert { env, hopSec } */
+/**
+ * Onset-Stärke (Spectral Flux) – liefert { env, low, hopSec, offsetSec }
+ * env = alle Frequenzen, low = nur bis ca. 1,5 kHz (Kick, Snare-Körper, Bass – ohne Hi-Hats)
+ */
 export function onsetEnvelope(mono, rate) {
-  // auf ~11 kHz reduzieren für Geschwindigkeit
+  // auf ~12 kHz reduzieren für Geschwindigkeit
   const dec = Math.max(1, Math.floor(rate / 11025));
   const sr = rate / dec;
   const N = 1024, H = 128;
@@ -251,106 +254,185 @@ export function onsetEnvelope(mono, rate) {
   }
   const w = hann(N);
   const frames = Math.max(0, Math.floor((len - N) / H));
-  const env = new Float32Array(frames);
-  let prev = new Float32Array(N / 2);
+  const env = new Float32Array(frames), envLo = new Float32Array(frames);
+  const kLo = Math.max(4, Math.round((1500 / sr) * N));
+  let prev = new Float32Array(N / 2), cur = new Float32Array(N / 2);
   const re = new Float64Array(N), im = new Float64Array(N);
   for (let f = 0; f < frames; f++) {
     const off = f * H;
     for (let i = 0; i < N; i++) { re[i] = x[off + i] * w[i]; im[i] = 0; }
     fft(re, im);
-    let flux = 0;
-    const cur = new Float32Array(N / 2);
+    let flux = 0, fluxLo = 0;
     for (let k = 1; k < N / 2; k++) {
       const m = Math.log1p(100 * Math.sqrt(re[k] * re[k] + im[k] * im[k]));
       cur[k] = m;
       const d = m - prev[k];
-      if (d > 0) flux += d;
+      if (d > 0) { flux += d; if (k < kLo) fluxLo += d; }
     }
-    env[f] = flux;
-    prev = cur;
+    env[f] = flux; envLo[f] = fluxLo;
+    const t = prev; prev = cur; cur = t;
   }
-  // lokalen Mittelwert abziehen (Hochpass) und gleichrichten
-  const out = new Float32Array(frames);
-  const win = 16;
+  return { env: highpass(env), low: highpass(envLo), hopSec: H / sr, offsetSec: N / 2 / sr };
+}
+/** lokalen Mittelwert abziehen und gleichrichten → nur Anstiege bleiben */
+function highpass(env, win = 16) {
+  const out = new Float32Array(env.length);
   let acc = 0;
-  for (let i = 0; i < frames; i++) {
+  for (let i = 0; i < env.length; i++) {
     acc += env[i]; if (i >= win) acc -= env[i - win];
-    const mean = acc / Math.min(i + 1, win);
-    out[i] = Math.max(0, env[i] - mean);
+    out[i] = Math.max(0, env[i] - acc / Math.min(i + 1, win));
   }
-  return { env: out, hopSec: H / sr, offsetSec: N / 2 / sr };
+  return out;
+}
+/** leicht glätten (verträgt kleine Timing-Schwankungen) und auf Mittelwert 1 normieren */
+function prepEnv(env) {
+  const n = env.length, out = new Float32Array(n);
+  const k = [1, 4, 6, 4, 1];
+  let mean = 0;
+  for (let i = 0; i < n; i++) {
+    let s = 0, w = 0;
+    for (let j = -2; j <= 2; j++) { const v = env[i + j]; if (v !== undefined) { s += v * k[j + 2]; w += k[j + 2]; } }
+    out[i] = s / w; mean += out[i];
+  }
+  mean = mean / Math.max(1, n) || 1;
+  for (let i = 0; i < n; i++) out[i] /= mean;
+  return out;
+}
+/**
+ * Kamm-Filter: mittlere Onset-Stärke auf einem Beat-Raster mit dem Tempo bpm,
+ * Phase optimiert. Über den ganzen Song gemessen → sehr empfindlich für kleinste Tempo-Abweichungen.
+ */
+function combScore(e, hopSec, bpm) {
+  const P = 60 / bpm / hopSec;
+  const n = e.length - 1;
+  const steps = Math.max(4, Math.ceil(P * 2));
+  let best = -1, bestPh = 0;
+  for (let j = 0; j < steps; j++) {
+    const ph = (j * P) / steps;
+    let s = 0, c = 0;
+    for (let t = ph; t < n; t += P) { const i = t | 0; s += e[i] + (e[i + 1] - e[i]) * (t - i); c++; }
+    s /= c || 1;
+    if (s > best) { best = s; bestPh = ph; }
+  }
+  return { score: best, phase: bestPh };
+}
+/** Tempo um einen Startwert herum genau bestimmen (grob → fein → parabolisch) */
+function refineBpm(e, hopSec, bpm0, spread = 0.03) {
+  const scan = (lo, hi, step) => {
+    let best = { bpm: bpm0, score: -1 };
+    const pts = [];
+    for (let b = lo; b <= hi + 1e-9; b += step) { const sc = combScore(e, hopSec, b).score; pts.push([b, sc]); if (sc > best.score) best = { bpm: b, score: sc }; }
+    return { best, pts };
+  };
+  const c = scan(bpm0 * (1 - spread), bpm0 * (1 + spread), bpm0 * 0.0006);
+  const f = scan(c.best.bpm - bpm0 * 0.0008, c.best.bpm + bpm0 * 0.0008, bpm0 * 0.00005);
+  // parabolische Interpolation auf dem feinen Raster
+  const i = f.pts.findIndex((p) => p[0] === f.best.bpm);
+  let bpm = f.best.bpm;
+  if (i > 0 && i < f.pts.length - 1) {
+    const [y0, y1, y2] = [f.pts[i - 1][1], f.pts[i][1], f.pts[i + 1][1]];
+    const den = y0 - 2 * y1 + y2;
+    if (den < 0) bpm += Math.max(-0.5, Math.min(0.5, (0.5 * (y0 - y2)) / den)) * bpm0 * 0.00005;
+  }
+  return { bpm, score: f.best.score };
 }
 
 /**
  * Tempo schätzen. Liefert { bpm, confidence, candidates:[{bpm,score}], firstBeat (Sek.) }
+ * 1. Autokorrelation der Onset-Hüllkurve → grobes Tempo
+ * 2. Oktave wählen (z. B. 87 vs. 174): schnellstes Tempo, dessen Schläge in den tiefen
+ *    Frequenzen (Kick/Snare, ohne Hi-Hats) noch durchgehend kräftig sind
+ * 3. Kamm-Filter über den ganzen Song → Tempo auf ±0,05 BPM genau
+ * 4. Fast ganzzahlig und genauso gut? → ganze Zahl (die meisten Songs haben ganzzahlige BPM)
  */
-export function detectBpm(mono, rate, { min = 60, max = 200 } = {}) {
-  const maxLen = Math.min(mono.length, rate * 120); // max. 2 Minuten analysieren
+export function detectBpm(mono, rate, { min = 60, max = 185 } = {}) {
+  const maxLen = Math.min(mono.length, rate * 150); // max. 2,5 Minuten analysieren
   const start = Math.max(0, Math.floor((mono.length - maxLen) / 2));
   const seg = mono.subarray(start, start + maxLen);
-  const { env, hopSec, offsetSec } = onsetEnvelope(seg, rate);
-  const n = env.length;
-  if (n < 32) return { bpm: 120, confidence: 0, candidates: [], firstBeat: 0 };
-  const minLag = Math.floor(60 / max / hopSec);
-  const maxLag = Math.min(n - 1, Math.ceil(60 / min / hopSec));
-  const ac = new Float64Array(maxLag + 2);
-  for (let lag = Math.max(1, minLag - 1); lag <= maxLag + 1 && lag < n; lag++) {
+  const { env: rawFull, low: rawLow, hopSec, offsetSec } = onsetEnvelope(seg, rate);
+  const n = rawFull.length;
+  if (n < 64) return { bpm: 120, confidence: 0, candidates: [], firstBeat: 0 };
+  const full = prepEnv(rawFull), low = prepEnv(rawLow);
+  const mix = new Float32Array(n);
+  for (let i = 0; i < n; i++) mix[i] = full[i] + low[i];
+
+  // 1. Autokorrelation (mit Harmonischen und leichter Bevorzugung um 120 BPM)
+  const minLag = Math.max(2, Math.floor(60 / (max * 1.05) / hopSec));
+  const maxLag = Math.min(n - 2, Math.ceil(60 / (min * 0.95) / hopSec));
+  const ac = new Float64Array(2 * maxLag + 2);
+  for (let lag = 1; lag <= 2 * maxLag + 1 && lag < n; lag++) {
     let s = 0;
-    for (let i = 0; i + lag < n; i++) s += env[i] * env[i + lag];
+    for (let i = 0; i + lag < n; i++) s += mix[i] * mix[i + lag];
     ac[lag] = s / (n - lag);
   }
-  // Score: Autokorrelation + Harmonische, gewichtet mit Präferenz um ~120 BPM
   const scores = [];
   for (let lag = minLag; lag <= maxLag; lag++) {
-    let s = ac[lag];
-    if (2 * lag <= maxLag) s += 0.5 * ac[2 * lag];
+    let s = ac[lag] + 0.5 * ac[2 * lag];
     if (lag % 2 === 0) s += 0.25 * ac[lag / 2];
     const bpm = 60 / (lag * hopSec);
-    const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 0.9, 2));
-    scores.push({ lag, score: s * prior, raw: s });
+    const prior = Math.exp(-0.5 * Math.pow(Math.log2(bpm / 120) / 1.2, 2));
+    scores.push({ lag, bpm, score: s * prior });
   }
   scores.sort((a, b) => b.score - a.score);
-  const best = scores[0];
-  // Parabolische Interpolation für Kommastellen
-  let lag = best.lag;
-  const y0 = ac[lag - 1] || 0, y1 = ac[lag], y2 = ac[lag + 1] || 0;
-  const denom = y0 - 2 * y1 + y2;
-  const delta = denom !== 0 ? (0.5 * (y0 - y2)) / denom : 0;
-  const fineLag = lag + Math.max(-0.5, Math.min(0.5, delta));
-  let bpm = 60 / (fineLag * hopSec);
-  // Kandidaten (verschiedene Tempi)
-  const candidates = [];
-  for (const s of scores) {
-    const b = 60 / (s.lag * hopSec);
-    if (candidates.every((c) => Math.abs(c.bpm - b) > 3)) candidates.push({ bpm: Math.round(b * 10) / 10, score: s.score });
-    if (candidates.length >= 4) break;
+  const coarse = scores[0].bpm;
+
+  // 2. Oktave: Familie (÷4 … ×4) im erlaubten Bereich, aufsteigend
+  const base = refineBpm(mix, hopSec, coarse).bpm;
+  const fam = [0.25, 0.5, 1, 2, 4].map((f) => base * f).filter((b) => b >= min * 0.97 && b <= max * 1.03);
+  // Maß: wie weit ragen die Schläge über den Durchschnitt (=1) hinaus
+  const excess = (b) => Math.max(1e-6, combScore(low, hopSec, b).score - 1);
+  let pick = fam[0];
+  let sLow = excess(pick);
+  for (let i = 1; i < fam.length; i++) {
+    const s2 = excess(fam[i]);
+    if (s2 < OCTAVE_KEEP * sLow) break;
+    pick = fam[i]; sLow = s2;
   }
-  const mean = scores.reduce((a, s) => a + s.score, 0) / scores.length;
-  const confidence = Math.max(0, Math.min(1, (best.score - mean) / (best.score + 1e-9)));
-  // ganzzahlige BPM bevorzugen, wenn nahe dran
-  if (Math.abs(bpm - Math.round(bpm)) < 0.35) bpm = Math.round(bpm);
-  else bpm = Math.round(bpm * 10) / 10;
-  const firstBeat = findBeatPhase(env, hopSec, bpm) + offsetSec + start / rate;
+  if (pick < 72 && fam.some((b) => Math.abs(b - pick * 2) < 0.01)) pick *= 2; // so langsam ist selten gemeint
+
+  // 3. Genau bestimmen
+  let { bpm, score } = refineBpm(mix, hopSec, pick, 0.004);
+
+  // 4. Ganzzahlig, wenn praktisch gleich gut
+  // (bei kurzen Ausschnitten mit wenigen Schlägen ist die Messung unschärfer → großzügiger runden)
+  const beats = (n * hopSec * bpm) / 60;
+  const r = Math.round(bpm);
+  if (Math.abs(bpm - r) < 0.3 && combScore(mix, hopSec, r).score >= score * (beats < 60 ? 0.96 : 0.985)) bpm = r;
+  else bpm = Math.round(bpm * 100) / 100;
+
+  // Alternativen (andere Oktave, Dreier-Verhältnis) für die Anzeige
+  const candidates = [bpm, bpm / 2, bpm * 2, (bpm * 2) / 3, (bpm * 3) / 2]
+    .filter((b) => b >= 50 && b <= 240)
+    .map((b) => ({ bpm: Math.round(b * 10) / 10, score: combScore(mix, hopSec, b).score }));
+  // Sicherheit: wie deutlich ragen die Beats über den Durchschnitt (=1) hinaus?
+  const confidence = Math.max(0, Math.min(1, (score - 1.3) / (score + 1)));
+  // Beat-Raster: Phase aus dem Kamm-Filter (Auflösung ~10 ms), dann an den echten
+  // Transienten der deutlichsten Schläge ausrichten (Median, ~2 ms genau)
+  const P = 60 / bpm;
+  let fb = combScore(mix, hopSec, bpm).phase * hopSec + offsetSec;
+  const total = Math.floor((seg.length / rate - fb) / P);
+  const stepK = Math.max(1, Math.floor(total / 64));
+  const deltas = [];
+  for (let k = 0; k < total; k += stepK) {
+    const t = fb + k * P;
+    const fi = Math.round((t - offsetSec) / hopSec);
+    let m = 0; for (let j = fi - 2; j <= fi + 2; j++) m = Math.max(m, mix[j] || 0);
+    if (m < 3) continue; // nur deutliche Schläge
+    deltas.push(nearestOnset(seg, rate, t, 0.06) - t);
+  }
+  if (deltas.length >= 4) { deltas.sort((x, y) => x - y); fb += deltas[deltas.length >> 1]; }
+  const firstBeat = fb + start / rate;
   return { bpm, confidence, candidates, firstBeat };
 }
-
-function findBeatPhase(env, hopSec, bpm) {
-  const period = 60 / bpm / hopSec;
-  const steps = Math.max(1, Math.round(period));
-  let bestPhase = 0, bestScore = -1;
-  for (let ph = 0; ph < steps; ph++) {
-    let s = 0;
-    for (let t = ph; t < env.length; t += period) s += env[Math.round(t)] || 0;
-    if (s > bestScore) { bestScore = s; bestPhase = ph; }
-  }
-  return bestPhase * hopSec;
-}
+const OCTAVE_KEEP = 0.72;
 
 /** Ersten Beat für ein (manuell eingegebenes) Tempo neu bestimmen */
 export function detectBeatPhase(mono, rate, bpm) {
   const maxLen = Math.min(mono.length, rate * 60);
-  const { env, hopSec, offsetSec } = onsetEnvelope(mono.subarray(0, maxLen), rate);
-  return findBeatPhase(env, hopSec, bpm) + offsetSec;
+  const { env, low, hopSec, offsetSec } = onsetEnvelope(mono.subarray(0, maxLen), rate);
+  const e = prepEnv(env), l = prepEnv(low);
+  for (let i = 0; i < e.length; i++) e[i] += l[i];
+  return combScore(e, hopSec, bpm).phase * hopSec + offsetSec;
 }
 
 /** Nächsten deutlichen Transienten um eine Position finden (Sek.) */

@@ -19,7 +19,7 @@ for (const mode of ['pv', 'wsola']) {
 }
 
 // 2) BPM-Erkennung auf Click-Track
-for (const bpm of [90, 130, 160, 174]) {
+for (const bpm of [90, 130, 150, 160, 174, 123.5]) {
   const x = new Float32Array(rate * 20);
   const period = 60 / bpm * rate;
   const off = Math.round(0.3 * rate);
@@ -30,8 +30,10 @@ for (const bpm of [90, 130, 160, 174]) {
   }
   const r = D.detectBpm(x, rate);
   console.log('bpm', bpm, '->', r.bpm, 'conf', r.confidence.toFixed(2), 'firstBeat', r.firstBeat.toFixed(3), 'cands', r.candidates.map((c) => c.bpm).join(','));
-  const ok = [bpm, bpm * 2, bpm / 2].some((b) => Math.abs(r.bpm - b) < 1.5);
-  assert.ok(ok, 'bpm ' + bpm);
+  assert.ok(Math.abs(r.bpm - bpm) < 0.1, `bpm ${bpm} → ${r.bpm}`);
+  // Beat-Raster liegt auf den Schlägen (erster Klick bei 0,3 s)
+  const per = 60 / bpm, d = (((r.firstBeat - 0.3) % per) + per) % per;
+  assert.ok(Math.min(d, per - d) < 0.006, `Raster ${bpm}: ${(Math.min(d, per - d) * 1000).toFixed(1)} ms daneben`);
 }
 
 // 3) Loop rendern
