@@ -9,7 +9,7 @@ import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 
-export const APP_VERSION = '1.12.2';
+export const APP_VERSION = '1.12.3';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
@@ -112,9 +112,25 @@ async function init() {
       toast(which === 'session' && lib.dirty ? `${lib.fileName} geöffnet · ungespeicherte Änderungen` : `${lib.fileName} geöffnet`, 2600);
     }
   } catch (e) { /* kein gespeicherter Stand */ }
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    navigator.serviceWorker.register('sw.js').catch(() => {});
-  }
+  setupUpdates();
+}
+
+/** Updates: beim Zurückkehren in die App nach neuer Version suchen, dann „Neu laden“ anbieten */
+function setupUpdates() {
+  if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((reg) => {
+    const check = () => reg.update().catch(() => {});
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') check(); });
+    setInterval(check, 30 * 60 * 1000);
+  }).catch(() => {});
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // erste Installation: nichts zu aktualisieren
+    const bar = $('#updBar');
+    bar.hidden = false;
+    requestAnimationFrame(() => requestAnimationFrame(() => bar.classList.add('show')));
+  });
+  $('#updBar button').onclick = () => location.reload();
 }
 
 init();

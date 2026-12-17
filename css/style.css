@@ -710,6 +710,19 @@ details.settings[open] > .cell:not(summary) { animation: tabIn 0.4s var(--ease);
 }
 .toast.show { transform: translate(-50%, 0) scale(1); opacity: 1; }
 body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
+.upd-bar {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 10px); z-index: 160;
+  transform: translate(-50%, -24px) scale(0.92); opacity: 0; transition: transform 0.35s var(--spring), opacity 0.25s;
+  display: flex; align-items: center; gap: 14px; width: max-content; max-width: min(94vw, 520px);
+  padding: 10px 10px 10px 18px; border-radius: 20px; background: var(--float-strong);
+  backdrop-filter: blur(30px) saturate(170%); -webkit-backdrop-filter: blur(30px) saturate(170%);
+  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.5), inset 0 0 0 1px rgba(255, 255, 255, 0.1);
+}
+.upd-bar.show { transform: translate(-50%, 0) scale(1); opacity: 1; }
+.upd-bar span { display: flex; flex-direction: column; line-height: 1.3; }
+.upd-bar b { font-size: 14.5px; }
+.upd-bar small { font-size: 12px; color: var(--label2); }
+.upd-bar .btn { flex: none; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
