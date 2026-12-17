@@ -1,5 +1,6 @@
 // cutter.js — Tab "Melodie-Cutter": mehrere Spuren, 1–4 Takte ausschneiden, synchron schneiden,
 // time-stretchen und in die .all übernehmen bzw. als WAV exportieren.
+// Aufbau: Übersicht (Tempo, kompakte Spurliste, Export) ↔ Editor für jeweils eine Spur.
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { detectBpm, nearestOnset, mixToMono, computePeaks, renderLoop, floatChannelsToInt16, encodeWav } from './dsp.js';
@@ -19,6 +20,8 @@ const C = {
   mode: 'pv',
   snap: true,
   playing: null,        // { kind: 'orig'|'result'|'mix', ids: [] }
+  view: 'list',         // 'list' | 'edit'
+  metro: false,
 };
 let idCounter = 1;
 let groupCounter = 1;
@@ -31,7 +34,6 @@ const activeLane = () => laneById(C.activeId);
 const beatDur = (src) => 60 / src.bpm;
 const regionLen = (lane) => lane.bars * 4 * beatDur(srcOf(lane));
 const groupLanes = (lane) => (lane.group ? C.lanes.filter((l) => l.group === lane.group) : [lane]);
-const laneEl = (id) => $(`#lanes .lane[data-id="${id}"]`);
 
 // ---------------------------------------------------------------- Init
 export function initCutter(opts) {
@@ -41,8 +43,6 @@ export function initCutter(opts) {
   $('#fileLoop').onchange = (e) => { const fs = [...e.target.files]; e.target.value = ''; if (fs.length) importFiles(fs); };
   try { const t = parseFloat(localStorage.getItem('msm.targetBpm')); if (t > 0) C.targetBpm = t; } catch (e) { /* ignore */ }
 
-  $('#targetBpm').onchange = () => setTargetBpm(parseFloat(String($('#targetBpm').value).replace(',', '.')));
-  $$('.stepper [data-step]').forEach((b) => { b.onclick = () => setTargetBpm(Math.round(((C.targetBpm || 120) + +b.dataset.step) * 10) / 10); });
   $$('#modeSeg button').forEach((b) => {
     b.onclick = () => { $$('#modeSeg button').forEach((x) => x.classList.toggle('on', x === b)); C.mode = b.dataset.mode; invalidateAll(); setSummary(); };
   });
@@ -50,7 +50,7 @@ export function initCutter(opts) {
   $('#optNorm').addEventListener('change', setSummary);
   setSummary();
   $('#optNorm').onchange = invalidateAll;
-  $('#metroOn').onchange = () => { player.metroOn = $('#metroOn').checked; };
+  try { setMetro(localStorage.getItem('msm.metro') === '1'); } catch (e) { setMetro(false); }
   $('#metroVol').oninput = () => { player.metroVol = +$('#metroVol').value; };
   player.metroVol = +$('#metroVol').value;
   $('#btnPlayMix').onclick = () => (C.playing?.kind === 'mix' ? stop() : playMix());
@@ -64,20 +64,21 @@ export function initCutter(opts) {
   };
   player.onFrame = drawPlayheads;
   player.onBeat = (b) => {
-    $$('#beatDots i').forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); });
+    $$('#tab-loop .beat-dots').forEach((g) => [...g.children].forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); }));
   };
   initLaneEvents();
   onChange(() => { if (C.lanes.length) updateFooter(); });
-  window.addEventListener('resize', () => { for (const l of C.lanes) drawLane(l); });
+  let rz = 0;
+  window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { for (const l of C.lanes) drawLane(l); }); });
 }
 
-export function onTabHidden() { stop(); }
-export function onTabShown() { for (const l of C.lanes) drawLane(l); }
+export function onTabHidden() { stop(); histPushed = false; } // Editor bleibt offen; Zurück führt dann direkt zur Liste
+export function onTabShown() { for (const l of C.lanes) drawLane(l); updateSubtitle(); }
 
 function setTargetBpm(v) {
-  if (!(v >= 30 && v <= 300)) { $('#targetBpm').value = C.targetBpm; return; }
+  if (!(v >= 30 && v <= 300)) { $$('.tgt-bpm').forEach((x) => { x.value = C.targetBpm; }); return; }
   C.targetBpm = v;
-  $('#targetBpm').value = v;
+  $$('.tgt-bpm').forEach((x) => { x.value = v; });
   try { localStorage.setItem('msm.targetBpm', String(v)); } catch (e) { /* ignore */ }
   invalidateAll();
 }
@@ -90,11 +91,13 @@ function invalidateAll() {
   if (C.playing && C.playing.kind !== 'orig') stop();
   for (const l of C.lanes) updateLaneMeta(l);
   updateFooter();
+  updateSubtitle();
 }
 function invalidateLane(lane) {
   if (C.playing && C.playing.ids.includes(lane.id) && C.playing.kind !== 'orig') stop();
   updateLaneMeta(lane);
 }
+
 
 // ---------------------------------------------------------------- Import
 async function importFiles(files) {
@@ -145,8 +148,10 @@ async function importFiles(files) {
   }
   if (sync) { const st = firstNew.start; for (const l of groupLanes(firstNew)) l.start = clampStart(l, st); }
   C.activeId = firstNew.id;
-  renderLanes();
-  toast((added.length === 1 ? `${added[0].name}: ${fmtNum(added[0].bpm)} BPM erkannt` : `${added.length} Spuren angelegt${sync ? ' · synchron' : ''}`) + ' · Mono 48 kHz', 3200);
+  // Eine Datei → direkt in den Editor, mehrere → Übersicht
+  if (added.length === 1 && C.lanes.length === 1) openEditor(firstNew.id);
+  else { if (C.view === 'edit' && histPushed) { histPushed = false; history.back(); } C.view = 'list'; render(); flashRow(firstNew.id); }
+  toast((added.length === 1 ? `${added[0].name}: ${fmtBpm(added[0].bpm)} BPM erkannt` : `${added.length} Spuren angelegt${sync ? ' · synchron' : ''}`) + ' · Mono 48 kHz', 3200);
 }
 
 function defaultName(src, letterIdx) {
@@ -191,7 +196,7 @@ function setStart(lane, t, { snap = C.snap, redraw = true } = {}) {
 
 function setBars(lane, bars) {
   for (const l of groupLanes(lane)) { l.bars = bars; l.start = clampStart(l, l.start); invalidateLane(l); }
-  renderLanes();
+  refreshLanes();
 }
 
 function setSrcBpm(lane, bpm, firstBeat = null) {
@@ -203,125 +208,233 @@ function setSrcBpm(lane, bpm, firstBeat = null) {
     s.firstBeat = firstBeat != null ? firstBeat : lane.start % (60 / bpm);
   }
   for (const l of C.lanes) if (srcs.has(srcOf(l))) { l.start = clampStart(l, l.start); invalidateLane(l); }
-  renderLanes();
+  refreshLanes();
   if (C.playing?.kind === 'orig') playOrig(activeLane());
 }
 
-// ---------------------------------------------------------------- Rendering der Spuren
+
+/** Nach Tempo-/Längenänderung: Liste & offenen Editor aktualisieren, ohne den Editor neu aufzubauen */
+function refreshLanes() {
+  renderList();
+  updateFooter();
+  const l = activeLane(), box = $('#cutEdit');
+  if (C.view !== 'edit' || !l || !edEl()) return;
+  $$('[data-bars]', box).forEach((b) => b.classList.toggle('on', +b.dataset.bars === l.bars));
+  const bi = $('[data-act=bpm]', box);
+  if (bi) bi.value = srcOf(l).bpm;
+  const info = $('[data-role=bpminfo]', box);
+  if (info) info.innerHTML = bpmInfo(srcOf(l));
+  drawLane(l);
+}
+
+// ---------------------------------------------------------------- Darstellung
+// Zwei Ansichten: Übersicht (Tempo, kompakte Spurliste, Export) und Editor (eine Spur im Detail).
 function groupLabel(g) {
   const ids = [...new Set(C.lanes.filter((l) => l.group).map((l) => l.group))];
   return 'Sync ' + (ids.indexOf(g) + 1);
 }
+const outLenOf = (l) => (l.bars * 4 * 60) / C.targetBpm;
+const fmtBpm = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
+const barsTxt = (b) => `${b} ${b === 1 ? 'Takt' : 'Takte'}`;
+const fmtPos = (t, d = 1) => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(d).padStart(3 + d, '0').replace('.', ',')}`; };
 
-function laneHtml(l) {
+function render() {
+  const has = C.lanes.length > 0;
+  $('#cutEmpty').hidden = has;
+  $('#cutEditor').hidden = !has;
+  if (!has) { C.view = 'list'; updateSubtitle(); return; }
+  if (!activeLane()) C.activeId = C.lanes[0].id;
+  $('#cutList').hidden = C.view === 'edit';
+  $('#cutEdit').hidden = C.view !== 'edit';
+  if (C.view === 'edit') renderEditor(); else $('#cutEdit').innerHTML = '';
+  $$('.tgt-bpm').forEach((x) => { x.value = C.targetBpm; });
+  renderList();
+  updateFooter();
+  setPlayingUI();
+  updateSubtitle();
+}
+
+function updateSubtitle() {
+  if (!$('#tab-loop').classList.contains('active')) return;
+  const l = activeLane();
+  $('#fileLabel').textContent = C.view === 'edit' && l
+    ? `Spur ${C.lanes.indexOf(l) + 1} von ${C.lanes.length} · ${l.name}`
+    : C.lanes.length ? `${C.lanes.length} Spur${C.lanes.length > 1 ? 'en' : ''} · Ziel ${fmtBpm(C.targetBpm)} BPM` : '1–4 Takte schneiden & auf dein Tempo stretchen';
+}
+
+// ---- Übersicht
+/** Spuren in Anzeige-Reihenfolge: synchrone Spuren stehen als Block zusammen */
+function laneBlocks() {
+  const out = [], seen = new Set();
+  for (const l of C.lanes) {
+    if (seen.has(l.id)) continue;
+    const ls = groupLanes(l);
+    ls.forEach((x) => seen.add(x.id));
+    out.push({ group: l.group, lanes: ls });
+  }
+  return out;
+}
+
+function rowSub(l) {
   const src = srcOf(l);
-  const active = l.id === C.activeId;
+  return `${barsTxt(l.bars)} · ${fmtPos(l.start)} · ${fmtBpm(src.bpm)} BPM`;
+}
+
+function rowHtml(l) {
+  return `<div class="lrow${l.selected ? '' : ' off'}" data-id="${l.id}" style="--lane:${l.color}">
+    <span class="lane-sel${l.selected ? ' on' : ''}" data-act="sel" role="checkbox" aria-checked="${l.selected}" title="Im Mix & Export">${ic('check')}</span>
+    <div class="lrow-main" data-act="open">
+      <div class="lrow-name">${esc(l.name)}</div>
+      <div class="lrow-sub">${rowSub(l)}</div>
+    </div>
+    <canvas class="mini" data-act="open"></canvas>
+    <button class="lq" data-act="play" title="Ergebnis anhören" aria-label="Anhören">${ic('play')}</button>
+    <button class="lq" data-act="more" title="Mehr" aria-label="Mehr">${ic('more')}</button>
+  </div>`;
+}
+
+function renderList() {
+  const root = $('#laneList');
+  root.innerHTML = laneBlocks().map((b) => (b.group
+    ? `<div class="sync-block" style="--lane:${b.lanes[0].color}"><div class="sync-head">${ic('link')}<span>${groupLabel(b.group)} · synchron</span><small>gleicher Ausschnitt & Tempo</small></div>${b.lanes.map(rowHtml).join('')}</div>`
+    : b.lanes.map(rowHtml).join(''))).join('');
+  const n = C.lanes.filter((l) => l.selected).length;
+  $('#btnCutSelAll').textContent = n === C.lanes.length ? 'Keine' : 'Alle';
+  for (const l of C.lanes) drawMini(l);
+}
+
+function rowEl(id) { return $(`#laneList .lrow[data-id="${id}"]`); }
+
+// ---- Editor
+function editorHtml(l) {
+  const src = srcOf(l);
+  const idx = C.lanes.indexOf(l);
   const others = C.lanes.filter((x) => x.id !== l.id);
   const groupOpts = `<option value="">Keine</option>` + others.map((o) =>
     `<option value="${o.id}"${l.group && o.group === l.group ? ' selected' : ''}>${esc(o.name)}</option>`).join('');
   const srcOpts = C.sources.map((s) => `<option value="${s.id}"${s.id === l.srcId ? ' selected' : ''}>${esc(s.name)}</option>`).join('');
-  return `<div class="lane${active ? ' active' : ''}" data-id="${l.id}" style="--lane:${l.color}">
-    <div class="lane-head" data-act="activate">
-      <span class="lane-sel${l.selected ? ' on' : ''}" data-act="sel" title="Für Mix & Export auswählen">${ic('check')}</span>
-      <input class="lane-name" data-act="name" value="${esc(l.name)}" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Sample-Name">
-      <div class="lane-quick">
-        <button data-act="play" title="Ergebnis anhören">${ic('play')}</button>
-        <button data-act="more" title="Mehr">${ic('more')}</button>
-      </div>
+  const chips = C.lanes.length > 1 ? `<div class="ed-chips">${laneBlocks().flatMap((b) => b.lanes).map((x) =>
+    `<button class="lchip${x.id === l.id ? ' on' : ''}" data-act="goto" data-id="${x.id}" style="--lane:${x.color}"><i></i><span>${esc(x.name)}</span>${x.group ? ic('link') : ''}</button>`).join('')}</div>` : '';
+  return `
+    <div class="ed-top">
+      <button class="btn small plain ed-back" data-act="back">${ic('chev-l')}Alle Spuren</button>
+      ${C.lanes.length > 1 ? `<div class="ed-step"><button class="mini" data-act="prev" aria-label="Vorherige Spur"${idx === 0 ? ' disabled' : ''}>${ic('chev-l')}</button><span>${idx + 1}/${C.lanes.length}</span><button class="mini" data-act="nextlane" aria-label="Nächste Spur"${idx === C.lanes.length - 1 ? ' disabled' : ''}>${ic('chev-r')}</button></div>` : ''}
     </div>
-    <div class="lane-meta" data-act="activate"></div>
-    <canvas class="ov" data-act="ov"></canvas>
-    <div class="lane-body"><div><div class="lane-inner">
-      <div class="sublabel"><span>Ausschnitt · ziehen zum Feinjustieren</span><span class="region-info"></span></div>
+    ${chips}
+    <div class="card ed-main" style="--lane:${l.color}" data-id="${l.id}">
+      <div class="ed-head">
+        <span class="lane-sel${l.selected ? ' on' : ''}" data-act="sel" role="checkbox" aria-checked="${l.selected}" title="Im Mix & Export">${ic('check')}</span>
+        <input class="lane-name" data-act="name" value="${esc(l.name)}" maxlength="16" spellcheck="false" autocomplete="off" aria-label="Sample-Name">
+        <button class="lq" data-act="more" title="Mehr" aria-label="Mehr">${ic('more')}</button>
+      </div>
+      <div class="ed-meta"></div>
+      <div class="ed-label"><span>Ganze Datei · Ausschnitt ziehen</span></div>
+      <canvas class="ov"></canvas>
+      <div class="ed-label"><span>Ausschnitt · ziehen zum Feinjustieren</span><span class="region-info"></span></div>
       <canvas class="detail"></canvas>
       <div class="nudges">
-        <button data-nudge="-bar" title="1 Takt zurück">${ic('chev-ll')}</button>
-        <button data-nudge="-beat" title="1 Beat zurück">${ic('chev-l')}</button>
-        <button data-nudge="-10ms">−10ms</button>
-        <button data-nudge="+10ms">+10ms</button>
-        <button data-nudge="+beat" title="1 Beat vor">${ic('chev-r')}</button>
-        <button data-nudge="+bar" title="1 Takt vor">${ic('chev-rr')}</button>
+        <button data-nudge="-bar" title="1 Takt zurück" aria-label="1 Takt zurück">${ic('chev-ll')}</button>
+        <button data-nudge="-beat" title="1 Beat zurück" aria-label="1 Beat zurück">${ic('chev-l')}</button>
+        <button data-nudge="-10ms">−10 ms</button>
+        <button data-nudge="+10ms">+10 ms</button>
+        <button data-nudge="+beat" title="1 Beat vor" aria-label="1 Beat vor">${ic('chev-r')}</button>
+        <button data-nudge="+bar" title="1 Takt vor" aria-label="1 Takt vor">${ic('chev-rr')}</button>
       </div>
-      <div class="nudges">
-        <button data-act="orig">${ic('play', 'inline')}Original</button>
-        <button data-act="onset">${ic('target', 'inline')}Transient</button>
-        <button data-act="gridhere">${ic('grid', 'inline')}Raster hier</button>
+      <div class="ed-tools">
+        <button class="chipbtn" data-act="onset">${ic('target')}Transient</button>
+        <button class="chipbtn" data-act="gridhere">${ic('grid')}Raster hier</button>
+        <label class="chipbtn snap"><input type="checkbox" class="switch sm" data-act="snap"${C.snap ? ' checked' : ''}>Einrasten</label>
       </div>
-      <div class="subgroup">
-        <div class="cell"><span class="cell-label">Datei</span><select data-act="src">${srcOpts}</select></div>
-        <div class="cell"><span class="cell-label">Tempo</span>
-          <div class="bpm-ctrl">
-            <button class="mini" data-act="half">÷2</button>
-            <input type="number" data-act="bpm" inputmode="decimal" step="0.1" value="${src.bpm}">
-            <button class="mini" data-act="double">×2</button>
-            <button class="mini" data-act="detect" title="Tempo erkennen">${ic('sparkle')}</button>
-            <button class="mini" data-act="tap" title="Tap-Tempo">Tap</button>
-          </div>
+      <div class="ed-play">
+        <button class="btn primary" data-act="play">${ic('play')}<span>Ergebnis</span></button>
+        <button class="btn" data-act="orig">${ic('play')}<span>Original</span></button>
+        <span class="beat-dots"><i></i><i></i><i></i><i></i></span>
+        <button class="metro-btn${C.metro ? ' on' : ''}" data-act="metro" title="Metronom an/aus" aria-label="Metronom">${ic('metro')}</button>
+      </div>
+    </div>
+
+    <div class="group ed-settings">
+      <div class="cell"><span class="cell-label">Länge</span>
+        <div class="seg">${[1, 2, 4].map((b) => `<button data-bars="${b}" class="${b === l.bars ? 'on' : ''}">${barsTxt(b)}</button>`).join('')}</div>
+      </div>
+      <div class="cell col">
+        <div class="row-between"><span class="cell-label">Tempo der Datei</span><span class="muted small" data-role="stretch"></span></div>
+        <div class="bpm-ctrl">
+          <button class="mini" data-act="half" title="Halbes Tempo">÷2</button>
+          <input type="number" data-act="bpm" inputmode="decimal" step="0.01" value="${src.bpm}" aria-label="Tempo der Datei">
+          <button class="mini" data-act="double" title="Doppeltes Tempo">×2</button>
+          <button class="mini" data-act="detect" title="Tempo neu erkennen">${ic('sparkle')}</button>
+          <button class="mini tap" data-act="tap" title="Im Takt tippen">Tap</button>
         </div>
-        <div class="cell"><span class="cell-label">Länge</span>
-          <div class="seg">${[1, 2, 4].map((b) => `<button data-bars="${b}" class="${b === l.bars ? 'on' : ''}">${b} ${b === 1 ? 'Takt' : 'Takte'}</button>`).join('')}</div>
-        </div>
-        <div class="cell"><span class="cell-label">Synchron mit</span><select data-act="group">${groupOpts}</select></div>
-        <label class="cell"><span class="cell-label">Am Beat-Raster einrasten</span><input type="checkbox" class="switch" data-act="snap"${C.snap ? ' checked' : ''}></label>
+        <div class="lane-hint" data-role="bpminfo">${bpmInfo(src)}</div>
       </div>
-      <div class="lane-hint" data-role="bpminfo">${bpmInfo(src)}</div>
-      <div class="lane-actions">
-        <button class="btn primary" data-act="toall">${ic('arrow-in')}In e2sSample.all übernehmen</button>
-        <button class="btn" data-act="wav">${ic('download')}WAV</button>
-        <button class="btn" data-act="next">${ic('copy')}Nächster Abschnitt</button>
+      <div class="cell"><span class="cell-label">Ziel-Tempo</span>
+        <div class="stepper sm"><button data-step="-1" aria-label="Langsamer">−</button><input type="number" class="tgt-bpm" inputmode="decimal" step="0.1" min="30" max="300" value="${C.targetBpm}" aria-label="Ziel-Tempo"><button data-step="1" aria-label="Schneller">+</button></div>
       </div>
-    </div></div></div>
-  </div>`;
+      ${C.sources.length > 1 ? `<div class="cell"><span class="cell-label">Datei</span><select data-act="src">${srcOpts}</select></div>` : ''}
+      ${C.lanes.length > 1 ? `<div class="cell"><span class="cell-label">Synchron mit</span><select data-act="group">${groupOpts}</select></div>` : ''}
+    </div>
+    ${l.group ? `<p class="list-hint">${ic('link', 'inline')}Synchron mit ${groupLanes(l).filter((x) => x !== l).map((x) => esc(x.name)).join(', ')} – Ausschnitt, Länge und Tempo gelten für alle.</p>` : ''}
+
+    <div class="ed-actions">
+      <button class="btn primary" data-act="toall">${ic('arrow-in')}In e2sSample.all übernehmen</button>
+      <button class="btn" data-act="wav">${ic('download')}WAV</button>
+      <button class="btn" data-act="next">${ic('copy')}Nächster Abschnitt</button>
+    </div>`;
 }
 
 function bpmInfo(src) {
   const d = src.det;
   if (!d) return '';
-  const alts = d.candidates.filter((c) => Math.abs(c.bpm - d.bpm) > 2).slice(0, 2).map((c) => fmtNum(c.bpm)).join(' / ');
-  return `Erkannt: ${fmtNum(d.bpm)} BPM${d.confidence < 0.35 ? ' (unsicher)' : ''}${alts ? ' · Alternativen: ' + alts : ''}`;
+  const alts = d.candidates.filter((c) => Math.abs(c.bpm - src.bpm) > 2).slice(0, 3);
+  return `Erkannt: ${fmtBpm(d.bpm)} BPM${d.confidence < 0.35 ? ' (unsicher)' : ''}${alts.length ? ` · Alternativ: ${alts.map((c) => `<button class="alt" data-act="altbpm" data-bpm="${c.bpm}">${fmtBpm(c.bpm)}</button>`).join('')}` : ''}`;
 }
 
-function renderLanes() {
-  const has = C.lanes.length > 0;
-  $('#cutEmpty').hidden = has;
-  $('#cutEditor').hidden = !has;
-  if (!has) return;
-  $('#targetBpm').value = C.targetBpm;
-  $('#lanes').innerHTML = C.lanes.map(laneHtml).join('');
-  for (const l of C.lanes) { attachCanvas(l); updateLaneMeta(l); drawLane(l); }
-  updateFooter();
+function renderEditor() {
+  const l = activeLane();
+  const box = $('#cutEdit');
+  box.innerHTML = editorHtml(l);
+  attachCanvas(l);
+  drawLane(l);
+  updateLaneMeta(l);
+  requestAnimationFrame(() => box.querySelector('.lchip.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
 }
+const edEl = () => $('#cutEdit .ed-main');
 
 function updateLaneMeta(l) {
-  const el = laneEl(l.id);
-  if (!el) return;
+  const row = rowEl(l.id);
+  if (row) row.querySelector('.lrow-sub').textContent = rowSub(l);
+  const ed = edEl();
+  if (!ed || ed.dataset.id !== l.id) return;
   const src = srcOf(l);
-  const outLen = (l.bars * 4 * 60) / C.targetBpm;
   const pct = (C.targetBpm / src.bpm - 1) * 100;
-  el.querySelector('.lane-meta').innerHTML =
-    `<span class="chip">${ic('note')}${esc(src.name.slice(0, 22))}</span>` +
-    `<span class="chip">${l.bars} T · ${fmtNum(src.bpm)} → ${fmtNum(C.targetBpm)} BPM</span>` +
-    (l.group ? `<span class="chip sync">${ic('link')}${groupLabel(l.group)}</span>` : '') +
-    `<span>${fmtSec(outLen)}${Math.abs(pct) > 0.05 ? ` · ${pct > 0 ? '+' : ''}${fmtNum(pct)} %` : ''}</span>`;
-  const ri = el.querySelector('.region-info');
-  if (ri) ri.textContent = `${fmtSec(l.start)} – ${fmtSec(l.start + regionLen(l))}`;
+  ed.querySelector('.ed-meta').innerHTML =
+    `<span class="chip">${ic('note')}${esc(src.name.slice(0, 24))}</span>` +
+    `<span class="chip">${barsTxt(l.bars)} · ${fmtSec(outLenOf(l))}</span>` +
+    (l.group ? `<span class="chip sync">${ic('link')}${groupLabel(l.group)}</span>` : '');
+  ed.querySelector('.region-info').textContent = `${fmtPos(l.start, 2)} – ${fmtPos(l.start + regionLen(l), 2)}`;
+  const st = $('#cutEdit [data-role=stretch]');
+  if (st) st.textContent = `→ ${fmtBpm(C.targetBpm)} BPM${Math.abs(pct) > 0.05 ? ` (${pct > 0 ? '+' : ''}${fmtNum(pct)} %)` : ''}`;
 }
 
 function updateFooter() {
-  const n = C.lanes.filter((l) => l.selected).length;
-  $('#bulkCount').textContent = n ? String(n) : '';
+  const sel = C.lanes.filter((l) => l.selected);
+  const n = sel.length;
+  $('#bulkCount').textContent = n ? `${n} von ${C.lanes.length}` : 'keine';
   $('#btnBulkAll').disabled = !n;
   $('#btnBulkWav').disabled = !n;
   $('#btnBulkHub').disabled = !n;
   $('#btnPlayMix').disabled = !n;
-  $('#mixInfo').textContent = n ? `${n} Spur${n > 1 ? 'en' : ''} · ${fmtNum(C.targetBpm)} BPM` : 'Keine Spur ausgewählt';
+  $('#mixInfo').textContent = n
+    ? `▶ spielt ${n === C.lanes.length && n > 1 ? 'alle ' : ''}${n} Spur${n > 1 ? 'en' : ''} zusammen im Ziel-Tempo`
+    : 'Keine Spur ausgewählt – Haken in der Liste setzen';
   updateMemory();
 }
 
 /** Wie viel Platz die ausgewählten Spuren in der .all brauchen würden */
 function laneBytes(l) {
   const src = srcOf(l);
-  return Math.round(((l.bars * 4 * 60) / C.targetBpm) * src.rate) * src.chs.length * 2;
+  return Math.round(outLenOf(l) * src.rate) * src.chs.length * 2;
 }
 function updateMemory() {
   const s1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
@@ -335,25 +448,92 @@ function updateMemory() {
   needEl.classList.toggle('over', over);
   $('#cutMemText').textContent = `${s1(Math.max(0, E.bytesToSec(free)))} frei`;
   $('#cutMemSub').textContent = (lib.loaded ? '' : 'Noch keine .all geöffnet · ')
-    + (need ? `Ausgewählte Spuren brauchen ${s1(E.bytesToSec(need))}${over ? ' – passt nicht mehr!' : ` · danach ${s1(E.bytesToSec(free - need))} frei`}` : 'Keine Spur ausgewählt');
+    + (need ? `Auswahl braucht ${s1(E.bytesToSec(need))}${over ? ' – passt nicht mehr!' : ` · danach ${s1(E.bytesToSec(free - need))} frei`}` : 'Keine Spur ausgewählt');
 }
 
-function setActive(id) {
-  if (C.activeId === id) return;
+// ---- Navigation Übersicht ↔ Editor (inkl. Zurück-Geste des Handys)
+let histPushed = false;
+function openEditor(id) {
   C.activeId = id;
-  $$('#lanes .lane').forEach((el) => el.classList.toggle('active', el.dataset.id === id));
-  const l = laneById(id);
-  requestAnimationFrame(() => drawLane(l));
+  if (C.view !== 'edit') {
+    C.view = 'edit';
+    try { history.pushState({ cutEdit: 1 }, ''); histPushed = true; } catch (e) { histPushed = false; }
+    window.scrollTo({ top: 0 });
+  }
+  render();
+}
+function closeEditor() {
+  if (histPushed) { history.back(); return; } // popstate schließt
+  showList();
+}
+function showList() {
+  const id = C.activeId;
+  C.view = 'list';
+  if (C.playing?.kind === 'orig') stop();
+  render();
+  requestAnimationFrame(() => rowEl(id)?.scrollIntoView({ block: 'center' }));
+}
+window.addEventListener('popstate', () => {
+  if (!histPushed) return;
+  histPushed = false;
+  if (C.view === 'edit') showList();
+});
+function gotoLane(id) {
+  if (!laneById(id) || id === C.activeId) return;
+  if (C.playing?.kind === 'orig') stop();
+  C.activeId = id;
+  render();
+}
+
+/** Namen überall nachziehen (Liste, Chips, Sync-Auswahl, Untertitel) */
+function updateNames() {
+  for (const l of C.lanes) {
+    const r = rowEl(l.id);
+    if (r) r.querySelector('.lrow-name').textContent = l.name;
+    const c = $(`#cutEdit .lchip[data-id="${l.id}"] span`);
+    if (c) c.textContent = l.name;
+  }
+  const sel = $('#cutEdit [data-act=group]');
+  if (sel) for (const opt of sel.options) { const o = laneById(opt.value); if (o) opt.textContent = o.name; }
+  updateSubtitle();
 }
 
 // ---------------------------------------------------------------- Interaktion
 let tapTimes = [];
+function toggleSel(lane) {
+  lane.selected = !lane.selected;
+  $$(`[data-id="${lane.id}"] > [data-act=sel], #cutEdit .ed-main[data-id="${lane.id}"] [data-act=sel]`).forEach((x) => { x.classList.toggle('on', lane.selected); x.setAttribute('aria-checked', lane.selected); });
+  rowEl(lane.id)?.classList.toggle('off', !lane.selected);
+  const n = C.lanes.filter((l) => l.selected).length;
+  $('#btnCutSelAll').textContent = n === C.lanes.length ? 'Keine' : 'Alle';
+  if (C.playing?.kind === 'mix') stop();
+  updateFooter();
+}
+
 function initLaneEvents() {
-  const root = $('#lanes');
-  root.addEventListener('click', async (e) => {
-    const laneDiv = e.target.closest('.lane');
-    if (!laneDiv) return;
-    const lane = laneById(laneDiv.dataset.id);
+  const tab = $('#tab-loop');
+  tab.addEventListener('click', async (e) => {
+    // Global: Ziel-Tempo-Stepper (in Übersicht und Editor), Metronom
+    const step = e.target.closest('.stepper [data-step]');
+    if (step) { setTargetBpm(Math.round(((C.targetBpm || 120) + +step.dataset.step) * 10) / 10); return; }
+    const metro = e.target.closest('[data-act=metro]');
+    if (metro) { setMetro(!C.metro); return; }
+
+    // Zeile in der Übersicht
+    const row = e.target.closest('.lrow');
+    if (row) {
+      const lane = laneById(row.dataset.id);
+      const act = e.target.closest('[data-act]')?.dataset.act;
+      if (act === 'sel') return toggleSel(lane);
+      if (act === 'play') return C.playing?.kind === 'result' && C.playing.ids[0] === lane.id ? stop() : playResult(lane);
+      if (act === 'more') return laneMenu(lane);
+      return openEditor(lane.id);
+    }
+
+    // Editor
+    if (!e.target.closest('#cutEdit')) return;
+    const lane = activeLane();
+    if (!lane) return;
     const nudge = e.target.closest('[data-nudge]');
     if (nudge) {
       const bd = beatDur(srcOf(lane));
@@ -365,17 +545,12 @@ function initLaneEvents() {
     const barsBtn = e.target.closest('[data-bars]');
     if (barsBtn) { setBars(lane, +barsBtn.dataset.bars); return; }
     const actEl = e.target.closest('[data-act]');
-    const act = actEl?.dataset.act;
-    switch (act) {
-      case 'sel':
-        lane.selected = !lane.selected;
-        actEl.classList.toggle('on', lane.selected);
-        updateFooter();
-        return;
-      case 'name': setActive(lane.id); return;
-      case 'activate': case 'ov':
-        if (act === 'activate') setActive(lane.id);
-        return;
+    switch (actEl?.dataset.act) {
+      case 'back': return closeEditor();
+      case 'goto': return gotoLane(actEl.dataset.id);
+      case 'prev': return gotoLane(C.lanes[C.lanes.indexOf(lane) - 1]?.id);
+      case 'nextlane': return gotoLane(C.lanes[C.lanes.indexOf(lane) + 1]?.id);
+      case 'sel': return toggleSel(lane);
       case 'play': return C.playing?.kind === 'result' && C.playing.ids[0] === lane.id ? stop() : playResult(lane);
       case 'orig': return C.playing?.kind === 'orig' && C.playing.ids[0] === lane.id ? stop() : playOrig(lane);
       case 'more': return laneMenu(lane);
@@ -388,26 +563,27 @@ function initLaneEvents() {
       case 'gridhere': setSrcBpm(lane, srcOf(lane).bpm, lane.start % beatDur(srcOf(lane))); toast('Raster am Ausschnitt ausgerichtet'); return;
       case 'half': setSrcBpm(lane, Math.round((srcOf(lane).bpm / 2) * 100) / 100); return;
       case 'double': setSrcBpm(lane, Math.round(srcOf(lane).bpm * 2 * 100) / 100); return;
+      case 'altbpm': setSrcBpm(lane, +actEl.dataset.bpm); toast(`Tempo der Datei: ${fmtBpm(+actEl.dataset.bpm)} BPM`); return;
       case 'detect': {
         const src = srcOf(lane);
         let det;
-        await busy('Erkenne Tempo…', async () => { det = detectBpm(src.mono, src.rate); });
+        await busy('Erkenne Tempo…', async () => { await new Promise((r) => setTimeout(r, 0)); det = detectBpm(src.mono, src.rate); });
         src.det = det;
         setSrcBpm(lane, det.bpm, det.firstBeat % (60 / det.bpm));
-        toast(`${fmtNum(det.bpm)} BPM erkannt`);
+        toast(`${fmtBpm(det.bpm)} BPM erkannt`);
         return;
       }
       case 'tap': {
         const now = performance.now();
         tapTimes = tapTimes.filter((t) => now - t < 2500);
         tapTimes.push(now);
-        const info = laneDiv.querySelector('[data-role=bpminfo]');
+        const info = $('#cutEdit [data-role=bpminfo]');
         if (tapTimes.length >= 3) {
           const iv = []; for (let i = 1; i < tapTimes.length; i++) iv.push(tapTimes[i] - tapTimes[i - 1]);
           const bpm = Math.round((60000 / (iv.reduce((a, b) => a + b, 0) / iv.length)) * 10) / 10;
           setSrcBpm(lane, bpm);
-          toast(`Getappt: ${fmtNum(bpm)} BPM`);
-        } else if (info) info.textContent = 'Weiter im Takt tippen…';
+          toast(`Getappt: ${fmtBpm(bpm)} BPM`);
+        } else if (info) info.textContent = `Weiter im Takt tippen … (${tapTimes.length}/3)`;
         return;
       }
       case 'toall': return laneToAll(lane);
@@ -415,18 +591,17 @@ function initLaneEvents() {
       case 'next': return nextSection(lane);
     }
   });
-  root.addEventListener('input', (e) => {
-    if (e.target.dataset.act === 'name') {
-      const lane = laneById(e.target.closest('.lane').dataset.id);
-      lane.name = e.target.value;
-    }
+  tab.addEventListener('input', (e) => {
+    if (e.target.dataset.act === 'name') { const l = activeLane(); if (l) l.name = e.target.value; }
   });
-  root.addEventListener('change', (e) => {
+  tab.addEventListener('change', (e) => {
     const t = e.target;
-    const lane = laneById(t.closest('.lane')?.dataset.id);
+    if (t.classList.contains('tgt-bpm')) { setTargetBpm(parseFloat(String(t.value).replace(',', '.'))); return; }
+    if (!t.closest('#cutEdit')) return;
+    const lane = activeLane();
     if (!lane) return;
     switch (t.dataset.act) {
-      case 'name': lane.name = E.sanitizeName(t.value) || lane.name; t.value = lane.name; updateGroupSelects(); break;
+      case 'name': lane.name = E.sanitizeName(t.value) || 'Loop'; t.value = lane.name; updateNames(); break;
       case 'bpm': {
         const v = parseFloat(String(t.value).replace(',', '.'));
         if (v >= 30 && v <= 300) setSrcBpm(lane, v); else t.value = srcOf(lane).bpm;
@@ -436,7 +611,7 @@ function initLaneEvents() {
         lane.srcId = t.value;
         lane.start = clampStart(lane, lane.start);
         lane.result = null;
-        renderLanes();
+        render();
         break;
       case 'group': {
         const target = laneById(t.value);
@@ -451,22 +626,27 @@ function initLaneEvents() {
           lane.start = clampStart(lane, target.start);
         }
         cleanupGroups();
-        renderLanes();
+        render();
         toast(target ? 'Synchron verbunden' : 'Verbindung gelöst');
         break;
       }
-      case 'snap': C.snap = t.checked; $$('#lanes [data-act=snap]').forEach((x) => { x.checked = C.snap; }); break;
+      case 'snap': C.snap = t.checked; break;
     }
   });
-  root.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.act === 'name') e.target.blur(); });
+  tab.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.dataset.act === 'name') e.target.blur(); });
+  $('#btnCutSelAll').onclick = () => {
+    const all = C.lanes.every((l) => l.selected);
+    for (const l of C.lanes) l.selected = !all;
+    if (C.playing?.kind === 'mix') stop();
+    renderList(); updateFooter();
+  };
 }
 
-function updateGroupSelects() { // Namen in den "Synchron mit"-Listen aktualisieren
-  for (const l of C.lanes) {
-    const sel = laneEl(l.id)?.querySelector('[data-act=group]');
-    if (!sel) continue;
-    for (const opt of sel.options) { const o = laneById(opt.value); if (o) opt.textContent = o.name; }
-  }
+function setMetro(on) {
+  C.metro = on;
+  player.metroOn = on;
+  $$('#tab-loop .metro-btn').forEach((b) => b.classList.toggle('on', on));
+  try { localStorage.setItem('msm.metro', on ? '1' : '0'); } catch (e) { /* ignore */ }
 }
 
 function cleanupGroups() {
@@ -479,28 +659,37 @@ async function laneMenu(lane) {
   const res = await modal({
     title: lane.name,
     html: `<div class="radio-list">
-      <label data-v="next">${ic('copy')}<span>Nächster Abschnitt<small>Neue Spur mit den folgenden ${lane.bars} Takten${lane.group ? ' (ganze Sync-Gruppe)' : ''}</small></span></label>
+      <label data-v="edit">${ic('scissors')}<span>Schneiden & bearbeiten<small>Ausschnitt, Tempo, Länge</small></span></label>
+      <label data-v="next">${ic('copy')}<span>Nächster Abschnitt<small>Neue Spur mit ${lane.bars === 1 ? 'dem folgenden Takt' : `den folgenden ${lane.bars} Takten`}${lane.group ? ' (ganze Sync-Gruppe)' : ''}</small></span></label>
       <label data-v="dup">${ic('layers')}<span>Spur duplizieren<small>Gleiche Datei, gleiche Stelle</small></span></label>
-      <label data-v="unsync">${ic('link')}<span>${lane.group ? 'Synchronisierung lösen' : 'Nicht synchronisiert'}<small>${lane.group ? 'Spur unabhängig schneiden' : 'Verbinden über „Synchron mit“'}</small></span></label>
+      ${lane.group ? `<label data-v="unsync">${ic('link')}<span>Synchronisierung lösen<small>Spur unabhängig schneiden</small></span></label>` : ''}
       <label data-v="del" style="color:var(--red)">${ic('trash')}<span>Spur entfernen</span></label>
     </div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }],
     onOpen: (b, close) => { $$('[data-v]', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
   });
-  if (res === 'next') nextSection(lane);
+  if (res === 'edit') openEditor(lane.id);
+  else if (res === 'next') nextSection(lane);
   else if (res === 'dup') {
     const n = newLane(srcOf(lane), { start: lane.start, bars: lane.bars });
-    C.activeId = n.id; renderLanes(); scrollLane(n.id);
-  } else if (res === 'unsync' && lane.group) { lane.group = null; cleanupGroups(); renderLanes(); }
+    C.activeId = n.id;
+    if (C.view === 'edit') render(); else { render(); flashRow(n.id); }
+  } else if (res === 'unsync' && lane.group) { lane.group = null; cleanupGroups(); render(); }
   else if (res === 'del') {
     if (!(await confirmDialog('Spur entfernen?', `„${esc(lane.name)}“ wird aus dem Cutter entfernt.`, 'Entfernen', true))) return;
     stop();
+    const i = C.lanes.indexOf(lane);
     C.lanes = C.lanes.filter((l) => l !== lane);
     C.sources = C.sources.filter((s) => C.lanes.some((l) => l.srcId === s.id));
     cleanupGroups();
-    if (C.activeId === lane.id) C.activeId = C.lanes[0]?.id ?? null;
-    renderLanes();
+    if (C.activeId === lane.id) C.activeId = (C.lanes[i] || C.lanes[i - 1])?.id ?? null;
+    if (!C.lanes.length && C.view === 'edit') { if (histPushed) { histPushed = false; history.back(); } C.view = 'list'; }
+    render();
   }
+}
+
+function flashRow(id) {
+  requestAnimationFrame(() => { const r = rowEl(id); if (!r) return; r.scrollIntoView({ block: 'center', behavior: 'smooth' }); r.classList.add('flash'); setTimeout(() => r.classList.remove('flash'), 1200); });
 }
 
 /** Neue Spur(en) für die direkt folgenden Takte – bei Sync-Gruppen für die ganze Gruppe. */
@@ -512,17 +701,18 @@ function nextSection(lane) {
     const src = srcOf(l);
     const start = l.start + regionLen(l);
     if (start + regionLen(l) > src.dur + 0.01) { toast('Ende der Datei erreicht'); return; }
-    const n = newLane(src, { group: newGroup, start, bars: l.bars });
+  }
+  for (const l of lanes) {
+    const start = l.start + regionLen(l);
+    const n = newLane(srcOf(l), { group: newGroup, start, bars: l.bars });
     n.start = start;
     if (!first) first = n;
   }
   C.activeId = first.id;
-  renderLanes();
-  scrollLane(first.id);
-  toast(lanes.length > 1 ? `${lanes.length} synchrone Spuren für die nächsten ${lane.bars} Takte` : `Nächste ${lane.bars} Takte als neue Spur`);
+  render();
+  if (C.view === 'list') flashRow(first.id);
+  toast(`${lanes.length > 1 ? `${lanes.length} synchrone Spuren` : 'Neue Spur'} für den nächsten Abschnitt (${barsTxt(lane.bars)})`);
 }
-
-function scrollLane(id) { requestAnimationFrame(() => laneEl(id)?.scrollIntoView({ behavior: 'smooth', block: 'center' })); }
 
 // ---------------------------------------------------------------- Canvas
 function sizeCanvas(cv) {
@@ -537,37 +727,60 @@ function hexA(hex, a) {
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
 }
 
-const caches = new Map(); // laneId → { ov, detail }
+/** Peaks einer Quelle für eine bestimmte Breite (pro Breite zwischengespeichert) */
+function srcPeaks(src, w) {
+  if (!src.peaksW) src.peaksW = new Map();
+  let p = src.peaksW.get(w);
+  if (!p) { p = computePeaks(src.mono, w); src.peaksW.set(w, p); }
+  return p;
+}
 
-function drawLane(l) {
-  const el = laneEl(l.id);
-  if (!el) return;
+/** Übersicht der ganzen Datei mit markiertem Ausschnitt */
+function paintOverview(g, w, h, l, { grid = true, dim = 0.28 } = {}) {
   const src = srcOf(l);
-  // ---- Übersicht
-  const cv = el.querySelector('canvas.ov');
-  const { w, h } = sizeCanvas(cv);
-  if (!src.peaks || src.peaks.mins.length !== w) src.peaks = computePeaks(src.mono, w);
-  const ov = document.createElement('canvas'); ov.width = w; ov.height = h;
-  let g = ov.getContext('2d');
+  const pk = srcPeaks(src, w);
   const bar = 4 * beatDur(src);
-  g.fillStyle = 'rgba(255,255,255,0.06)';
-  if (src.dur / bar < w / 4) for (let t = src.firstBeat; t < src.dur; t += bar) g.fillRect(Math.round((t / src.dur) * w), 0, 1, h);
+  if (grid) { g.fillStyle = 'rgba(255,255,255,0.06)'; if (src.dur / bar < w / 4) for (let t = src.firstBeat; t < src.dur; t += bar) g.fillRect(Math.round((t / src.dur) * w), 0, 1, h); }
   const xs = (l.start / src.dur) * w, xe = ((l.start + regionLen(l)) / src.dur) * w;
   const mid = h / 2;
   for (let x = 0; x < w; x++) {
-    g.fillStyle = x >= xs && x <= xe ? l.color : 'rgba(235,235,245,0.28)';
-    const y0 = mid - src.peaks.maxs[x] * mid * 0.92, y1 = mid - src.peaks.mins[x] * mid * 0.92;
+    g.fillStyle = x >= xs && x <= xe ? l.color : `rgba(235,235,245,${dim})`;
+    const y0 = mid - pk.maxs[x] * mid * 0.92, y1 = mid - pk.mins[x] * mid * 0.92;
     g.fillRect(x, y0, 1, Math.max(1, y1 - y0));
   }
   g.fillStyle = hexA(l.color, 0.16);
   g.fillRect(xs, 0, Math.max(2, xe - xs), h);
+}
+
+function drawMini(l) {
+  const cv = rowEl(l.id)?.querySelector('canvas.mini');
+  if (!cv || !cv.clientWidth) return;
+  const { w, h } = sizeCanvas(cv);
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  paintOverview(g, w, h, l, { grid: false, dim: 0.22 });
+}
+
+const caches = new Map(); // laneId → { ov, detail }
+
+/** Spur neu zeichnen: Mini-Ansicht in der Liste + (falls offen) Editor-Ansichten */
+function drawLane(l) {
+  drawMini(l);
+  const ed = edEl();
+  if (!ed || ed.dataset.id !== l.id) { updateLaneMeta(l); return; }
+  const src = srcOf(l);
+  // ---- Übersicht
+  const cv = ed.querySelector('canvas.ov');
+  const { w, h } = sizeCanvas(cv);
+  const ov = document.createElement('canvas'); ov.width = w; ov.height = h;
+  paintOverview(ov.getContext('2d'), w, h, l);
   // ---- Detail
-  const cd = el.querySelector('canvas.detail');
+  const cd = ed.querySelector('canvas.detail');
   let detail = null;
-  if (cd && l.id === C.activeId && cd.clientWidth > 0) {
+  if (cd && cd.clientWidth > 0) {
     const s2 = sizeCanvas(cd);
     detail = document.createElement('canvas'); detail.width = s2.w; detail.height = s2.h;
-    g = detail.getContext('2d');
+    const g = detail.getContext('2d');
     const { a, b } = detailView(l);
     const x = (t) => ((t - a) / (b - a)) * s2.w;
     const dx0 = x(l.start), dx1 = x(l.start + regionLen(l));
@@ -600,16 +813,16 @@ function drawLane(l) {
 }
 
 function blit(l, srcTime) {
-  const el = laneEl(l.id);
+  const ed = edEl();
   const cache = caches.get(l.id);
-  if (!el || !cache) return;
+  if (!ed || ed.dataset.id !== l.id || !cache) return;
   const src = srcOf(l);
-  const cv = el.querySelector('canvas.ov');
+  const cv = ed.querySelector('canvas.ov');
   const g = cv.getContext('2d');
   g.clearRect(0, 0, cv.width, cv.height);
   g.drawImage(cache.ov, 0, 0);
   if (srcTime >= 0) { g.fillStyle = '#fff'; g.fillRect((srcTime / src.dur) * cv.width - 1, 0, 2, cv.height); }
-  const cd = el.querySelector('canvas.detail');
+  const cd = ed.querySelector('canvas.detail');
   if (cache.detail && cd) {
     const gd = cd.getContext('2d');
     gd.clearRect(0, 0, cd.width, cd.height);
@@ -638,12 +851,11 @@ function peaksRange(mono, w, fa, fb) {
 }
 
 function attachCanvas(l) {
-  const el = laneEl(l.id);
-  const ov = el.querySelector('canvas.ov');
+  const ed = edEl();
+  const ov = ed.querySelector('canvas.ov');
   let drag = null;
   const tAt = (e) => { const r = ov.getBoundingClientRect(); return ((e.clientX - r.left) / r.width) * srcOf(l).dur; };
   ov.addEventListener('pointerdown', (e) => {
-    setActive(l.id);
     ov.setPointerCapture(e.pointerId);
     const t = tAt(e);
     if (t >= l.start && t <= l.start + regionLen(l)) drag = { off: t - l.start };
@@ -654,7 +866,7 @@ function attachCanvas(l) {
   ov.addEventListener('pointerup', endO);
   ov.addEventListener('pointercancel', endO);
 
-  const cd = el.querySelector('canvas.detail');
+  const cd = ed.querySelector('canvas.detail');
   let dd = null;
   cd.addEventListener('pointerdown', (e) => {
     cd.setPointerCapture(e.pointerId);
@@ -668,6 +880,77 @@ function attachCanvas(l) {
   const endD = () => { if (dd) { dd = null; if (C.playing?.kind === 'orig') playOrig(l); } };
   cd.addEventListener('pointerup', endD);
   cd.addEventListener('pointercancel', endD);
+}
+
+// ---------------------------------------------------------------- Wiedergabe
+function setPlayingUI() {
+  const k = C.playing?.kind;
+  for (const l of C.lanes) {
+    const on = !!C.playing?.ids.includes(l.id) && k !== 'orig';
+    const pb = rowEl(l.id)?.querySelector('[data-act=play]');
+    if (pb) { pb.classList.toggle('playing', on); pb.innerHTML = ic(on && k === 'result' ? 'stop' : 'play'); }
+    rowEl(l.id)?.classList.toggle('is-playing', !!C.playing?.ids.includes(l.id));
+  }
+  const ed = edEl();
+  if (ed) {
+    const id = ed.dataset.id;
+    const res = k === 'result' && C.playing.ids[0] === id;
+    const org = k === 'orig' && C.playing.ids[0] === id;
+    const pb = ed.querySelector('[data-act=play]'), ob = ed.querySelector('[data-act=orig]');
+    pb.innerHTML = `${ic(res ? 'stop' : 'play')}<span>Ergebnis</span>`; pb.classList.toggle('playing', res);
+    ob.innerHTML = `${ic(org ? 'stop' : 'play')}<span>Original</span>`; ob.classList.toggle('playing', org);
+  }
+  const mix = k === 'mix';
+  $('#btnPlayMix').classList.toggle('playing', mix);
+  $('#btnPlayMix').innerHTML = ic(mix ? 'stop' : 'play');
+}
+
+function stop() {
+  player.stop();
+  C.playing = null;
+  setPlayingUI();
+  $$('#tab-loop .beat-dots i').forEach((d) => d.classList.remove('on', 'first'));
+}
+
+function startPlayer(kind, lanes, items, bpm, beats) {
+  stopSample();
+  player.metroOn = C.metro;
+  player.play(items, { beatDur: 60 / bpm, beatsPerLoop: beats });
+  C.playing = { kind, ids: lanes.map((l) => l.id) };
+  setPlayingUI();
+}
+
+function playOrig(lane) {
+  const src = srcOf(lane);
+  if (!src.buf) src.buf = bufferFromChannels(src.chs, src.rate);
+  startPlayer('orig', [lane], [{ buffer: src.buf, loopStart: lane.start, loopEnd: lane.start + regionLen(lane) }], src.bpm, lane.bars * 4);
+}
+
+async function playResult(lane) {
+  await ensureResults([lane]);
+  if (!lane.resultBuf) lane.resultBuf = bufferFromChannels(lane.result, lane.resultRate);
+  startPlayer('result', [lane], [{ buffer: lane.resultBuf }], C.targetBpm, lane.bars * 4);
+}
+
+async function playMix() {
+  const lanes = C.lanes.filter((l) => l.selected);
+  if (!lanes.length) return;
+  await ensureResults(lanes);
+  for (const l of lanes) if (!l.resultBuf) l.resultBuf = bufferFromChannels(l.result, l.resultRate);
+  const maxBars = Math.max(...lanes.map((l) => l.bars));
+  startPlayer('mix', lanes, lanes.map((l) => ({ buffer: l.resultBuf })), C.targetBpm, maxBars * 4);
+}
+
+function drawPlayheads(elapsed) {
+  const ed = edEl();
+  if (!ed) return;
+  const l = laneById(ed.dataset.id);
+  if (!l) return;
+  const playing = C.playing && C.playing.ids.includes(l.id);
+  if (!playing || elapsed < 0) { blit(l, -1); return; }
+  const len = C.playing.kind === 'orig' ? regionLen(l) : outLenOf(l);
+  const frac = (elapsed % len) / len;
+  blit(l, l.start + frac * regionLen(l));
 }
 
 // ---------------------------------------------------------------- Stretching & Wiedergabe
@@ -696,68 +979,6 @@ async function ensureResults(lanes) {
   });
 }
 
-function setPlayingUI() {
-  for (const l of C.lanes) {
-    const el = laneEl(l.id);
-    if (!el) continue;
-    const playRes = C.playing?.ids.includes(l.id) && C.playing.kind !== 'orig';
-    const pb = el.querySelector('[data-act=play]');
-    pb.classList.toggle('playing', !!playRes);
-    pb.innerHTML = ic(playRes && C.playing.kind === 'result' ? 'stop' : 'play');
-    const ob = el.querySelector('[data-act=orig]');
-    const isOrig = C.playing?.kind === 'orig' && C.playing.ids[0] === l.id;
-    ob.innerHTML = `${ic(isOrig ? 'stop' : 'play', 'inline')}Original`;
-  }
-  const mix = C.playing?.kind === 'mix';
-  $('#btnPlayMix').classList.toggle('playing', mix);
-  $('#btnPlayMix').innerHTML = ic(mix ? 'stop' : 'play');
-}
-
-function stop() {
-  player.stop();
-  C.playing = null;
-  setPlayingUI();
-  $$('#beatDots i').forEach((d) => d.classList.remove('on', 'first'));
-}
-
-function startPlayer(kind, lanes, items, bpm, beats) {
-  stopSample();
-  player.metroOn = $('#metroOn').checked;
-  player.play(items, { beatDur: 60 / bpm, beatsPerLoop: beats });
-  C.playing = { kind, ids: lanes.map((l) => l.id) };
-  setPlayingUI();
-}
-
-function playOrig(lane) {
-  const src = srcOf(lane);
-  if (!src.buf) src.buf = bufferFromChannels(src.chs, src.rate);
-  startPlayer('orig', [lane], [{ buffer: src.buf, loopStart: lane.start, loopEnd: lane.start + regionLen(lane) }], src.bpm, lane.bars * 4);
-}
-
-async function playResult(lane) {
-  await ensureResults([lane]);
-  if (!lane.resultBuf) lane.resultBuf = bufferFromChannels(lane.result, lane.resultRate);
-  startPlayer('result', [lane], [{ buffer: lane.resultBuf }], C.targetBpm, lane.bars * 4);
-}
-
-async function playMix() {
-  const lanes = C.lanes.filter((l) => l.selected);
-  if (!lanes.length) return;
-  await ensureResults(lanes);
-  for (const l of lanes) if (!l.resultBuf) l.resultBuf = bufferFromChannels(l.result, l.resultRate);
-  const maxBars = Math.max(...lanes.map((l) => l.bars));
-  startPlayer('mix', lanes, lanes.map((l) => ({ buffer: l.resultBuf })), C.targetBpm, maxBars * 4);
-}
-
-function drawPlayheads(elapsed) {
-  for (const l of C.lanes) {
-    const playing = C.playing && C.playing.ids.includes(l.id);
-    if (!playing || elapsed < 0) { blit(l, -1); continue; }
-    const len = C.playing.kind === 'orig' ? regionLen(l) : (l.bars * 4 * 60) / C.targetBpm;
-    const frac = (elapsed % len) / len;
-    blit(l, l.start + frac * regionLen(l));
-  }
-}
 
 // ---------------------------------------------------------------- Ausgabe
 const catOptions = (sel = E.CAT.Loop) => E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${c.name}</option>`).join('');
@@ -838,7 +1059,8 @@ async function laneToAll(lane) {
   });
   if (!opts) return;
   lane.name = E.sanitizeName(opts.name);
-  const inp = laneEl(lane.id)?.querySelector('.lane-name'); if (inp) inp.value = lane.name;
+  const inp = $(`#cutEdit .ed-main[data-id="${lane.id}"] .lane-name`); if (inp) inp.value = lane.name;
+  updateNames();
   if (!(await checkFits([lane], [opts.slot], opts))) return;
   let s;
   await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { s = makeSample(lane, lane.name, opts.slot, opts); });
@@ -895,7 +1117,7 @@ async function bulkToAll() {
   let samples;
   await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { samples = lanes.map((l, i) => makeSample(l, l.name, slots[i], opts)); });
   addSampleObjects(samples);
-  renderLanes();
+  render();
   await afterTransfer(`${samples.length} Sample${samples.length > 1 ? "s" : ""} auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.${pitchNote(opts)}`);
 }
 

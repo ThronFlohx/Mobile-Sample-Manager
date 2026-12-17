@@ -169,64 +169,73 @@
       <input type="file" id="fileLoop" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
       <div id="cutEditor" hidden>
-        <div class="card transport">
-          <div class="tp-row">
-            <button class="round-btn primary big" id="btnPlayMix" title="Ausgewählte Spuren zusammen abspielen"><svg class="i"><use href="#i-play"/></svg></button>
-            <div class="tp-tempo">
-              <div class="tp-label">Ziel-Tempo · BPM</div>
-              <div class="stepper">
-                <button data-step="-1" aria-label="Langsamer">−</button>
-                <input type="number" id="targetBpm" inputmode="decimal" step="0.1" min="30" max="300">
-                <button data-step="1" aria-label="Schneller">+</button>
+        <!-- ======== Übersicht: Tempo, Spurliste, Export ======== -->
+        <div id="cutList">
+          <div class="card transport">
+            <div class="tp-row">
+              <button class="round-btn primary big" id="btnPlayMix" title="Ausgewählte Spuren zusammen abspielen" aria-label="Mix abspielen"><svg class="i"><use href="#i-play"/></svg></button>
+              <div class="tp-tempo">
+                <div class="tp-label">Ziel-Tempo · BPM</div>
+                <div class="stepper">
+                  <button data-step="-1" aria-label="Langsamer">−</button>
+                  <input type="number" class="tgt-bpm" id="targetBpm" inputmode="decimal" step="0.1" min="30" max="300" aria-label="Ziel-Tempo">
+                  <button data-step="1" aria-label="Schneller">+</button>
+                </div>
+              </div>
+              <div class="tp-side">
+                <span class="beat-dots"><i></i><i></i><i></i><i></i></span>
+                <button class="metro-btn on" data-act="metro" title="Metronom an/aus" aria-label="Metronom"><svg class="i"><use href="#i-metro"/></svg></button>
               </div>
             </div>
-            <span class="beat-dots" id="beatDots"><i></i><i></i><i></i><i></i></span>
+            <div class="tp-foot muted small" id="mixInfo"></div>
           </div>
-          <div class="tp-foot">
-            <span class="muted small" id="mixInfo">Gestretcht, im Ziel-Tempo</span>
-            <label class="metro" title="Metronom an/aus"><svg class="i"><use href="#i-metro"/></svg><input type="checkbox" class="switch sm" id="metroOn" checked aria-label="Metronom"></label>
-            <input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke" title="Metronom-Lautstärke">
-          </div>
-        </div>
 
-        <div class="group-head">
-          <div class="group-title">Spuren</div>
-          <div class="group-head-actions">
-            <button class="btn small plain" id="btnCutImport"><svg class="i"><use href="#i-plus"/></svg>Dateien</button>
-          </div>
-        </div>
-        <div id="lanes"></div>
-
-        <div class="group-title">Ausgewählte Spuren</div>
-        <div class="group buttons-group">
-          <button class="cell action" id="btnBulkAll"><svg class="i"><use href="#i-arrow-in"/></svg><span>In e2sSample.all übernehmen</span><span class="count" id="bulkCount"></span></button>
-          <button class="cell action" id="btnBulkWav"><svg class="i"><use href="#i-download"/></svg><span>Als WAV exportieren</span></button>
-          <button class="cell action" id="btnBulkHub"><svg class="i"><use href="#i-hub"/></svg><span>Im Sample Hub teilen</span></button>
-          <div class="cell mem-cell">
-            <div class="cell-label">
-              <div class="row-between"><span>Speicher in der .all</span><span class="value" id="cutMemText"></span></div>
-              <div class="membar"><span id="cutMemUsed"></span><span id="cutMemNeed"></span></div>
-              <div class="muted small" id="cutMemSub"></div>
+          <div class="group-head">
+            <div class="group-title">Spuren</div>
+            <div class="group-head-actions">
+              <button class="btn small plain" id="btnCutSelAll">Alle</button>
+              <button class="btn small plain" id="btnCutImport"><svg class="i"><use href="#i-plus"/></svg>Dateien</button>
             </div>
           </div>
-        </div>
+          <div class="group lane-list" id="laneList"></div>
+          <p class="list-hint">Spur antippen zum Schneiden · Haken = im Mix und beim Export dabei</p>
 
-        <details class="group settings">
-          <summary class="cell"><span class="cell-label">Einstellungen</span><span class="value" id="setSummary">Melodie · 10 ms</span><svg class="i chev"><use href="#i-chev-r"/></svg></summary>
-          <div class="cell">
-            <span class="cell-label">Algorithmus</span>
-            <div class="seg" id="modeSeg">
-              <button data-mode="pv" class="on">Melodie</button>
-              <button data-mode="wsola">Drums</button>
+          <div class="group-head"><div class="group-title">Ausgewählte Spuren</div><span class="muted small" id="bulkCount"></span></div>
+          <div class="card bulk-card">
+            <div class="row-between"><span class="small">Speicher in der .all</span><span class="value" id="cutMemText"></span></div>
+            <div class="membar"><span id="cutMemUsed"></span><span id="cutMemNeed"></span></div>
+            <div class="muted small" id="cutMemSub"></div>
+            <button class="btn primary" id="btnBulkAll"><svg class="i"><use href="#i-arrow-in"/></svg>In e2sSample.all übernehmen</button>
+            <div class="bulk-row">
+              <button class="btn" id="btnBulkWav"><svg class="i"><use href="#i-download"/></svg>Als WAV</button>
+              <button class="btn" id="btnBulkHub"><svg class="i"><use href="#i-hub"/></svg>Im Sample Hub</button>
             </div>
           </div>
-          <div class="cell">
-            <span class="cell-label">Übergang glätten</span>
-            <div class="cell-right"><input type="range" id="xfMs" min="0" max="80" step="1" value="10"><span class="value" id="xfLabel">10 ms</span></div>
-          </div>
-          <label class="cell"><span class="cell-label">Normalisieren</span><input type="checkbox" class="switch" id="optNorm"></label>
-          <div class="cell"><span class="cell-label">Format</span><span class="value">Mono · 48 kHz · 16 Bit</span></div>
-        </details>
+
+          <details class="group settings">
+            <summary class="cell"><span class="cell-label">Einstellungen</span><span class="value" id="setSummary">Melodie · 10 ms</span><svg class="i chev"><use href="#i-chev-r"/></svg></summary>
+            <div class="cell">
+              <span class="cell-label">Algorithmus</span>
+              <div class="seg" id="modeSeg">
+                <button data-mode="pv" class="on">Melodie</button>
+                <button data-mode="wsola">Drums</button>
+              </div>
+            </div>
+            <div class="cell">
+              <span class="cell-label">Übergang glätten</span>
+              <div class="cell-right"><input type="range" id="xfMs" min="0" max="80" step="1" value="10"><span class="value" id="xfLabel">10 ms</span></div>
+            </div>
+            <label class="cell"><span class="cell-label">Normalisieren</span><input type="checkbox" class="switch" id="optNorm"></label>
+            <div class="cell">
+              <span class="cell-label">Metronom-Lautstärke</span>
+              <div class="cell-right"><input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke"></div>
+            </div>
+            <div class="cell"><span class="cell-label">Format</span><span class="value">Mono · 48 kHz · 16 Bit</span></div>
+          </details>
+        </div>
+
+        <!-- ======== Editor einer Spur (wird per JS gefüllt) ======== -->
+        <div id="cutEdit" hidden></div>
       </div>
     </section>
 
@@ -271,7 +280,9 @@
         <details class="acc">
           <summary><span class="acc-ic"><svg class="i"><use href="#i-scissors"/></svg></span><span class="acc-t"><b>Melodie-Cutter</b><small>Takte aus Songs schneiden und ins Tempo bringen</small></span></summary>
           <dl class="kv">
-            <dt>Spuren</dt><dd>Jede geladene Datei wird eine Spur. Das Tempo wird automatisch erkannt (korrigierbar mit ÷2, ×2, Tap).</dd>
+            <dt>Übersicht</dt><dd>Jede geladene Datei wird eine Spur in einer kompakten Liste – mit Ziel-Tempo, Mix-Wiedergabe und Export. Synchrone Stems stehen als Block zusammen.</dd>
+            <dt>Spur bearbeiten</dt><dd>Spur antippen öffnet den Editor. Oben wechselst du per Chip oder ‹ › zwischen den Spuren, „Alle Spuren“ (oder die Zurück-Geste) führt zur Liste.</dd>
+            <dt>Tempo</dt><dd>Wird automatisch erkannt; korrigierbar mit ÷2, ×2, Tap, manuell oder per Tipp auf eine der vorgeschlagenen Alternativen.</dd>
             <dt>Ausschnitt</dt><dd>1, 2 oder 4 Takte wählen, im Fenster ziehen oder „Auf Transient“ einrasten. Alles wird auf dein Ziel-Tempo gestretcht.</dd>
             <dt>Synchron</dt><dd>Stems desselben Songs (z. B. Vocals + Melodie) verbinden – sie werden exakt an derselben Stelle geschnitten.</dd>
             <dt>Nächster Abschnitt</dt><dd>Legt eine weitere Spur für die folgenden Takte an.</dd>
