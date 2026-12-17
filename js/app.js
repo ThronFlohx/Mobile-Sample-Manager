@@ -8,7 +8,7 @@ import { lib, restoreLast, hasSaved } from './state.js';
 import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
 
-export const APP_VERSION = '1.7.2';
+export const APP_VERSION = '1.7.3';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', info: 'Info' };
 let current = 'lib';
 

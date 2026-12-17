@@ -6,6 +6,6 @@
 // Beide Werte sind öffentlich (sie stehen in jeder Web-App im Klartext);
 // geschützt wird über die Regeln aus supabase/setup.sql.
 export const HUB = {
-  url: '',
-  anonKey: '',
+  url: 'https://hvfgxwulbsqsrbzaceom.supabase.co',
+  anonKey: 'sb_publishable_RrmtdwEkm6gSdlXlepOkYA_W2Wl--eb',
 };
