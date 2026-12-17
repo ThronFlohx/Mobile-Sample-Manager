@@ -1,4 +1,4 @@
--- Sample Hub – einmalige Einrichtung in Supabase (Dashboard → SQL Editor → einfügen → Run)
+-- Sample Hub – einmalige Einrichtung (Version 2: ein komprimiertes File pro Sample) in Supabase (Dashboard → SQL Editor → einfügen → Run)
 -- Legt die Tabelle für Posts, die Zugriffsregeln und den Speicher-Bucket für die Sample-Kits an.
 -- Kann gefahrlos mehrfach ausgeführt werden.
 
@@ -11,7 +11,7 @@ create table if not exists public.posts (
   samples      jsonb not null default '[]'::jsonb,   -- [{ name, dur, cat, loop }]
   sample_count int not null default 0 check (sample_count >= 1),
   bytes        bigint not null default 0,
-  file         text not null unique,                 -- Pfad im Bucket "kits"
+  file         text not null unique,                 -- Ordner im Bucket "kits" (= Post-ID), darin 0.msz, 1.msz …
   delete_hash  text not null                         -- SHA-256 des Lösch-Schlüssels (nur der Uploader kennt ihn)
 );
 create index if not exists posts_created_idx on public.posts (created_at desc);
@@ -52,8 +52,8 @@ drop policy if exists "kits lesen" on storage.objects;
 create policy "kits lesen" on storage.objects for select to anon, authenticated using (bucket_id = 'kits');
 drop policy if exists "kits hochladen" on storage.objects;
 create policy "kits hochladen" on storage.objects for insert to anon, authenticated
-  with check (bucket_id = 'kits' and name like '%.msmkit');
+  with check (bucket_id = 'kits' and name like '%/%.msz');
 -- Dateien dürfen nur gelöscht werden, wenn kein Post mehr darauf zeigt (also nach delete_post)
 drop policy if exists "verwaiste kits loeschen" on storage.objects;
 create policy "verwaiste kits loeschen" on storage.objects for delete to anon, authenticated
-  using (bucket_id = 'kits' and not exists (select 1 from public.posts p where p.file = objects.name));
+  using (bucket_id = 'kits' and not exists (select 1 from public.posts p where p.file = split_part(objects.name, '/', 1)));

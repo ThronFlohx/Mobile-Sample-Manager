@@ -1,12 +1,13 @@
 // hub.js — Sample Hub: Posts mit Samples hochladen, durchstöbern, anhören und in die eigene .all übernehmen.
 // Backend: Supabase (Tabelle "posts" + öffentlicher Bucket "kits"), Einrichtung siehe supabase/setup.sql.
-// Ein Post = Metadaten (Name, Beschreibung, Sample-Liste) + eine Kit-Datei (kleine .all mit allen Samples).
+// Ein Post = Metadaten (Name, Beschreibung, Sample-Liste) + pro Sample eine verlustfrei komprimierte Datei
+// (kits/<post-id>/<n>.msz). Beim Reinhören wird nur das eine Sample geladen.
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { HUB } from './hub-config.js';
 import { lib } from './state.js';
 import { insertSamples, getSelected } from './library.js';
-import { buildKit, parseKit } from './share.js';
+import { packSample, unpackSample } from './codec.js';
 import { decodeAudioFile } from './audio.js';
 import { floatChannelsToInt16, trailingSilenceCut, cutInt16 } from './dsp.js';
 import { $, $$, esc, fmtSec, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
@@ -14,6 +15,7 @@ import { playSample, stopSample, isPlaying } from './audio.js';
 
 const PAGE = 15;
 const MAX_FILE = 50 * 1024 * 1024;
+const PARALLEL = 4;
 const PREVIEW_ROWS = 6;
 const fmtSec1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
 const fmtMB = (b) => (b / 1048576).toFixed(1).replace('.', ',') + ' MB';
@@ -21,7 +23,7 @@ const catName = (id) => E.CATEGORIES[id] ?? 'User';
 
 const H = {
   posts: [], offset: 0, done: false, loading: false, q: '', error: null, loaded: false,
-  kits: new Map(),      // postId → Promise<samples[]>
+  cache: new Map(),     // "postId/i" → Promise<sample>
   sel: new Map(),       // postId → Set(index)
   open: new Set(),      // Posts mit aufgeklappter Sample-Liste
   playing: null,        // { id, i }
@@ -53,12 +55,13 @@ export async function fetchPosts({ q = '', offset = 0, limit = PAGE } = {}) {
   }
   return (await api(path)).json();
 }
-const kitUrl = (file) => `${base()}/storage/v1/object/public/kits/${encodeURIComponent(file)}`;
+const objPath = (folder, f) => `${encodeURIComponent(folder)}/${encodeURIComponent(f)}`;
+const fileUrl = (folder, f) => `${base()}/storage/v1/object/public/kits/${objPath(folder, f)}`;
 
-function uploadKit(file, bytes, onProgress) {
+function uploadFile(folder, f, bytes, onProgress) {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open('POST', `${base()}/storage/v1/object/kits/${encodeURIComponent(file)}`);
+    x.open('POST', `${base()}/storage/v1/object/kits/${objPath(folder, f)}`);
     const h = authHeaders({ 'Content-Type': 'application/octet-stream', 'x-upsert': 'false', 'cache-control': '31536000' });
     for (const [k, v] of Object.entries(h)) x.setRequestHeader(k, v);
     x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(e.loaded / e.total); };
@@ -67,8 +70,19 @@ function uploadKit(file, bytes, onProgress) {
     x.send(new Blob([bytes]));
   });
 }
-async function removeKit(file) {
-  try { await api(`/storage/v1/object/kits/${encodeURIComponent(file)}`, { method: 'DELETE' }); } catch (e) { /* bleibt verwaist */ }
+async function removeFiles(folder, names) {
+  if (!names.length) return;
+  try {
+    await api('/storage/v1/object/kits', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prefixes: names.map((f) => `${folder}/${f}`) }) });
+  } catch (e) { /* bleibt verwaist */ }
+}
+/** Mehrere Aufgaben mit begrenzter Parallelität */
+async function pool(items, n, fn) {
+  const out = new Array(items.length); let next = 0;
+  await Promise.all(Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }));
+  return out;
 }
 async function sha256hex(text) {
   const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -81,16 +95,20 @@ const myTokens = () => { try { return JSON.parse(localStorage.getItem('hubTokens
 const saveToken = (id, token) => { const t = myTokens(); t[id] = token; localStorage.setItem('hubTokens', JSON.stringify(t)); };
 const dropToken = (id) => { const t = myTokens(); delete t[id]; localStorage.setItem('hubTokens', JSON.stringify(t)); };
 
-function getKit(post) {
-  if (!H.kits.has(post.id)) {
-    const p = fetch(kitUrl(post.file)).then(async (r) => {
-      if (!r.ok) throw new Error(`Samples nicht ladbar (${r.status})`);
-      return parseKit(await r.arrayBuffer()).sort((a, b) => a.osc - b.osc);
+/** Ein Sample eines Posts laden (nur diese eine Datei) */
+function getSample(post, i) {
+  const key = `${post.id}/${i}`;
+  if (!H.cache.has(key)) {
+    const meta = post.samples[i];
+    if (!meta || !meta.f) return Promise.reject(new Error('Sample fehlt'));
+    const p = fetch(fileUrl(post.file, meta.f)).then(async (r) => {
+      if (!r.ok) throw new Error(`Sample nicht ladbar (${r.status})`);
+      return unpackSample(new Uint8Array(await r.arrayBuffer()), 501 + i);
     });
-    p.catch(() => H.kits.delete(post.id));
-    H.kits.set(post.id, p);
+    p.catch(() => H.cache.delete(key));
+    H.cache.set(key, p);
   }
-  return H.kits.get(post.id);
+  return H.cache.get(key);
 }
 
 // ---------------------------------------------------------------- Feed
@@ -184,9 +202,7 @@ async function playIdx(p, i) {
   const btn = $(`#hubFeed .post[data-id="${p.id}"] .ps[data-i="${i}"] .ps-play`);
   btn?.classList.add('loading');
   try {
-    const ss = await getKit(p);
-    const s = ss[i];
-    if (!s) throw new Error('Sample fehlt in der Datei');
+    const s = await getSample(p, i);
     const prev = H.playing;
     H.playing = { id: p.id, i };
     if (prev && prev.id !== p.id) rerenderPost(prev.id);
@@ -199,13 +215,17 @@ async function playIdx(p, i) {
 }
 
 async function importPost(p, onlySel) {
-  const idx = onlySel ? [...(H.sel.get(p.id) || [])].sort((a, b) => a - b) : null;
-  let ss;
+  const idx = onlySel ? [...(H.sel.get(p.id) || [])].sort((a, b) => a - b) : p.samples.map((_, i) => i);
+  if (!idx.length) return;
+  let list;
   try {
-    ss = await busy('Lade Samples …', () => getKit(p));
+    let done = 0;
+    list = await busy('Lade Samples …', () => pool(idx, PARALLEL, async (i) => {
+      const s = await getSample(p, i);
+      setBusyText(`Lade Samples … ${++done}/${idx.length}`);
+      return s;
+    }));
   } catch (e) { return alertDialog('Download fehlgeschlagen', esc(e.message || String(e))); }
-  const list = idx ? idx.map((i) => ss[i]).filter(Boolean) : ss;
-  if (!list.length) return;
   stopSample(); H.playing = null;
   const out = await insertSamples(list, { label: `${list.length} aus dem Sample Hub (${p.author})` });
   if (!out) return;
@@ -219,9 +239,9 @@ async function deletePost(p) {
   try {
     await busy('Lösche …', async () => {
       const r = await api('/rest/v1/rpc/delete_post', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pid: p.id, token: myTokens()[p.id] }) });
-      const file = await r.json();
-      if (!file) throw new Error('Löschen nicht erlaubt.');
-      await removeKit(file);
+      const folder = await r.json();
+      if (!folder) throw new Error('Löschen nicht erlaubt.');
+      await removeFiles(folder, p.samples.map((m) => m.f).filter(Boolean));
     });
     dropToken(p.id);
     H.posts = H.posts.filter((x) => x.id !== p.id);
@@ -393,34 +413,52 @@ async function publish() {
   localStorage.setItem('hubName', author);
   if (c.items.length > E.POINTER_COUNT) return alertDialog('Zu viele Samples', `Maximal ${E.POINTER_COUNT} Samples pro Post – teile sie auf mehrere Posts auf.`);
   stopSample();
-  const samples = c.items.map((it, i) => ({ ...it.s, osc: i + 1 }));
-  const bytes = buildKit(samples);
-  if (bytes.length > MAX_FILE) return alertDialog('Post zu groß', `${fmtMB(bytes.length)} – maximal 50 MB pro Post. Teile die Samples auf mehrere Posts auf.`);
+  const samples = c.items.map((it) => it.s);
   const id = uuid();
-  const file = `${id}.msmkit`;
   const token = randomHex(24);
-  const row = {
-    id, author, description, file,
-    samples: samples.map((s) => ({ name: s.name, dur: Math.round(E.sampleDuration(s) * 100) / 100, cat: s.category, loop: !s.oneShot })),
-    sample_count: samples.length, bytes: bytes.length, delete_hash: await sha256hex(token),
-  };
+  const tpl = E.fmtTemplateFrom(lib.samples) || E.fmtTemplateFrom(samples);
   const btn = $('#hcPost');
   btn.disabled = true;
+  let row, uploaded = [];
+  H.saved = null;
   try {
-    await busy('Lade hoch …', async () => {
-      await uploadKit(file, bytes, (p) => setBusyText(`Lade hoch … ${Math.round(p * 100)} %`));
+    await busy('Komprimiere …', async () => {
+      // 1. verlustfrei komprimieren
+      const files = [];
+      for (let i = 0; i < samples.length; i++) {
+        setBusyText(`Komprimiere ${i + 1}/${samples.length} …`);
+        await new Promise((r) => setTimeout(r, 0));
+        files.push(await packSample(samples[i], tpl));
+      }
+      const raw = samples.reduce((a, s) => a + E.sampleBytes(s), 0);
+      const total = files.reduce((a, f) => a + f.length, 0);
+      if (files.some((f) => f.length > MAX_FILE)) throw new Error('Ein Sample ist größer als 50 MB.');
+      // 2. hochladen (je Sample eine Datei)
+      const sent = new Array(files.length).fill(0);
+      const pct = () => Math.round((100 * sent.reduce((a, b) => a + b, 0)) / total);
+      await pool(files, PARALLEL, async (f, i) => {
+        await uploadFile(id, `${i}.msz`, f, (p) => { sent[i] = p * f.length; setBusyText(`Lade hoch … ${pct()} % · ${fmtMB(total)} statt ${fmtMB(raw)}`); });
+        sent[i] = f.length; uploaded.push(`${i}.msz`);
+      });
+      // 3. Post anlegen
       setBusyText('Veröffentliche …');
-      try {
-        await api('/rest/v1/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(row) });
-      } catch (e) { await removeKit(file); throw e; }
+      row = {
+        id, author, description, file: id,
+        samples: samples.map((s, i) => ({ name: s.name, dur: Math.round(E.sampleDuration(s) * 100) / 100, cat: s.category, loop: !s.oneShot, f: `${i}.msz`, b: files[i].length })),
+        sample_count: samples.length, bytes: total, delete_hash: await sha256hex(token),
+      };
+      await api('/rest/v1/posts', { method: 'POST', headers: { 'Content-Type': 'application/json', Prefer: 'return=minimal' }, body: JSON.stringify(row) });
+      H.saved = { raw, total };
     });
   } catch (e) {
+    if (uploaded.length) await removeFiles(id, uploaded);
     btn.disabled = false;
     return alertDialog('Veröffentlichen fehlgeschlagen', esc(e.message === 'Failed to fetch' ? 'Keine Verbindung zum Sample Hub.' : e.message || String(e)));
   }
   saveToken(id, token);
   closeCompose();
-  toast(`Veröffentlicht · ${samples.length} Sample${samples.length > 1 ? 's' : ''}`, 2600);
+  const saved = H.saved ? Math.round(100 * (1 - H.saved.total / H.saved.raw)) : 0;
+  toast(`Veröffentlicht · ${samples.length} Sample${samples.length > 1 ? 's' : ''}${saved > 0 ? ` · verlustfrei ${saved} % kleiner` : ''}`, 3200);
   H.q = ''; $('#hubSearch').value = '';
   reload();
 }

@@ -32,6 +32,8 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Samples anhören, einzelne auswählen oder **alle importieren** – sie landen auf den nächsten freien Slots deiner `.all` (mit Speicherprüfung)
 - Posten mit beliebig vielen Samples (z. B. ganze Drumkits): vom Gerät (WAV/MP3 …, automatisch Mono 48 kHz), aus der eigenen `.all` oder aus dem Melodie-Cutter. Auch direkt über Auswahl → Mehr → „Im Sample Hub“ bzw. im Cutter „Im Sample Hub teilen“
 - Suche nach Name und Beschreibung, eigene Posts löschen (nur vom Gerät, das gepostet hat)
+- **Verlustfreie Kompression:** Jedes Sample wird vor dem Hochladen bitgenau komprimiert (eigener Codec nach dem FLAC-Prinzip: Vorhersage + Rice-Codierung). Typisch 30–60 % kleiner, Drums oft noch mehr, ohne jeden Qualitätsverlust. Marker, Loop, Kategorie und +12 dB bleiben erhalten
+- Jedes Sample liegt als eigene Datei im Speicher: Beim Anhören wird nur dieses eine Sample geladen, das spart Datenvolumen
 
 **Melodie-Cutter (mehrspurig)**
 - Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
@@ -61,7 +63,7 @@ Slots: 19–421 (ersetzen Werks-Samples) und 501–999.
 
 ## Sample Hub einrichten (einmalig, kostenlos)
 
-Der Hub braucht einen Online-Speicher. Die App nutzt dafür [Supabase](https://supabase.com) (kostenloser Tarif: 500 MB Datenbank, 1 GB Dateien).
+Der Hub braucht einen Online-Speicher. Die App nutzt dafür [Supabase](https://supabase.com) (kostenloser Tarif: 500 MB Datenbank, 1 GB Dateien, 5 GB Download pro Monat). Die Datenbank enthält nur Texte (Name, Beschreibung, Sample-Liste), die Samples liegen komprimiert im 1-GB-Dateispeicher – das reicht für etwa 4–6 Stunden Sample-Material. Hinweis: Kostenlose Projekte pausieren nach einer Woche ohne Zugriffe und lassen sich im Dashboard mit einem Klick wieder starten.
 
 1. Auf supabase.com ein Konto und ein neues Projekt anlegen (Region z. B. Frankfurt).
 2. Im Projekt **SQL Editor** öffnen, den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) einfügen und **Run** klicken. Das legt die Tabelle, den Speicher-Bucket „kits“ und die Zugriffsregeln an.
@@ -86,7 +88,8 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen, Duplikate).
 - `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
 - `js/state.js` – Bibliothek, Rückgängig, Speichern/Wiederherstellen (IndexedDB).
-- `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus eine Kit-Datei im Bucket `kits`.
+- `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus ein Ordner im Bucket `kits` mit einer `.msz`-Datei pro Sample.
+- `js/codec.js` – verlustfreier Audio-Codec (feste Prädiktoren + LPC bis Ordnung 16, Rice-Codierung, Kopf per Deflate) für das `.msz`-Format
 - `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
