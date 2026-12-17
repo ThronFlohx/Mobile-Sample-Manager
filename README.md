@@ -67,7 +67,7 @@ Der Hub braucht einen Online-Speicher. Die App nutzt dafür [Supabase](https://s
 
 1. Auf supabase.com ein Konto und ein neues Projekt anlegen (Region z. B. Frankfurt).
 2. Im Projekt **SQL Editor** öffnen, den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) einfügen und **Run** klicken. Das legt die Tabelle, den Speicher-Bucket „kits“ und die Zugriffsregeln an.
-3. **Project Settings → API**: „Project URL“ und den „anon public“- bzw. „publishable“-Key in [`js/hub-config.js`](js/hub-config.js) eintragen und nach `main` pushen.
+3. Oben im Projekt auf **Connect** (oder **Project Settings → Data API / API Keys**): die „Project URL“ und den **Publishable key** (`sb_publishable_…`, alternativ der alte „anon public“-Key `eyJ…`) in [`js/hub-config.js`](js/hub-config.js) eintragen und nach `main` pushen. **Niemals** den „Secret key“ bzw. „service_role“ eintragen.
 
 Beide Werte sind öffentlich (das ist bei Supabase so vorgesehen). Geschützt wird über die Regeln aus `setup.sql`: Jeder darf lesen und posten, aber niemand kann fremde Posts ändern oder löschen. Unerwünschte Posts kannst du als Betreiber im Supabase-Dashboard unter **Table Editor → posts** löschen.
 

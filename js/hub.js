@@ -33,8 +33,11 @@ let switchTab = () => {};
 
 // ---------------------------------------------------------------- Backend
 export const hubReady = () => !!(HUB.url && HUB.anonKey);
-const base = () => HUB.url.replace(/\/+$/, '');
-const authHeaders = (extra = {}) => ({ apikey: HUB.anonKey, Authorization: `Bearer ${HUB.anonKey}`, ...extra });
+const base = () => HUB.url.trim().replace(/\/+$/, '');
+// Neue Keys (sb_publishable_…) gehören NUR in "apikey" – im Authorization-Header lehnt Supabase sie ab.
+// Der alte anon-Key ist ein JWT (eyJ…) und darf zusätzlich als Bearer mitgeschickt werden.
+const key = () => (HUB.anonKey || '').trim();
+const authHeaders = (extra = {}) => ({ apikey: key(), ...(key().startsWith('eyJ') ? { Authorization: `Bearer ${key()}` } : {}), ...extra });
 async function errorOf(r) {
   let t = ''; try { t = await r.text(); } catch (e) { /* egal */ }
   try { const j = JSON.parse(t); t = j.message || j.error || j.msg || t; } catch (e) { /* kein JSON */ }
