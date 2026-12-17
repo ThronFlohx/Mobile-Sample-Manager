@@ -4,7 +4,7 @@ import * as O from './ops.js';
 import { trailingSilenceCut, cutInt16, computePeaks, floatChannelsToInt16, mixToMono, normalize, encodeWavInt16 } from './dsp.js';
 import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, getSavedSession, clearSavedSession } from './state.js';
 import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
-import { playSample, stopSample, isPlaying, decodeAudioFile } from './audio.js';
+import { playSample, stopSample, isPlaying, decodeAudioFile, conversionLabel } from './audio.js';
 import { saveFile, canShareFiles, makeZip } from './store.js';
 
 const sel = new Set();
@@ -135,28 +135,28 @@ export async function addFiles(files, startSlot) {
     html: `
       <div class="form-row"><label>Ab Slot (nächste freie Slots werden genutzt)</label><input type="number" id="addSlot" value="${start}" min="19" max="999"></div>
       <div class="form-row"><label>Kategorie</label><select id="addCat">${catOpts}</select></div>
-      <div class="form-row">${switchRow('addMono', 'In Mono umwandeln', true)}</div>
       <div class="form-row">${switchRow('addNorm', 'Normalisieren')}</div>
       <div class="form-row">${switchRow('addTrim', 'Stille am Ende kürzen', true)}</div>
       <div class="form-row">${switchRow('addLoop', 'Als Loop abspielen')}</div>
-      <div class="muted small">${free} Slots frei.</div>`,
+      <div class="muted small" style="margin:0 4px">Alle Dateien werden automatisch ins Electribe-Format umgewandelt: <b>Mono · 48 kHz · 16 Bit</b>. ${free} Slots frei.</div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Hinzufügen', cls: 'primary',
-      value: (b) => ({ slot: +$('#addSlot', b).value, cat: $('#addCat', b).value, mono: $('#addMono', b).checked, norm: $('#addNorm', b).checked, trim: $('#addTrim', b).checked, loop: $('#addLoop', b).checked }),
+      value: (b) => ({ slot: +$('#addSlot', b).value, cat: $('#addCat', b).value, norm: $('#addNorm', b).checked, trim: $('#addTrim', b).checked, loop: $('#addLoop', b).checked }),
     }],
   });
   if (!opts) return;
   const slots = O.freeSlots(lib.samples, opts.slot || start, files.length);
   const added = [];
   const failed = [];
+  const converted = [];
   await busy('Importiere…', async () => {
     for (let i = 0; i < files.length && i < slots.length; i++) {
       const f = files[i];
       setBusyText(`Importiere ${i + 1}/${files.length}: ${f.name}`);
       try {
-        const dec = await decodeAudioFile(f);
+        const dec = await decodeAudioFile(f); // → Mono · 48 kHz
         let chs = dec.channels;
-        if (opts.mono && chs.length > 1) chs = [mixToMono(chs)];
+        if (dec.info.converted) converted.push(`${f.name}: ${conversionLabel(dec.info)}`);
         if (opts.norm) chs = normalize(chs);
         let pcm = floatChannelsToInt16(chs);
         if (opts.trim) {
@@ -182,8 +182,9 @@ export async function addFiles(files, startSlot) {
   let msg = `${added.length} hinzugefügt`;
   if (failed.length) msg += `, ${failed.length} fehlgeschlagen`;
   if (skipped > 0) msg += `, ${skipped} ohne freien Slot`;
+  if (converted.length) msg += ` · ${converted.length} in Mono 48 kHz umgewandelt`;
   if (failed.length) alertDialog('Import', esc(msg) + '<br><br><span class="muted small">Nicht lesbar: ' + esc(failed.join(', ')) + '</span>');
-  else toast(msg);
+  else toast(msg, 3200);
 }
 
 /** Wird von der Loop-Werkstatt genutzt */

@@ -56,3 +56,26 @@ const wav = D.encodeWav([tone(0.1, 440), tone(0.1, 880)], 48000);
 const back = D.parseWav(wav.buffer);
 assert.equal(back.rate, 48000); assert.equal(back.channels.length, 2); assert.equal(back.channels[0].length, 4410);
 console.log('dsp tests OK');
+
+// 6) Resampling 44,1 kHz → 48 kHz: Länge, Frequenz und Pegel bleiben korrekt
+{
+  const src = new Float32Array(44100);
+  for (let i = 0; i < src.length; i++) src[i] = 0.5 * Math.sin(2 * Math.PI * 1000 * i / 44100);
+  const t0 = Date.now();
+  const [y] = D.resample([src], 44100, 48000);
+  assert.equal(y.length, 48000);
+  let z = 0; for (let i = 1000; i < 47000; i++) if (y[i - 1] < 0 && y[i] >= 0) z++;
+  const f = z / (46000 / 48000);
+  let pk = 0; for (let i = 1000; i < 47000; i++) pk = Math.max(pk, Math.abs(y[i]));
+  console.log('resample 44.1→48k', f.toFixed(1), 'Hz, peak', pk.toFixed(3), Date.now() - t0, 'ms');
+  assert.ok(Math.abs(f - 1000) < 2);
+  assert.ok(Math.abs(pk - 0.5) < 0.01);
+  // Downsampling 96k → 48k: 30 kHz-Ton (über Nyquist) muss weggefiltert werden
+  const hi = new Float32Array(96000);
+  for (let i = 0; i < hi.length; i++) hi[i] = 0.5 * Math.sin(2 * Math.PI * 30000 * i / 96000);
+  const [d] = D.resample([hi], 96000, 48000);
+  let pk2 = 0; for (let i = 1000; i < 47000; i++) pk2 = Math.max(pk2, Math.abs(d[i]));
+  console.log('alias residue', pk2.toFixed(4));
+  assert.ok(pk2 < 0.01, 'kein Aliasing');
+}
+console.log('resample tests OK');

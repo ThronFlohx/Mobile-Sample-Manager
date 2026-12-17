@@ -49,28 +49,47 @@ export function normalize(chs, target = 0.98) {
   return chs.map((ch) => ch.map((v) => v * g));
 }
 
-/** Einfaches Resampling (linear + leichtes Tiefpass bei Downsampling) */
+/** Ziel-Format des Electribe */
+export const TARGET_RATE = 48000;
+
+/**
+ * Hochwertiges Resampling (gefensterter Sinc, Blackman, 32 Stützstellen je Seite).
+ * Bei Downsampling wird die Grenzfrequenz automatisch abgesenkt (kein Aliasing).
+ */
 export function resample(chs, fromRate, toRate) {
   if (fromRate === toRate) return chs;
-  const ratio = fromRate / toRate;
+  const ratio = fromRate / toRate;               // Eingabe-Samples pro Ausgabe-Sample
+  const cutoff = Math.min(1, toRate / fromRate) * 0.97;
+  const half = 32;                                // Halbe Filterlänge (in Eingabe-Samples, skaliert)
+  const width = Math.ceil(half / cutoff);
   const outLen = Math.max(1, Math.round(chs[0].length / ratio));
+  // Tabelle des Filterkerns (fein abgetastet, linear interpoliert)
+  const OVS = 512;
+  const tableLen = width * OVS + 2;
+  const table = new Float32Array(tableLen);
+  for (let i = 0; i < tableLen; i++) {
+    const x = i / OVS;                            // Abstand in Eingabe-Samples
+    const t = x * cutoff;
+    const sinc = t === 0 ? 1 : Math.sin(Math.PI * t) / (Math.PI * t);
+    const w = x >= width ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / width) + 0.08 * Math.cos((2 * Math.PI * x) / width);
+    table[i] = cutoff * sinc * w;
+  }
   return chs.map((ch) => {
-    let src = ch;
-    if (ratio > 1) { // Tiefpass (gleitender Mittelwert) gegen Aliasing
-      const w = Math.max(1, Math.round(ratio));
-      src = new Float32Array(ch.length);
-      let acc = 0;
-      for (let i = 0; i < ch.length; i++) {
-        acc += ch[i];
-        if (i >= w) acc -= ch[i - w];
-        src[i] = acc / Math.min(i + 1, w);
-      }
-    }
+    const n = ch.length;
     const out = new Float32Array(outLen);
-    for (let i = 0; i < outLen; i++) {
-      const x = i * ratio; const i0 = Math.floor(x); const f = x - i0;
-      const a = src[Math.min(i0, src.length - 1)], b = src[Math.min(i0 + 1, src.length - 1)];
-      out[i] = a + (b - a) * f;
+    for (let o = 0; o < outLen; o++) {
+      const x = o * ratio;
+      const c = Math.floor(x);
+      let acc = 0;
+      const a = Math.max(0, c - width + 1), b = Math.min(n - 1, c + width);
+      for (let i = a; i <= b; i++) {
+        const d = Math.abs(x - i) * OVS;
+        const k = d | 0;
+        if (k >= tableLen - 1) continue;
+        const f = d - k;
+        acc += ch[i] * (table[k] + (table[k + 1] - table[k]) * f);
+      }
+      out[o] = acc;
     }
     return out;
   });

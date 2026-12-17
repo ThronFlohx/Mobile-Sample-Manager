@@ -4,7 +4,7 @@ import { initCutter, onTabHidden as cutterHidden, onTabShown as cutterShown } fr
 import { installUnlock, stopSample } from './audio.js';
 import { $, $$ } from './ui.js';
 
-export const APP_VERSION = '1.2.0';
+export const APP_VERSION = '1.3.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', info: 'Info' };
 let current = 'lib';
 

@@ -46,7 +46,6 @@ export function initCutter(opts) {
     b.onclick = () => { $$('#modeSeg button').forEach((x) => x.classList.toggle('on', x === b)); C.mode = b.dataset.mode; invalidateAll(); };
   });
   $('#xfMs').oninput = () => { $('#xfLabel').textContent = $('#xfMs').value + ' ms'; invalidateAll(); };
-  $('#optMono').onchange = invalidateAll;
   $('#optNorm').onchange = invalidateAll;
   $('#metroOn').onchange = () => { player.metroOn = $('#metroOn').checked; };
   $('#metroVol').oninput = () => { player.metroVol = +$('#metroVol').value; };
@@ -134,7 +133,7 @@ async function importFiles(files) {
   if (sync) { const st = firstNew.start; for (const l of groupLanes(firstNew)) l.start = clampStart(l, st); }
   C.activeId = firstNew.id;
   renderLanes();
-  toast(added.length === 1 ? `${added[0].name}: ${fmtNum(added[0].bpm)} BPM erkannt` : `${added.length} Spuren angelegt${sync ? ' · synchron' : ''}`);
+  toast((added.length === 1 ? `${added[0].name}: ${fmtNum(added[0].bpm)} BPM erkannt` : `${added.length} Spuren angelegt${sync ? ' · synchron' : ''}`) + ' · Mono 48 kHz', 3200);
 }
 
 function defaultName(src, letterIdx) {
@@ -308,8 +307,7 @@ function updateFooter() {
 /** Wie viel Platz die ausgewählten Spuren in der .all brauchen würden */
 function laneBytes(l) {
   const src = srcOf(l);
-  const ch = $('#optMono').checked ? 1 : src.chs.length;
-  return Math.round(((l.bars * 4 * 60) / C.targetBpm) * src.rate) * ch * 2;
+  return Math.round(((l.bars * 4 * 60) / C.targetBpm) * src.rate) * src.chs.length * 2;
 }
 function updateMemory() {
   const s1 = (s) => s.toFixed(1).replace('.', ',') + ' s';
@@ -661,7 +659,7 @@ function attachCanvas(l) {
 // ---------------------------------------------------------------- Stretching & Wiedergabe
 function paramsKey(l) {
   const src = srcOf(l);
-  return JSON.stringify([l.srcId, l.start, l.bars, src.bpm, C.targetBpm, C.mode, +$('#xfMs').value, $('#optMono').checked, $('#optNorm').checked]);
+  return JSON.stringify([l.srcId, l.start, l.bars, src.bpm, C.targetBpm, C.mode, +$('#xfMs').value, $('#optNorm').checked]);
 }
 
 async function ensureResults(lanes) {
@@ -675,7 +673,7 @@ async function ensureResults(lanes) {
       const src = srcOf(l);
       l.result = renderLoop(src.chs, src.rate, {
         startSec: l.start, bars: l.bars, srcBpm: src.bpm, targetBpm: C.targetBpm, mode: C.mode,
-        crossfadeMs: +$('#xfMs').value, mono: $('#optMono').checked, doNormalize: $('#optNorm').checked,
+        crossfadeMs: +$('#xfMs').value, mono: true, doNormalize: $('#optNorm').checked,
       });
       l.resultKey = paramsKey(l);
       l.resultRate = src.rate;

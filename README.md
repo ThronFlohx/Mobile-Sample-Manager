@@ -7,7 +7,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 **Bibliothek (`e2sSample.all`)**
 - `e2sSample.all` öffnen, alle Slots & Samples anzeigen (optional inkl. leerer Slots), Suche
 - Samples abspielen (mit +12 dB-Vorschau), Mini-Wellenform, Speicheranzeige (max. ~25 MB)
-- Samples hinzufügen (WAV, MP3, M4A …; optional Mono, Normalisieren, Stille kürzen) und löschen
+- Samples hinzufügen (WAV, MP3, M4A …) – werden automatisch ins Electribe-Format **Mono · 48 kHz · 16 Bit** umgewandelt (hochwertiges Resampling); optional Normalisieren, Stille kürzen
 - Mehrfachauswahl (Tippen, lang drücken = Bereich, Shift-Klick)
 - Neu anordnen: Drag & Drop am Griff ⋮⋮, ▲/▼, „Verschieben nach Slot …“ (Einfügen mit automatischem Nachrücken oder Tauschen), Sortieren (Name, Kategorie, Länge; optional Lücken schließen)
 - Umbenennen – auch mehrere: „Snare“ → Snare 1, Snare 2 … (von oben nach unten)
@@ -18,7 +18,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Export der fertigen `e2sSample.all`
 
 **Melodie-Cutter (mehrspurig)**
-- Mehrere Songs/Stems gleichzeitig laden – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
+- Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
 - Pro Spur 1, 2 oder 4 Takte ausschneiden – mit Beat-Raster, Feinjustierung und „Auf Transient“
 - **Synchron schneiden:** Stems desselben Songs (z. B. Vocals + Melodie) verbinden, dann werden sie exakt an derselben Stelle geschnitten und bleiben auf dem Electribe im Takt
 - **Nächster Abschnitt:** weitere Spur für die folgenden Takte (bei Sync-Gruppen für alle Stems)

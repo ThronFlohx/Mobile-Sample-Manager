@@ -1,5 +1,5 @@
 // audio.js — AudioContext, Vorhören, Dekodieren, Metronom
-import { parseWav, int16ToFloatChannels, resample } from './dsp.js';
+import { parseWav, int16ToFloatChannels, resample, mixToMono, TARGET_RATE } from './dsp.js';
 
 let ctx = null;
 let unlocked = false;
@@ -73,16 +73,48 @@ export function playSample(s, onEnd) {
 }
 
 // ---------------------------------------------------------------- Dekodieren
-/** Audiodatei → { rate, channels: Float32Array[] }. WAV wird nativ gelesen (Original-Samplerate). */
-export async function decodeAudioFile(file, { maxRate = 48000 } = {}) {
+const OACtor = () => window.OfflineAudioContext || window.webkitOfflineAudioContext;
+
+/** Resampling über die Audio-Engine des Browsers (schnell, hochwertig); Fallback: Sinc in JS. */
+async function resampleHQ(chs, from, to) {
+  if (from === to) return chs;
+  try {
+    const OAC = OACtor();
+    const len = Math.max(1, Math.round((chs[0].length * to) / from));
+    const off = new OAC(chs.length, len, to);
+    const buf = off.createBuffer(chs.length, chs[0].length, from);
+    chs.forEach((ch, i) => buf.getChannelData(i).set(ch));
+    const src = off.createBufferSource();
+    src.buffer = buf;
+    src.connect(off.destination);
+    src.start(0);
+    const rendered = await new Promise((resolve, reject) => {
+      off.oncomplete = (e) => resolve(e.renderedBuffer);
+      const p = off.startRendering();
+      if (p && p.then) p.then(resolve, reject);
+    });
+    return chs.map((_, i) => new Float32Array(rendered.getChannelData(i)));
+  } catch (e) {
+    return resample(chs, from, to);
+  }
+}
+
+/**
+ * Audiodatei → { rate, channels, info }.
+ * Wird immer ins Electribe-Format gebracht: Mono · 48 kHz (16 Bit beim Speichern).
+ * info = { format, origRate, origChannels, converted }
+ */
+export async function decodeAudioFile(file, { rate = TARGET_RATE, mono = true } = {}) {
   const ab = await file.arrayBuffer();
   let res = null;
+  let format = 'WAV';
   try { res = parseWav(ab); } catch (e) { res = null; }
   if (!res) {
-    const OAC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    format = (file.name.split('.').pop() || 'Audio').toUpperCase();
+    // Komprimierte Formate direkt in 48 kHz dekodieren (der Browser resampelt dabei hochwertig)
     let audioBuf;
     try {
-      const off = new OAC(2, 44100, 44100);
+      const off = new (OACtor())(2, rate, rate);
       audioBuf = await new Promise((resolve, reject) => {
         const p = off.decodeAudioData(ab.slice(0), resolve, reject);
         if (p && p.then) p.then(resolve, reject);
@@ -95,16 +127,25 @@ export async function decodeAudioFile(file, { maxRate = 48000 } = {}) {
       });
     }
     const chs = [];
-    for (let i = 0; i < Math.min(2, audioBuf.numberOfChannels); i++) chs.push(new Float32Array(audioBuf.getChannelData(i)));
-    res = { rate: audioBuf.sampleRate, channels: chs };
+    for (let i = 0; i < audioBuf.numberOfChannels; i++) chs.push(new Float32Array(audioBuf.getChannelData(i)));
+    res = { rate: audioBuf.sampleRate, channels: chs, origRate: null };
   }
-  if (res.channels.length > 2) res.channels = res.channels.slice(0, 2);
   if (!res.channels.length || !res.channels[0].length) throw new Error('Leere Audiodatei');
-  if (res.rate > maxRate) {
-    res.channels = resample(res.channels, res.rate, 44100);
-    res.rate = 44100;
-  }
-  return res;
+  const origRate = res.origRate === null ? null : res.rate;
+  const origChannels = res.channels.length;
+  let chs = res.channels;
+  if (mono && chs.length > 1) chs = [mixToMono(chs)];
+  else if (chs.length > 2) chs = chs.slice(0, 2);
+  if (res.rate !== rate) chs = await resampleHQ(chs, res.rate, rate);
+  const converted = origChannels !== chs.length || (origRate !== null && origRate !== rate) || format !== 'WAV';
+  return { rate, channels: chs, info: { format, origRate, origChannels, converted } };
+}
+
+/** Kurzbeschreibung der Umwandlung, z. B. "Stereo 44,1 kHz → Mono 48 kHz" */
+export function conversionLabel(info) {
+  const ch = info.origChannels === 1 ? 'Mono' : info.origChannels === 2 ? 'Stereo' : info.origChannels + ' Kanäle';
+  const r = info.origRate ? ' ' + String(info.origRate / 1000).replace('.', ',') + ' kHz' : '';
+  return `${info.format} ${ch}${r} → Mono 48 kHz`;
 }
 
 // ---------------------------------------------------------------- Loop-Player + Metronom
