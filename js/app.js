@@ -2,10 +2,12 @@
 import { initLibrary, render as renderLibrary, refreshSelBar } from './library.js';
 import { initCutter, onTabHidden as cutterHidden, onTabShown as cutterShown } from './cutter.js';
 import { installUnlock, stopSample } from './audio.js';
-import { $, $$ } from './ui.js';
+import { $, $$, toast } from './ui.js';
 import { initGlass } from './glass.js';
+import { lib, restoreLast, hasSaved } from './state.js';
+import { MENU_ACTIONS, saveAll } from './tools.js';
 
-export const APP_VERSION = '1.5.1';
+export const APP_VERSION = '1.6.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', info: 'Info' };
 let current = 'lib';
 
@@ -41,12 +43,27 @@ function moveIndicator(animate) {
 function initFileMenu() {
   const menu = $('#fileMenu'), btn = $('#btnFileMenu');
   const close = () => { menu.classList.remove('open'); setTimeout(() => { if (!menu.classList.contains('open')) menu.hidden = true; }, 250); };
+  const refresh = async () => {
+    const saved = await hasSaved();
+    const need = { lib: lib.loaded, samples: lib.loaded && lib.samples.length > 0, saved: lib.loaded && lib.dirty && saved };
+    $$('#fileMenu [data-need]').forEach((b) => { b.disabled = !need[b.dataset.need]; });
+    $('#menuSaveHint').textContent = lib.loaded ? (lib.dirty ? 'ungespeichert' : 'gespeichert') : '';
+    $('#menuPatHint').textContent = lib.pat ? 'aktiv' : '';
+  };
   btn.onclick = (e) => {
     e.stopPropagation();
     if (!menu.hidden && menu.classList.contains('open')) return close();
+    refresh();
     menu.hidden = false; void menu.offsetHeight; menu.classList.add('open');
   };
   menu.addEventListener('click', close);
+  $$('#fileMenu [data-menu]').forEach((b) => {
+    b.onclick = () => { const fn = MENU_ACTIONS[b.dataset.menu]; if (fn) setTimeout(fn, 120); };
+  });
+  $('#btnSave').onclick = () => saveAll();
+  document.addEventListener('keydown', (e) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (lib.loaded) saveAll(); }
+  });
   document.addEventListener('click', (e) => { if (!menu.hidden && !menu.contains(e.target) && e.target !== btn) close(); });
 }
 
@@ -64,7 +81,7 @@ function switchTab(name) {
   try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
 }
 
-function init() {
+async function init() {
   installUnlock();
   initGlass();
   initFileMenu();
@@ -78,6 +95,14 @@ function init() {
   window.addEventListener('scroll', () => $('.navbar').classList.toggle('scrolled', window.scrollY > 4), { passive: true });
   const h = location.hash.slice(1);
   if (TITLES[h] && h !== 'lib') switchTab(h);
+  // Zuletzt bearbeitete .all (+ Patterns) automatisch wieder öffnen
+  try {
+    const which = await restoreLast();
+    if (which) {
+      renderLibrary();
+      toast(which === 'session' && lib.dirty ? `${lib.fileName} geöffnet · ungespeicherte Änderungen` : `${lib.fileName} geöffnet`, 2600);
+    }
+  } catch (e) { /* kein gespeicherter Stand */ }
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }

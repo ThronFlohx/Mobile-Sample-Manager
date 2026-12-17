@@ -60,6 +60,14 @@
       <symbol id="i-arrow-in" viewBox="0 0 24 24"><path d="M4 12h12M11 7l5 5-5 5M20 4v16"/></symbol>
       <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5"/></symbol>
       <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.3-4.3"/></symbol>
+      <symbol id="i-qr" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.2"/><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.2"/><path d="M14 14h2.5v2.5H14zM18 18h2.5v2.5H18zM14 18.5v2M18.5 14h2"/></symbol>
+      <symbol id="i-save" viewBox="0 0 24 24"><path d="M5 4h11l3.5 3.5V18a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z"/><path d="M8 4v4.5h7V4M8 20v-6h8v6"/></symbol>
+      <symbol id="i-pattern" viewBox="0 0 24 24"><rect x="3.5" y="5" width="4" height="4" rx="1"/><rect x="10" y="5" width="4" height="4" rx="1"/><rect x="16.5" y="5" width="4" height="4" rx="1"/><rect x="3.5" y="15" width="4" height="4" rx="1"/><rect x="16.5" y="15" width="4" height="4" rx="1"/><path d="M10 17h4"/></symbol>
+      <symbol id="i-dup" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="11" height="13" rx="2"/><path d="M9.5 3.5h9a2 2 0 0 1 2 2v11M7 14h4"/></symbol>
+      <symbol id="i-window" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18M6 7h.01M8.5 7h.01"/></symbol>
+      <symbol id="i-revert" viewBox="0 0 24 24"><path d="M4 4v5h5"/><path d="M4.6 14a8 8 0 1 0 1.9-8.1L4 9"/></symbol>
+      <symbol id="i-inbox" viewBox="0 0 24 24"><path d="M12 3.5v9M8.5 9l3.5 3.5L15.5 9"/><path d="M3.5 13.5l2-7h2.5M20.5 13.5l-2-7H16M3.5 13.5V18a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-4.5h-5a3.5 3.5 0 0 1-7 0z"/></symbol>
+      <symbol id="i-minus" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
       <symbol id="i-select" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.5 9.5"/></symbol>
     </defs>
   </svg>
@@ -75,11 +83,22 @@
       <div class="nav-actions" id="libNavActions">
         <button class="icon-btn" id="btnUndo" title="Rückgängig" aria-label="Rückgängig" disabled><svg class="i"><use href="#i-undo"/></svg></button>
         <button class="icon-btn" id="btnRedo" title="Wiederholen" aria-label="Wiederholen" disabled><svg class="i"><use href="#i-redo"/></svg></button>
+        <button class="icon-btn save-btn" id="btnSave" title="Speichern" aria-label="Speichern" disabled><svg class="i"><use href="#i-save"/></svg></button>
         <div class="menu-wrap">
-          <button class="icon-btn" id="btnFileMenu" title="Datei" aria-label="Datei-Menü" aria-haspopup="true"><svg class="i"><use href="#i-folder"/></svg></button>
+          <button class="icon-btn" id="btnFileMenu" title="Menü" aria-label="Menü" aria-haspopup="true"><svg class="i"><use href="#i-more"/></svg></button>
           <div class="menu" id="fileMenu" hidden>
+            <div class="menu-sec">Datei</div>
+            <button data-menu="save" data-need="lib"><svg class="i"><use href="#i-save"/></svg>Speichern<span class="menu-hint" id="menuSaveHint"></span></button>
+            <button data-menu="revert" data-need="saved"><svg class="i"><use href="#i-revert"/></svg>Änderungen verwerfen</button>
             <button id="btnOpen"><svg class="i"><use href="#i-folder"/></svg>Andere .all öffnen</button>
             <button id="btnNew"><svg class="i"><use href="#i-doc-plus"/></svg>Neue leere Bibliothek</button>
+            <div class="menu-sec">Zusammenarbeit</div>
+            <button data-menu="peek"><svg class="i"><use href="#i-window"/></svg>Zweite .all durchstöbern</button>
+            <button data-menu="patterns" data-need="lib"><svg class="i"><use href="#i-pattern"/></svg>Patterns mitziehen<span class="menu-hint" id="menuPatHint"></span></button>
+            <button data-menu="receive"><svg class="i"><use href="#i-inbox"/></svg>Samples empfangen</button>
+            <div class="menu-sec">Werkzeuge</div>
+            <button data-menu="trimall" data-need="samples"><svg class="i"><use href="#i-scissors"/></svg>Stille am Ende kürzen (alle)</button>
+            <button data-menu="dups" data-need="samples"><svg class="i"><use href="#i-dup"/></svg>Duplikate finden</button>
           </div>
         </div>
       </div>
@@ -90,15 +109,10 @@
     <!-- ============================== BIBLIOTHEK ============================== -->
     <section class="tab active" id="tab-lib" aria-label="Bibliothek">
       <input type="file" id="fileAll" hidden>
+      <input type="file" id="filePat" hidden>
+      <input type="file" id="filePeek" hidden>
+      <input type="file" id="fileKit" hidden>
       <input type="file" id="fileAudio" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
-
-      <div class="banner" id="restoreBanner" hidden>
-        <span id="restoreText">Letzte Sitzung gefunden.</span>
-        <div class="banner-actions">
-          <button class="btn small plain" id="btnRestoreDismiss">Verwerfen</button>
-          <button class="btn small primary" id="btnRestore">Wiederherstellen</button>
-        </div>
-      </div>
 
       <div class="libbar" id="libBar" hidden>
         <div class="memcard" title="Sample-Speicher des Electribe">
@@ -237,6 +251,17 @@
           <li>Slots: 19–421 (ersetzen Werks-Samples) und 501–999.</li>
         </ul>
       </div>
+      <div class="group-title">Menü ⋯</div>
+      <div class="group prose">
+        <ul>
+          <li><b>Speichern</b> (Diskette oben): Deine .all und Patterns bleiben in der App und öffnen sich beim nächsten Start von selbst. Der orange Punkt zeigt ungespeicherte Änderungen. Am Computer (Chrome/Edge) wird auch die Originaldatei überschrieben.</li>
+          <li><b>Patterns mitziehen:</b> Exportiere am Electribe die Patterns auf die SD-Karte (<code>.e2sallpat</code>) und lade sie hier dazu. Beim Verschieben zeigen deine Patterns dann weiter auf die richtigen Samples. Beim Exportieren die angepasste Pattern-Datei mit exportieren und am Gerät importieren.</li>
+          <li><b>Stille am Ende kürzen (alle):</b> nur das Ende – der Anfang bleibt, damit alles im Takt bleibt.</li>
+          <li><b>Duplikate finden:</b> gleiche Samples aufspüren und Platz sparen.</li>
+          <li><b>Zweite .all durchstöbern:</b> schwebendes Fenster zum Reinhören. Mit ＋ übernehmen oder am Griff ≡ auf einen Slot ziehen. Oben ziehen = Fenster verschieben.</li>
+          <li><b>Teilen:</b> Samples auswählen → Mehr → Per QR-Code. Dein Freund tippt auf <i>Samples empfangen</i>, scannt deinen Code, du scannst seinen Antwort-Code – fertig. Am besten im selben WLAN, Kamera-Zugriff erlauben. Klappt es nicht: „Als Kit-Datei“ schicken.</li>
+        </ul>
+      </div>
       <div class="group-title">App installieren</div>
       <div class="group prose">
         <ul>
@@ -271,6 +296,21 @@
     <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>
   </nav>
+
+  <aside class="peek glass" id="peek" hidden aria-label="Zweite .all">
+    <div class="peek-head" id="peekHead">
+      <span class="peek-handle"></span>
+      <div class="peek-titles"><div class="peek-title" id="peekTitle">Zweite .all</div><div class="peek-sub" id="peekSub"></div></div>
+      <button class="icon-btn sm" id="peekOpen" title="Andere Datei" aria-label="Andere Datei"><svg class="i"><use href="#i-folder"/></svg></button>
+      <button class="icon-btn sm" id="peekMin" title="Minimieren" aria-label="Minimieren"><svg class="i"><use href="#i-minus"/></svg></button>
+      <button class="icon-btn sm" id="peekClose" title="Schließen" aria-label="Schließen"><svg class="i"><use href="#i-x"/></svg></button>
+    </div>
+    <div class="peek-body">
+      <div class="searchbar sm"><svg class="i"><use href="#i-search"/></svg><input type="search" id="peekSearch" placeholder="Suchen" autocomplete="off"></div>
+      <ul class="peek-list" id="peekList"></ul>
+      <div class="peek-foot"><span id="peekSelInfo"></span><button class="btn small primary" id="peekAdd" disabled>Übernehmen</button></div>
+    </div>
+  </aside>
 
   <div class="modal-backdrop" id="modal" hidden>
     <div class="modal" role="dialog" aria-modal="true">

@@ -16,8 +16,16 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - **Speicher sparen:** Samples um eine Oktave hochpitchen (doppelt so schnell → halbe Länge). Am Electribe den Pitch des Parts auf **−48** stellen (48 Schritte = 12 Halbtöne), dann klingt es wie das Original. Bewusst nur diese eine Stufe: Die Pitch-Skala der Electribe ist nicht linear, nur −48 entspricht exakt 12 Halbtönen. Auch direkt beim Hinzufügen und bei der Übernahme aus dem Melodie-Cutter wählbar
 - Speicher-Prüfung: passt ein Sample nicht mehr in die 273 s, erscheint „Sample ist zu groß für den Speicher“ – mit Angebot, es eine Oktave höher einzufügen
 - Einzelne Samples als WAV (mehrere als ZIP) speichern
-- Rückgängig/Wiederholen, automatisches Zwischenspeichern der Sitzung
-- Export der fertigen `e2sSample.all`
+- Rückgängig/Wiederholen
+- **Speichern:** Die zuletzt bearbeitete `.all` (inkl. Pattern-Datei) bleibt in der App gespeichert und öffnet sich beim nächsten Start automatisch – kein erneutes Importieren. Am Computer (Chrome/Edge) überschreibt „Speichern“ zusätzlich die Originaldateien. „Änderungen verwerfen“ springt zum zuletzt gespeicherten Stand zurück
+- Export der fertigen `e2sSample.all` (optional zusammen mit der angepassten Pattern-Datei)
+
+**Menü ⋯**
+- **Patterns mitziehen:** Pattern-Sicherung der Electribe (`.e2sallpat`) dazuladen. Verschiebst oder sortierst du Samples, zeigen die Patterns danach automatisch auf die neuen Slots. Zeigt außerdem, welche Samples in keinem Pattern verwendet werden („Ungenutzte auswählen“)
+- **Stille am Ende kürzen (alle):** kürzt bei allen Samples nur die Stille am Ende – der Anfang bleibt unangetastet, damit alles im Sequencer im Takt bleibt
+- **Duplikate finden:** gleiche Audiodaten in mehreren Slots erkennen, auswählen was bleibt, Rest löschen (Pattern-Verweise werden auf das behaltene Sample umgeleitet)
+- **Zweite .all durchstöbern:** kleines schwebendes Fenster (verschiebbar, minimierbar) mit einer anderen `.all` – Samples anhören und per ＋, Mehrfachauswahl oder Ziehen auf einen Slot in die eigene Datei übernehmen
+- **Samples teilen / empfangen:** Auswahl → Mehr → Teilen. **Per QR-Code**: Sender zeigt einen Code, der Freund scannt ihn und zeigt einen Antwort-Code, den der Sender scannt – dann werden die Samples direkt von Handy zu Handy übertragen (WebRTC, am besten im selben WLAN). Alternativ **als Kit-Datei** (`.msmkit`) per Messenger/AirDrop verschicken
 
 **Melodie-Cutter (mehrspurig)**
 - Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei erkannt (plus ÷2, ×2, Tap, manuell)
@@ -59,7 +67,11 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/e2s.js` – Lesen/Schreiben des `.all`-Formats (16-Byte-Header, 1020 Zeiger, RIFF/WAVE-Samples mit Korg-`esli`-Chunk). Unbekannte Bytes des `esli`-Chunks bleiben erhalten.
 - `js/dsp.js` – BPM-Erkennung (Spectral Flux + Autokorrelation), Time-Stretch (Phase-Vocoder mit Phase-Locking, WSOLA), Stille-Erkennung, WAV.
 - `js/pitch.js` – Speicher sparen durch Hochpitchen (Sinc-Resampling mit Anti-Aliasing, Marker/Slices werden mitskaliert) und Speicher-Prüfung.
-- `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen).
+- `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen, Duplikate).
+- `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
+- `js/state.js` – Bibliothek, Rückgängig, Speichern/Wiederherstellen (IndexedDB).
+- `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
+- Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
 
 Inoffizielles Fan-Projekt, nicht mit KORG verbunden.

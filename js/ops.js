@@ -247,3 +247,38 @@ export function guessCategory(name, CAT) {
   for (const [re, cat] of rules) if (re.test(n)) return CAT[cat];
   return CAT.User;
 }
+
+/**
+ * Doppelte Samples finden: gleiche Audiodaten (Kanäle, Rate, PCM). Mit `endFrames(s)` kann
+ * Stille am Ende ignoriert werden (sonst volle Länge). Gibt Gruppen (je ≥ 2 Samples, nach Slot) zurück.
+ */
+export function findDuplicates(samples, endFrames = null) {
+  const view = (s) => {
+    const n = endFrames ? Math.max(1, endFrames(s)) * s.channels : s.pcm.length;
+    return s.pcm.subarray(0, Math.min(n, s.pcm.length));
+  };
+  const hash = (a) => {
+    let h = 0x811c9dc5 ^ a.length;
+    for (let i = 0; i < a.length; i++) { h ^= a[i] & 0xffff; h = Math.imul(h, 0x01000193); }
+    return h >>> 0;
+  };
+  const same = (a, b) => { if (a.length !== b.length) return false; for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false; return true; };
+  const buckets = new Map();
+  for (const s of [...samples].sort(byOsc)) {
+    const v = view(s);
+    const key = `${s.channels}|${s.rate}|${hash(v)}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push({ s, v });
+  }
+  const groups = [];
+  for (const list of buckets.values()) {
+    const rest = [...list];
+    while (rest.length > 1) {
+      const head = rest.shift();
+      const grp = [head.s];
+      for (let i = rest.length - 1; i >= 0; i--) if (same(head.v, rest[i].v)) { grp.push(rest[i].s); rest.splice(i, 1); }
+      if (grp.length > 1) groups.push(grp.sort(byOsc));
+    }
+  }
+  return groups.sort((a, b) => a[0].osc - b[0].osc);
+}

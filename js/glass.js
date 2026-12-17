@@ -5,7 +5,7 @@
 export const GLASS = [
   '.card', '.group', '.list', '.lane', '.memcard', '.selbar', '.tabbar', '.modal', '.toast', '.busy-card',
   '.btn', '.icon-btn', '.round-btn', '.searchbar', '.seg', '.stepper', '.banner', '.preview-list',
-  '.radio-list', '.toggle', '.hero-icon', '.menu', '.tile', '.tab-ind',
+  '.radio-list', '.toggle', '.hero-icon', '.menu', '.tile', '.tab-ind', '.peek', '.cellgroup',
 ].join(',');
 
 const root = document.documentElement;

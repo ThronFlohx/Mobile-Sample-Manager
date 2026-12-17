@@ -2,7 +2,8 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { trailingSilenceCut, cutInt16, computePeaks, floatChannelsToInt16, mixToMono, normalize, encodeWavInt16 } from './dsp.js';
-import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, getSavedSession, clearSavedSession } from './state.js';
+import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, setHandle } from './state.js';
+import * as PT from './pattern.js';
 import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
 import { playSample, stopSample, isPlaying, decodeAudioFile, conversionLabel } from './audio.js';
 import { saveFile, canShareFiles, makeZip } from './store.js';
@@ -17,9 +18,9 @@ const sampleByUid = (uid) => lib.samples.find((s) => s.uid === uid);
 const selectedSamples = () => lib.samples.filter((s) => sel.has(s.uid));
 
 export function initLibrary() {
-  $('#btnOpen').onclick = () => $('#fileAll').click();
-  $('#btnOpen2').onclick = () => $('#fileAll').click();
-  $('#fileAll').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) openFile(f); };
+  $('#btnOpen').onclick = pickAllFile;
+  $('#btnOpen2').onclick = pickAllFile;
+  $('#fileAll').onchange = (e) => { const f = e.target.files[0]; e.target.value = ''; if (f) { setHandle('all', null); openFile(f); } };
   $('#btnNew').onclick = newLibrary;
   $('#btnNew2').onclick = newLibrary;
   $('#btnAdd').onclick = () => { addStartSlot = null; $('#fileAudio').click(); };
@@ -50,25 +51,41 @@ export function initLibrary() {
   $$('#selBar [data-act]').forEach((b) => { b.onclick = () => doAction(b.dataset.act); });
   initListEvents();
   onChange(render);
-  window.addEventListener('beforeunload', (e) => { if (lib.dirty) { e.preventDefault(); e.returnValue = ''; } });
-  checkSavedSession();
   render();
 }
 
 // ---------------------------------------------------------------- Laden / Neu / Export
-async function openFile(file) {
-  if (lib.loaded && lib.dirty && !(await confirmDialog('Neue Datei öffnen?', 'Nicht exportierte Änderungen gehen verloren.', 'Öffnen'))) return;
+/** .all wählen – am Computer (File System Access) mit Handle, damit „Speichern“ die Datei überschreiben kann */
+async function pickAllFile() {
+  if (window.showOpenFilePicker && !matchMedia('(pointer: coarse)').matches) {
+    try {
+      const [h] = await window.showOpenFilePicker({ types: [{ description: 'Electribe Sample-Datei', accept: { 'application/octet-stream': ['.all'] } }] });
+      const f = await h.getFile();
+      if (await openFile(f)) setHandle('all', h);
+      return;
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  $('#fileAll').click();
+}
+
+export async function openFile(file) {
+  if (lib.loaded && lib.dirty && !(await confirmDialog('Andere Datei öffnen?', 'Ungespeicherte Änderungen gehen verloren. Tipp: vorher „Speichern“.', 'Öffnen'))) return false;
   try {
     await busy('Lese ' + file.name + ' …', async () => {
       const buf = await file.arrayBuffer();
       const { samples, errors } = E.parseAll(buf);
-      loadLibrary({ samples, fileName: file.name, fmtTpl: E.fmtTemplateFrom(samples) });
+      // Eine bereits geladene Pattern-Datei bleibt erhalten und wird neu verknüpft
+      const pat = lib.pat;
+      let links = {};
+      if (pat) { const d = PT.detectOffset(pat, samples); pat.offset = d.offset; pat.check = d; links = PT.linkRefs(pat, d.offset, samples); }
+      loadLibrary({ samples, fileName: file.name, fmtTpl: E.fmtTemplateFrom(samples), dirty: true, pat, patLinks: links });
       sel.clear();
-      $('#restoreBanner').hidden = true;
       toast(samples.length + ' Samples geladen' + (errors ? ` (${errors} fehlerhaft übersprungen)` : ''));
     });
+    return true;
   } catch (err) {
     alertDialog('Datei konnte nicht gelesen werden', esc(err.message || String(err)));
+    return false;
   }
 }
 
@@ -77,9 +94,9 @@ async function newLibrary() {
     `<div class="warn">Beim Import am Electribe ersetzt eine .all-Datei <b>alle</b> Samples auf dem Gerät. Eine neue, leere Bibliothek enthält nur die Samples, die du hier hinzufügst.</div>
      Tipp: Meist ist es besser, die exportierte e2sSample.all vom Gerät zu öffnen und zu ergänzen.`, 'Leer anlegen');
   if (!ok) return;
-  loadLibrary({ samples: [], fileName: 'e2sSample.all (neu)', fmtTpl: null });
+  loadLibrary({ samples: [], fileName: 'e2sSample.all (neu)', fmtTpl: null, dirty: true });
+  setHandle('all', null);
   sel.clear();
-  $('#restoreBanner').hidden = true;
 }
 
 export function ensureLibrary() {
@@ -93,37 +110,43 @@ async function exportAll() {
       `Die Samples belegen ${fmtSec1(E.bytesToSec(total))} (${fmtMB(total)}), der Electribe akzeptiert max. ${Math.floor(E.MAX_SECONDS)} s (${fmtMB(E.MAX_DATA_SIZE)}). Der Import am Gerät wird vermutlich fehlschlagen.<br><br>Tipp: „Stille kürzen“ oder Samples löschen.`, 'Trotzdem exportieren', true);
     if (!go) return;
   }
-  let bytes;
-  await busy('Baue e2sSample.all …', async () => { bytes = E.buildAll(lib.samples, lib.fmtTpl); });
-  let mode = 'download';
-  if (canShareFiles()) {
-    mode = await modal({
-      title: 'Exportieren',
-      html: `<p>e2sSample.all · ${fmtMB(bytes.length)} · ${lib.samples.length} Samples</p>
-             <p class="muted small">Auf dem Handy: „Teilen“ → „In Dateien sichern“ (iOS) bzw. Speicherort wählen. Die Datei muss auf der SD-Karte genau <b>e2sSample.all</b> heißen.</p>`,
-      buttons: [{ label: 'Herunterladen', value: 'download', cls: '' }, { label: 'Teilen / Sichern…', value: 'share', cls: 'primary' }],
-    });
-    if (!mode) return;
-  }
-  const res = await saveFile(bytes, 'e2sSample.all', 'application/octet-stream', { preferShare: mode === 'share' });
-  if (res !== 'aborted') { lib.dirty = false; renderHeader(); toast('Exportiert'); }
+  let bytes, pbytes = null, pinfo = null;
+  await busy('Baue e2sSample.all …', async () => {
+    bytes = E.buildAll(lib.samples, lib.fmtTpl);
+    if (lib.pat) { pinfo = PT.buildPatternFile(lib.pat, lib.pat.offset, lib.patLinks, lib.samples); pbytes = pinfo.bytes; }
+  });
+  const share = canShareFiles();
+  const opts = await modal({
+    title: 'Exportieren',
+    html: `<p>e2sSample.all · ${fmtMB(bytes.length)} · ${lib.samples.length} Samples</p>
+      ${lib.pat ? `<div class="form-row">${switchRow('exPat', `Pattern-Datei mit exportieren (${pinfo.changed} Verweise angepasst)`, true)}</div>` : ''}
+      <p class="muted small">Auf dem Handy: „Teilen“ → „In Dateien sichern“ (iOS) bzw. Speicherort wählen. Auf der SD-Karte muss die Datei genau <b>e2sSample.all</b> heißen${lib.pat ? `, die Pattern-Datei <b>${esc(patFileName())}</b>` : ''}.</p>`,
+    buttons: share
+      ? [{ label: 'Herunterladen', value: (b) => ({ mode: 'download', pat: !!$('#exPat', b)?.checked }) }, { label: 'Teilen / Sichern…', cls: 'primary', value: (b) => ({ mode: 'share', pat: !!$('#exPat', b)?.checked }) }]
+      : [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'Herunterladen', cls: 'primary', value: (b) => ({ mode: 'download', pat: !!$('#exPat', b)?.checked }) }],
+  });
+  if (!opts) return;
+  const files = [{ bytes, name: 'e2sSample.all' }];
+  if (opts.pat && pbytes) files.push({ bytes: pbytes, name: patFileName() });
+  const res = await saveFiles(files, opts.mode === 'share');
+  if (res !== 'aborted') toast(files.length > 1 ? 'Exportiert (.all + Patterns)' : 'Exportiert');
 }
 
-async function checkSavedSession() {
-  const s = await getSavedSession();
-  if (!s || !s.samples || lib.loaded) return;
-  const d = new Date(s.savedAt);
-  $('#restoreText').textContent = `Letzte Sitzung: ${s.fileName} · ${s.samples.length} Samples · ${d.toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}`;
-  $('#restoreBanner').hidden = false;
-  $('#btnRestore').onclick = () => {
-    loadLibrary({ samples: s.samples, fileName: s.fileName, fmtTpl: s.fmtTpl });
-    lib.dirty = true;
-    $('#restoreBanner').hidden = true;
-    render();
-    toast('Sitzung wiederhergestellt');
-  };
-  $('#btnRestoreDismiss').onclick = () => { $('#restoreBanner').hidden = true; clearSavedSession(); };
+export const patFileName = () => (lib.pat && lib.pat.name ? lib.pat.name.replace(/\s*\(\d+\)(?=\.)/, '') : 'e2sSample.e2sallpat');
+
+/** Eine oder mehrere Dateien sichern (Teilen-Menü, sonst Download) */
+async function saveFiles(files, preferShare) {
+  if (files.length === 1) return saveFile(files[0].bytes, files[0].name, 'application/octet-stream', { preferShare });
+  if (preferShare) {
+    try {
+      const fs = files.map((f) => new File([f.bytes], f.name, { type: 'application/octet-stream' }));
+      if (navigator.canShare && navigator.canShare({ files: fs })) { await navigator.share({ files: fs }); return 'shared'; }
+    } catch (e) { if (e && e.name === 'AbortError') return 'aborted'; }
+  }
+  for (const f of files) { await saveFile(f.bytes, f.name, 'application/octet-stream', { preferShare: false }); await new Promise((r) => setTimeout(r, 400)); }
+  return 'downloaded';
 }
+
 
 // ---------------------------------------------------------------- Samples hinzufügen
 export async function addFiles(files, startSlot) {
@@ -266,6 +289,42 @@ export function addSampleObjects(samples) {
   render();
 }
 
+/**
+ * Fremde Samples einfügen (zweite .all, Teilen-Empfang). Mit Speicherprüfung.
+ * at = Ziel-Slot → dort einfügen und Platz machen; sonst nächste freie Slots.
+ */
+export async function insertSamples(list, { at = null, label, exact = false } = {}) {
+  ensureLibrary();
+  if (!list.length) return false;
+  const need = list.reduce((a, s) => a + E.sampleBytes(s), 0);
+  const free = P.freeBytes(lib.samples);
+  if (need > free) {
+    await alertDialog(list.length > 1 ? 'Samples sind zu groß für den Speicher' : 'Sample ist zu groß für den Speicher',
+      P.tooBigHtml({ need, free, names: list.map((s) => ({ name: s.name, bytes: E.sampleBytes(s) })), esc }));
+    return false;
+  }
+  const used = new Set(lib.samples.map((s) => s.osc));
+  const own = exact && at == null && new Set(list.map((s) => s.osc)).size === list.length && list.every((s) => E.isUserSlot(s.osc) && !used.has(s.osc));
+  const slots = own ? list.map((s) => s.osc) : O.freeSlots(lib.samples, at ?? O.firstFreeSlot(lib.samples) ?? 501, list.length);
+  const fallback = slots.length < list.length ? O.freeSlots(lib.samples, 19, list.length) : slots;
+  if (fallback.length < list.length) { await alertDialog('Kein Platz', 'Es gibt nicht genug freie Slots.'); return false; }
+  const fresh = list.map((s, i) => ({ ...s, uid: E.newUid(), osc: fallback[i] }));
+  let next = [...lib.samples, ...fresh];
+  if (at != null) {
+    try { next = O.smartMove(next, new Set(fresh.map((s) => s.uid)), at); } catch (e) { /* dann eben auf freie Slots */ }
+  }
+  commit(next, label || `${fresh.length} Sample${fresh.length > 1 ? 's' : ''} eingefügt`);
+  sel.clear(); fresh.forEach((s) => sel.add(s.uid));
+  render();
+  const first = lib.samples.find((s) => s.uid === fresh[0].uid);
+  if (first) requestAnimationFrame(() => scrollToUid(first.uid));
+  return lib.samples.filter((s) => sel.has(s.uid));
+}
+
+export const getSelected = () => selectedSamples();
+export const selectUids = (uids) => { sel.clear(); uids.forEach((u) => sel.add(u)); render(); if (uids.length) requestAnimationFrame(() => scrollToUid(uids[0])); };
+export const clearSelection = () => { sel.clear(); render(); };
+
 // ---------------------------------------------------------------- Rendering
 function visibleSamples() {
   const q = $('#search').value.trim().toLowerCase();
@@ -275,7 +334,9 @@ function visibleSamples() {
 
 function renderHeader() {
   const count = lib.samples.length;
-  if ($('#tab-lib').classList.contains('active')) $('#fileLabel').textContent = lib.loaded ? `${lib.fileName} · ${count} Samples${lib.dirty ? ' · geändert' : ''}` : 'Keine Datei geladen';
+  if ($('#tab-lib').classList.contains('active')) $('#fileLabel').textContent = lib.loaded ? `${lib.fileName} · ${count} Samples${lib.pat ? ' · Patterns' : ''}${lib.dirty ? ' · nicht gespeichert' : ''}` : 'Keine Datei geladen';
+  $('#btnSave').disabled = !lib.loaded;
+  $('#btnSave').classList.toggle('dirty', lib.loaded && lib.dirty);
   $('#btnUndo').disabled = !canUndo();
   $('#btnRedo').disabled = !canRedo();
 }
@@ -539,6 +600,7 @@ async function openDetails(uid) {
         <span>Länge</span><span>${fmtSec(E.sampleDuration(s))}</span>
         <span>Format</span><span>${s.rate} Hz · ${s.channels === 2 ? 'Stereo' : 'Mono'} · 16 Bit</span>
         <span>Größe</span><span>${fmtMB(E.sampleBytes(s))}</span>
+        ${lib.pat ? `<span>In Patterns</span><span>${patternUse(s)}</span>` : ''}
         ${P.pitchSemisOf(s) ? `<span>Pitch am Electribe</span><span><b>−48</b> (1 Oktave höher gespeichert)</span>` : ''}
       </div>
       <div class="chips">
@@ -573,6 +635,14 @@ async function openDetails(uid) {
   commit(lib.samples.map((x) => (x.uid === uid ? n : x)), 'Sample bearbeitet');
 }
 
+function patternUse(s) {
+  const st = PT.patternStats(lib.pat, lib.pat.offset, lib.patLinks, lib.samples);
+  const ps = st.uses.get(s.uid);
+  if (!ps || !ps.size) return '<span class="dim">nicht verwendet</span>';
+  const list = [...ps].sort((a, b) => a - b).map((p) => String(p + 1).padStart(3, '0'));
+  return `${ps.size}× · ${list.slice(0, 8).join(', ')}${list.length > 8 ? ' …' : ''}`;
+}
+
 // ---------------------------------------------------------------- Aktionen auf Auswahl
 async function doAction(act) {
   const ss = selectedSamples();
@@ -600,6 +670,8 @@ async function doAction(act) {
       break;
     }
     case 'more': return actMore(ss);
+    case 'shareqr': return (await import('./share.js')).shareQR(ss);
+    case 'sharefile': return (await import('./share.js')).shareFile(ss);
     case 'trim': return actTrim(ss, uids);
     case 'pitch': return actPitch(ss);
     case 'category': return actCategory(ss, uids);
@@ -631,7 +703,9 @@ async function actMore(ss) {
       <div class="tile-title">Bearbeiten</div>
       <div class="tiles">${tile('rename', 'pencil', 'Umbenennen')}${tile('category', 'tag', 'Kategorie')}${tile('gain', 'bolt', gainOn ? '+12 dB aus' : '+12 dB an', gainOn ? 'on' : '')}${tile('loop', 'loop', loopOn ? 'One-Shot' : 'Loop', loopOn ? 'on' : '')}</div>
       <div class="tile-title">Audio</div>
-      <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher sparen')}${tile('wav', 'download', 'Als WAV')}${tile('delete', 'trash', 'Löschen', 'danger')}</div>`,
+      <div class="tiles">${tile('trim', 'scissors', 'Stille kürzen')}${tile('pitch', 'sparkle', 'Speicher sparen')}${tile('wav', 'download', 'Als WAV')}${tile('delete', 'trash', 'Löschen', 'danger')}</div>
+      <div class="tile-title">Teilen</div>
+      <div class="tiles">${tile('shareqr', 'qr', 'Per QR-Code')}${tile('sharefile', 'share', 'Als Kit-Datei')}</div>`,
     buttons: [{ label: 'Schließen', value: null, cls: 'ghost' }],
     onOpen: (b, close) => { $$('.tile', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
   });
@@ -748,13 +822,19 @@ async function actSort(ss, uids) {
   } catch (err) { alertDialog('Sortieren nicht möglich', esc(err.message)); }
 }
 
-async function actTrim(ss, uids) {
+export function trimAll() {
+  if (!lib.loaded || !lib.samples.length) return;
+  return actTrim(lib.samples, new Set(lib.samples.map((s) => s.uid)), true);
+}
+
+async function actTrim(ss, uids, all = false) {
   const compute = (db) => ss.map((s) => ({ s, ...trailingSilenceCut(s.pcm, s.channels, s.rate, { thresholdDb: db }) }))
     .filter((r) => !r.silent && r.frames - r.newFrames > r.s.rate * 0.02);
   let rows = compute(-60);
   const res = await modal({
-    title: 'Stille am Ende kürzen',
-    html: `<div class="form-row"><label>Als „Stille“ gilt alles leiser als</label>
+    title: all ? 'Stille am Ende kürzen – alle Samples' : 'Stille am Ende kürzen',
+    html: `<p class="small">Es wird <b>nur das Ende</b> gekürzt. Der Anfang bleibt unverändert, damit alle Samples im Sequencer im Takt bleiben.</p>
+      <div class="form-row"><label>Als „Stille“ gilt alles leiser als</label>
         <select id="trDb"><option value="-70">−70 dB (sehr vorsichtig)</option><option value="-60" selected>−60 dB (empfohlen)</option><option value="-50">−50 dB</option><option value="-40">−40 dB (aggressiv)</option></select></div>
       <div class="form-row"><label>Vorschau</label><div class="preview-list" id="trPrev"></div></div>
       <div class="muted small" id="trSum"></div>`,
@@ -766,7 +846,7 @@ async function actTrim(ss, uids) {
           ? rows.map((r) => `<div><span>${r.s.osc} ${esc(r.s.name)}</span><span class="dim">${fmtSec(r.frames / r.s.rate)} → ${fmtSec(r.newFrames / r.s.rate)}</span></div>`).join('')
           : '<div class="dim">Nichts zu kürzen – die Samples enden bereits ohne Stille.</div>';
         const saved = rows.reduce((a, r) => a + (r.frames - r.newFrames) * r.s.channels * 2, 0);
-        $('#trSum', b).textContent = rows.length ? `${rows.length} von ${ss.length} Samples · spart ${fmtMB(saved)}` : '';
+        $('#trSum', b).textContent = rows.length ? `${rows.length} von ${ss.length} Samples · spart ${fmtSec1(E.bytesToSec(saved))} (${fmtMB(saved)})` : '';
       };
       $('#trDb', b).onchange = upd; upd();
     },
