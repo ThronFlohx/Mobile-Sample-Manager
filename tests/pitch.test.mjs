@@ -27,8 +27,6 @@ assert.ok(Math.abs(peakHz(p.pcm) - 880) < 6, 'Frequenz verdoppelt: ' + peakHz(p.
 assert.equal(p.name, 'Piano Loop -48');
 assert.equal(P.pitchSemisOf(p), 12);
 assert.equal(P.e2PitchFor(12), -48);
-assert.equal(P.e2PitchFor(7), -28);
-assert.equal(P.e2PitchFor(5), -20);
 // Marker: volle Länge bleibt volle Länge, Loop bleibt Loop
 assert.equal(p.startPoint, 0);
 assert.equal(p.endPoint, p.pcm.length * 2 - 2);
@@ -37,16 +35,13 @@ assert.equal(p.oneShot, false);
 // Bytes-Schätzung stimmt
 assert.ok(Math.abs(P.pitchedBytes(E.sampleBytes(s), 12) - E.sampleBytes(p)) <= 4);
 
-// +7 HT → Faktor 1,498
-const p7 = P.pitchUpSample(s, 7, { suffix: false });
-assert.equal(p7.name, 'Piano Loop');
-assert.ok(Math.abs(p7.pcm.length - s.pcm.length / Math.pow(2, 7 / 12)) <= 2);
-assert.ok(Math.abs(peakHz(p7.pcm) - 440 * Math.pow(2, 7 / 12)) < 6);
+assert.equal(P.pitchUpSample(s, 12, { suffix: false }).name, 'Piano Loop');
 
 // Name-Suffix bei langen Namen & erneutem Pitchen
 assert.equal(P.suffixName('Very long sample name', 12), 'Very long sa -48');
-assert.equal(P.suffixName('Piano -28', 12), 'Piano -48');
-assert.equal(P.pitchSemisOf({ name: 'Vox -20' }), 5);
+assert.equal(P.suffixName('Piano -48', 12), 'Piano -48');
+assert.equal(P.pitchSemisOf({ name: 'Vox -48' }), 12);
+assert.equal(P.pitchSemisOf({ name: 'Vox -20' }), 0);
 assert.equal(P.pitchSemisOf({ name: 'Snare 2' }), 0);
 
 // Ergebnis lässt sich als .all bauen und wieder lesen

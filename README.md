@@ -13,7 +13,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Umbenennen – auch mehrere: „Snare“ → Snare 1, Snare 2 … (von oben nach unten)
 - +12 dB an/aus (Flag wie im Sample-Edit des Electribe), Loop/One-Shot, Kategorie
 - Stille am Ende kürzen (mit Vorschau & Bestätigung, einzeln oder mehrere)
-- **Speicher sparen:** Samples um eine Oktave hochpitchen (doppelt so schnell → halbe Länge). Am Electribe den Pitch des Parts auf **−48** stellen (48 Schritte = 12 Halbtöne), dann klingt es wie das Original. Alternativ +7 HT (Pitch −28, spart 33 %) oder +5 HT (Pitch −20, spart 25 %). Auch direkt beim Hinzufügen und bei der Übernahme aus dem Melodie-Cutter wählbar
+- **Speicher sparen:** Samples um eine Oktave hochpitchen (doppelt so schnell → halbe Länge). Am Electribe den Pitch des Parts auf **−48** stellen (48 Schritte = 12 Halbtöne), dann klingt es wie das Original. Bewusst nur diese eine Stufe: Die Pitch-Skala der Electribe ist nicht linear, nur −48 entspricht exakt 12 Halbtönen. Auch direkt beim Hinzufügen und bei der Übernahme aus dem Melodie-Cutter wählbar
 - Speicher-Prüfung: passt ein Sample nicht mehr in die 273 s, erscheint „Sample ist zu groß für den Speicher“ – mit Angebot, es eine Oktave höher einzufügen
 - Einzelne Samples als WAV (mehrere als ZIP) speichern
 - Rückgängig/Wiederholen, automatisches Zwischenspeichern der Sitzung

@@ -1,20 +1,16 @@
 // pitch.js — Speicher sparen durch Hochpitchen + Speicher-Prüfung.
 //
-// Idee: Ein Sample wird um n Halbtöne höher (und damit schneller/kürzer) gespeichert.
-// Auf der Electribe stellt man den Pitch des Parts anschließend um n·4 Schritte nach
-// unten (48 Schritte = 12 Halbtöne = 1 Oktave) und hört wieder das Original –
-// das Sample belegt aber nur 1/2^(n/12) des Speichers.
+// Idee: Ein Sample wird eine Oktave höher (doppelt so schnell, halbe Länge) gespeichert.
+// Auf der Electribe stellt man den Pitch des Parts anschließend auf −48 und hört wieder
+// das Original. Achtung: Die Pitch-Skala der Electribe ist NICHT linear – nur −48 entspricht
+// exakt 12 Halbtönen. Deshalb gibt es ausschließlich diese eine Stufe.
 import * as E from './e2s.js';
 import { int16ToFloatChannels, floatChannelsToInt16, resample } from './dsp.js';
 
-/** Angebotene Stufen: Halbtöne hoch → Pitch-Wert am Electribe */
-export const PITCH_STEPS = [
-  { semis: 12, e2: -48, label: '1 Oktave' },
-  { semis: 7, e2: -28, label: 'Quinte' },
-  { semis: 5, e2: -20, label: 'Quarte' },
-];
-export const STEPS_PER_SEMI = 4;
-export const e2PitchFor = (semis) => -Math.round(semis * STEPS_PER_SEMI);
+/** Einzige Stufe: +12 Halbtöne ↔ Pitch −48 am Electribe */
+export const OCTAVE = 12;
+export const E2_PITCH = -48;
+export const e2PitchFor = () => E2_PITCH;
 export const factorFor = (semis) => Math.pow(2, semis / 12);
 
 /** Erwartete Größe nach dem Hochpitchen */
@@ -26,7 +22,7 @@ export function pitchedBytes(bytes, semis, channels = 1) {
 /** Name mit Hinweis-Suffix „ -48“ versehen (passend auf 16 Zeichen gekürzt). */
 export function suffixName(name, semis) {
   const suf = String(e2PitchFor(semis));
-  const base = E.sanitizeName(name || 'Sample').replace(/\s*-(\d{1,2})$/, '').trim();
+  const base = E.sanitizeName(name || 'Sample').replace(/\s*-48$/, '').trim();
   const room = E.NAME_MAX - suf.length - 1;
   return E.sanitizeName(base.slice(0, Math.max(1, room)).trimEnd() + ' ' + suf);
 }
@@ -34,9 +30,7 @@ export function suffixName(name, semis) {
 /** Bereits hochgepitcht? (aus der Sitzung oder anhand des Namens-Suffixes) */
 export function pitchSemisOf(s) {
   if (s.pitchSemis) return s.pitchSemis;
-  const m = /\s-(\d{1,2})$/.exec(s.name || '');
-  if (m) { const steps = +m[1]; if (steps > 0 && steps <= 63 && steps % 4 === 0) return steps / STEPS_PER_SEMI; }
-  return 0;
+  return /\s-48$/.test(s.name || '') ? OCTAVE : 0;
 }
 
 /** Rohes Int16-PCM um `semis` Halbtöne hochpitchen (= schneller abspielen, mit Anti-Aliasing). */
@@ -85,5 +79,5 @@ export function tooBigHtml({ need, free, names = [], esc = (x) => x, hintPitch =
 /** <select>-Optionen für „Speicher sparen“ */
 export function pitchSelectHtml(id, selected = 0) {
   const opt = (v, t) => `<option value="${v}"${v === selected ? ' selected' : ''}>${t}</option>`;
-  return `<select id="${id}">${opt(0, 'Aus – Originaltonhöhe')}${PITCH_STEPS.map((p) => opt(p.semis, `+${p.semis} HT · am Electribe Pitch ${p.e2} · spart ${Math.round((1 - 1 / factorFor(p.semis)) * 100)} %`)).join('')}</select>`;
+  return `<select id="${id}">${opt(0, 'Aus – Originaltonhöhe')}${opt(OCTAVE, '1 Oktave höher · am Electribe Pitch −48 · spart 50 %')}</select>`;
 }

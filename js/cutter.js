@@ -788,7 +788,7 @@ async function checkFits(lanes, slots, opts) {
 
 const pitchFormHtml = (pre) => `
       <div class="form-row"><label>Speicher sparen (hochpitchen)</label>${P.pitchSelectHtml(pre + 'Pitch', 0)}</div>
-      <div class="form-row" id="${pre}SufRow" hidden>${switchRow(pre + 'Suf', 'Pitch-Hinweis an Namen hängen (z. B. „Piano -48“)', true)}</div>`;
+      <div class="form-row" id="${pre}SufRow" hidden>${switchRow(pre + 'Suf', 'Hinweis „-48“ an Namen hängen', true)}</div>`;
 const pitchFormVal = (b, pre) => ({ pitch: +$('#' + pre + 'Pitch', b).value, suffix: $('#' + pre + 'Suf', b).checked });
 
 async function laneToAll(lane) {
@@ -886,7 +886,7 @@ async function bulkToAll() {
   await afterTransfer(`${samples.length} Sample${samples.length > 1 ? "s" : ""} auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.${pitchNote(opts)}`);
 }
 
-const pitchNote = (opts) => (opts.pitch ? ` <br>Gespeichert +${opts.pitch} Halbtöne höher – am Electribe den <b>Pitch auf ${P.e2PitchFor(opts.pitch)}</b> stellen.` : '');
+const pitchNote = (opts) => (opts.pitch ? ' <br>Eine Oktave höher gespeichert – am Electribe den <b>Pitch auf −48</b> stellen.' : '');
 
 async function afterTransfer(msg) {
   const go = await modal({
