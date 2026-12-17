@@ -26,4 +26,18 @@ assert.deepEqual(O.batchNames('VeryLongSnareNameXYZ', 12, 1), Array.from({ lengt
 assert.deepEqual(O.freeSlots(lib, 501, 3), [504, 506, 507]);
 assert.deepEqual(O.freeSlots([], 420, 3), [420, 421, 501]);
 assert.equal(O.rippleMove([mk(421, 'X'), mk(501, 'Y')], new Set(['u501']), 421).map((s) => s.osc).join(), '421,501');
+// Intelligent einfügen: Platz nach vorn UND hinten, möglichst wenig Bewegung
+const lib2 = [mk(597, 'P'), mk(600, 'Q'), mk(601, 'R'), mk(602, 'S'), mk(603, 'T'), mk(610, 'U'), mk(700, 'X'), mk(701, 'Y'), mk(702, 'Z')];
+const sm = O.smartMove(lib2, new Set(['u700', 'u701', 'u702']), 600);
+assert.equal(view(sm), 'P597 Q598 R599 X600 Y601 Z602 S603 T604 U610');
+assert.equal(O.slotChanges(lib2, sm).length, 7);
+// Hinten kein Platz (Ende 999) → weicht nach vorn aus
+const lib3 = [mk(990, 'X'), mk(997, 'A'), mk(998, 'B'), mk(999, 'C')];
+assert.equal(view(O.smartMove(lib3, new Set(['u990']), 998)), 'A996 B997 X998 C999');
+// Ziel frei → nichts anderes bewegt sich
+assert.equal(view(O.smartMove(lib, new Set(['u501']), 520)), 'B502 C503 D505 E510 A520');
+// Über die Bereichsgrenze 421 | 501
+const lib4 = [mk(420, 'K'), mk(421, 'L'), mk(501, 'M'), mk(600, 'N')];
+assert.equal(view(O.smartMove(lib4, new Set(['u600']), 421)), 'K420 N421 L501 M502');
+assert.equal(O.prevUserSlot(501), 421);
 console.log('ops tests OK');

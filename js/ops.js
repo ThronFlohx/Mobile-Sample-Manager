@@ -30,6 +30,82 @@ export function rippleMove(samples, selUids, targetOsc) {
   return samples.map((s) => (assign.has(s.uid) ? withOsc(s, assign.get(s.uid)) : s)).sort(byOsc);
 }
 
+const USER_SLOTS = allUserSlots();
+const SLOT_IDX = new Map(USER_SLOTS.map((o, i) => [o, i]));
+export function prevUserSlot(osc) {
+  for (let i = osc - 1; i >= USER_SLOTS[0]; i--) if (SLOT_IDX.has(i)) return i;
+  return null;
+}
+
+/**
+ * Verdrängte Samples (in Reihenfolge) in eine Richtung „ausweichen“ lassen: Sie rücken direkt
+ * vor bzw. hinter den Block; dort liegende Samples rutschen weiter, bis eine Lücke sie aufnimmt.
+ * Gibt Map uid → Slot zurück (oder null, wenn in dieser Richtung kein Platz ist).
+ */
+function rippleDir(queueIn, occupied, startPos, step) {
+  const assign = new Map();
+  const occ = new Map(occupied);
+  const queue = [...queueIn];
+  let pos = startPos;
+  while (queue.length) {
+    if (pos == null) return null;
+    const o = occ.get(pos);
+    if (o) { occ.delete(pos); queue.push(o); }
+    assign.set(queue.shift().uid, pos);
+    pos = step(pos);
+  }
+  return assign;
+}
+
+/**
+ * "Intelligent einfügen": Auswahl ab Ziel-Slot als Block platzieren. Samples, die dort liegen,
+ * weichen nach vorn und/oder hinten zur jeweils nächsten Lücke aus – so, dass möglichst wenige
+ * andere Samples bewegt werden. Die Reihenfolge aller Samples bleibt erhalten.
+ */
+export function smartMove(samples, selUids, targetOsc) {
+  const sel = samples.filter((s) => selUids.has(s.uid)).sort(byOsc);
+  if (!sel.length) return samples;
+  const block = [];
+  let pos = firstUserSlotFrom(targetOsc);
+  for (let i = 0; i < sel.length; i++) {
+    if (pos == null) throw new Error('Ab diesem Slot gibt es nicht genug Slots für die Auswahl.');
+    block.push(pos);
+    pos = nextUserSlot(pos);
+  }
+  const blockSet = new Set(block);
+  const assign = new Map(sel.map((s, i) => [s.uid, block[i]]));
+  const others = samples.filter((s) => !selUids.has(s.uid));
+  const displaced = others.filter((s) => blockSet.has(s.osc)).sort(byOsc);
+  const occupied = new Map(others.filter((s) => !blockSet.has(s.osc)).map((s) => [s.osc, s]));
+  if (displaced.length) {
+    const before = prevUserSlot(block[0]), after = nextUserSlot(block[block.length - 1]);
+    let best = null;
+    for (let k = 0; k <= displaced.length; k++) {
+      // die ersten k weichen nach vorn aus (der höchste zuerst), der Rest nach hinten
+      const fwd = rippleDir(displaced.slice(0, k).reverse(), occupied, before, prevUserSlot);
+      if (!fwd) continue;
+      const bwd = rippleDir(displaced.slice(k), occupied, after, nextUserSlot);
+      if (!bwd) continue;
+      const moves = new Map([...fwd, ...bwd]);
+      let moved = 0, dist = 0;
+      for (const s of others) {
+        const n = moves.get(s.uid);
+        if (n != null && n !== s.osc) { moved++; dist += Math.abs(SLOT_IDX.get(n) - SLOT_IDX.get(s.osc)); }
+      }
+      if (!best || moved < best.moved || (moved === best.moved && dist < best.dist)) best = { moves, moved, dist };
+    }
+    if (!best) throw new Error('Nicht genug freie Slots, um Platz zu machen.');
+    for (const [u, o] of best.moves) assign.set(u, o);
+  }
+  return samples.map((s) => (assign.has(s.uid) ? withOsc(s, assign.get(s.uid)) : s)).sort(byOsc);
+}
+
+/** Welche Samples haben durch eine Operation ihren Slot gewechselt? */
+export function slotChanges(before, after) {
+  const old = new Map(before.map((s) => [s.uid, s.osc]));
+  return after.filter((s) => old.get(s.uid) !== s.osc).map((s) => ({ s, from: old.get(s.uid), to: s.osc }));
+}
+
 /**
  * "Tauschen": Auswahl auf Ziel-Slots legen; dortige Samples wandern auf die frei gewordenen Slots.
  */

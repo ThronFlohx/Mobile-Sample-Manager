@@ -640,36 +640,64 @@ async function actMore(ss) {
   doAction(res);
 }
 
+const MOVE_FN = { smart: O.smartMove, insert: O.rippleMove, swap: O.swapMove };
+const MOVE_DESC = {
+  smart: 'Samples am Ziel weichen zur nächsten Lücke aus – nach vorn oder hinten, wo am wenigsten bewegt werden muss.',
+  insert: 'Samples am Ziel rücken nach hinten bis zur nächsten Lücke.',
+  swap: 'Samples am Ziel wandern auf die alten Slots der Auswahl.',
+};
+
 async function actMove(ss, uids) {
   const first = ss[0].osc;
+  let result = null;
   const res = await modal({
     title: ss.length === 1 ? `„${ss[0].name}“ verschieben` : `${ss.length} Samples verschieben`,
     html: `
-      <div class="form-row"><label>Ziel-Slot (erster Slot des Blocks)</label><input type="number" id="mvSlot" value="${first}" min="19" max="999"></div>
-      <div class="form-row radio-list">
-        <label><input type="radio" name="mvMode" value="insert" checked><span>Einfügen<small>Belegte Slots rücken nach hinten bis zur nächsten Lücke.</small></span></label>
-        <label><input type="radio" name="mvMode" value="swap"><span>Tauschen<small>Samples am Ziel wandern auf die alten Slots.</small></span></label>
-      </div>
-      <div class="muted small" id="mvInfo"></div>`,
+      <div class="form-row"><label>Ziel-Slot (erster Slot des Blocks)</label>
+        <div class="slot-input"><button class="mini" data-d="-1" aria-label="Slot davor">−</button><input type="number" id="mvSlot" value="${first}" min="19" max="999" inputmode="numeric"><button class="mini" data-d="1" aria-label="Slot danach">+</button></div></div>
+      <div class="form-row"><div class="seg seg-full" id="mvMode"><button data-m="smart" class="on">Platz machen</button><button data-m="insert">Nach hinten</button><button data-m="swap">Tauschen</button></div>
+        <div class="muted small mv-desc" id="mvDesc"></div></div>
+      <div class="form-row"><label id="mvHead">Vorschau</label><div class="preview-list" id="mvPrev"></div></div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Verschieben', cls: 'primary',
-      value: (b) => ({ slot: +$('#mvSlot', b).value, mode: $('input[name=mvMode]:checked', b).value }),
+      validate: () => { if (!result || result.error) { toast(result?.error || 'Ungültiger Slot'); return false; } return true; },
+      value: () => result,
     }],
     onOpen: (b) => {
       const upd = () => {
         const v = +$('#mvSlot', b).value;
-        $('#mvInfo', b).textContent = E.isUserSlot(v) ? (ss.length > 1 ? `Belegt danach ${ss.length} Slots ab ${v} (in aktueller Reihenfolge).` : '') : 'Erlaubte Slots: 19–421 und 501–999 – es wird der nächste gültige genommen.';
+        const mode = $('#mvMode .on', b).dataset.m;
+        $('#mvDesc', b).textContent = MOVE_DESC[mode];
+        if (!v || v < 1) { result = { error: 'Bitte einen Slot eingeben' }; $('#mvPrev', b).innerHTML = '<div class="dim">Bitte einen Slot eingeben.</div>'; return; }
+        try {
+          const next = MOVE_FN[mode](lib.samples, uids, v);
+          const ch = O.slotChanges(lib.samples, next);
+          const mine = ch.filter((c) => uids.has(c.s.uid)), others = ch.filter((c) => !uids.has(c.s.uid));
+          result = { next, moved: others.length };
+          const line = (c, cls = '') => `<div class="${cls}"><span>${esc(c.s.name)}</span><span class="dim">${c.from} → <b>${c.to}</b></span></div>`;
+          const fwd = others.filter((c) => c.to < c.from).length, bwd = others.length - fwd;
+          $('#mvHead', b).textContent = others.length
+            ? `Vorschau · ${others.length} andere${others.length === 1 ? 's Sample weicht' : ' Samples weichen'} aus${fwd && bwd ? ` (${fwd} nach vorn, ${bwd} nach hinten)` : fwd ? ' (nach vorn)' : ' (nach hinten)'}`
+            : 'Vorschau · keine anderen Samples betroffen';
+          $('#mvPrev', b).innerHTML = (mine.length ? mine.map((c) => line(c, 'mv-sel')).join('') : '<div class="dim">Auswahl liegt bereits dort.</div>')
+            + others.map((c) => line(c, c.to < c.from ? 'mv-fwd' : 'mv-bwd')).join('');
+          if (!E.isUserSlot(v)) $('#mvPrev', b).insertAdjacentHTML('afterbegin', '<div class="dim">Slot ' + v + ' ist kein User-Slot – es wird der nächste gültige genommen (19–421, 501–999).</div>');
+        } catch (err) {
+          result = { error: err.message };
+          $('#mvHead', b).textContent = 'Vorschau';
+          $('#mvPrev', b).innerHTML = `<div class="dim">${esc(err.message)}</div>`;
+        }
       };
-      $('#mvSlot', b).oninput = upd; upd();
+      $('#mvSlot', b).oninput = upd;
+      $$('[data-d]', b).forEach((x) => { x.onclick = () => { const inp = $('#mvSlot', b); const v = +inp.value || first; const n = +x.dataset.d > 0 ? O.firstUserSlotFrom(v + 1) : O.prevUserSlot(v); if (n) inp.value = n; upd(); }; });
+      $$('#mvMode button', b).forEach((x) => { x.onclick = () => { $$('#mvMode button', b).forEach((y) => y.classList.toggle('on', y === x)); upd(); }; });
+      upd();
     },
   });
-  if (!res || !res.slot) return;
-  try {
-    const next = res.mode === 'swap' ? O.swapMove(lib.samples, uids, res.slot) : O.rippleMove(lib.samples, uids, res.slot);
-    commit(next, 'Verschoben');
-    requestAnimationFrame(() => scrollToUid(ss[0].uid));
-    toast('Verschoben');
-  } catch (err) { alertDialog('Verschieben nicht möglich', esc(err.message)); }
+  if (!res || !res.next) return;
+  commit(res.next, 'Verschoben');
+  requestAnimationFrame(() => scrollToUid(ss[0].uid));
+  toast(res.moved ? `Verschoben · ${res.moved} andere ausgewichen` : 'Verschoben');
 }
 
 async function actRename(ss, uids) {

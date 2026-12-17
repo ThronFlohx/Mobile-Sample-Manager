@@ -9,7 +9,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Samples abspielen (mit +12 dB-Vorschau), Mini-Wellenform, Speicheranzeige (max. ~25 MB)
 - Samples hinzufügen (WAV, MP3, M4A …) – werden automatisch ins Electribe-Format **Mono · 48 kHz · 16 Bit** umgewandelt (hochwertiges Resampling); optional Normalisieren, Stille kürzen
 - Mehrfachauswahl (Tippen, lang drücken = Bereich, Shift-Klick)
-- Neu anordnen: Drag & Drop am Griff ⋮⋮, ▲/▼, „Verschieben nach Slot …“ (Einfügen mit automatischem Nachrücken oder Tauschen), Sortieren (Name, Kategorie, Länge; optional Lücken schließen)
+- Neu anordnen: Drag & Drop am Griff ⋮⋮, ▲/▼, „Verschieben nach Slot …“ („Platz machen“: Auswahl als Block ab Ziel-Slot, dort liegende Samples weichen mit möglichst wenig Bewegung nach vorn oder hinten aus; außerdem „Nach hinten“ und „Tauschen“; mit Vorschau), Sortieren (Name, Kategorie, Länge; optional Lücken schließen)
 - Umbenennen – auch mehrere: „Snare“ → Snare 1, Snare 2 … (von oben nach unten)
 - +12 dB an/aus (Flag wie im Sample-Edit des Electribe), Loop/One-Shot, Kategorie
 - Stille am Ende kürzen (mit Vorschau & Bestätigung, einzeln oder mehrere)

@@ -5,7 +5,7 @@ import { installUnlock, stopSample } from './audio.js';
 import { $, $$ } from './ui.js';
 import { initGlass } from './glass.js';
 
-export const APP_VERSION = '1.5.0';
+export const APP_VERSION = '1.5.1';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', info: 'Info' };
 let current = 'lib';
 
