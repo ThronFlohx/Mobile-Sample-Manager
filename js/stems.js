@@ -9,7 +9,7 @@ export const MODELS = {
 export const ENGINE_MB = 15; // Rechenkern (WebAssembly), einmalig
 
 export function getOpts() {
-  const d = { on: false, model: 'scnet', noDrums: true };
+  const d = { model: 'scnet', noDrums: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { return d; }
 }
 export function setOpts(o) {
