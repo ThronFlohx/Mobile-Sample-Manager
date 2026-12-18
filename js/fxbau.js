@@ -325,9 +325,8 @@ async function layerAction(b, L, e) {
   if (!L) return;
   const T = fxType(L.type), i = proj.layers.indexOf(L);
   const d = b.dataset;
-  if (b.closest('.fx-voice')) {
-    const res = voiceClick(b, L.v, layerPage.get(L.id) || 'src');
-    if (!res) return;
+  const res = b.closest('.fx-voice') ? voiceClick(b, L.v, layerPage.get(L.id) || 'src') : null;
+  if (res) { // Knöpfe des Klang-Racks; alles andere darin (Art, eigene Regler) läuft unten weiter
     layerPage.set(L.id, res.page);
     if (res.nav) { view(); return; }
     L.v = res.v;
