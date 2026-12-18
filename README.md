@@ -32,6 +32,10 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Samples anhören, einzelne auswählen oder **alle importieren** – sie landen auf den nächsten freien Slots deiner `.all` (mit Speicherprüfung)
 - Posten mit beliebig vielen Samples (z. B. ganze Drumkits): vom Gerät (WAV/MP3 …, automatisch Mono 48 kHz), aus der eigenen `.all` oder aus dem Melodie-Cutter. Auch direkt über Auswahl → Mehr → „Im Sample Hub“ bzw. im Cutter „Im Sample Hub teilen“
 - Suche nach Name und Beschreibung, eigene Posts löschen
+- **Patterns teilen:** Beim Posten „Pattern“ wählen (aus der eigenen Pattern-Sicherung oder als `.e2spat`/`.e2sallpat`-Datei, bei einer Bank wird ein Pattern ausgewählt). Pflichtangabe **Firmware**: Stock Firmware, Hacktribe, Blechtribe oder Hacktribe + Blechtribe. Optional werden die **verwendeten Samples mitgeliefert** – nur die, auf die das Pattern zeigt (User-Slots ab 501; Samples auf Werks-Slots 19–421 nur auf Wunsch)
+- **Pattern laden:** Die mitgelieferten Samples werden in die eigene `.all` eingefügt (Start-Slot wählbar, schon vorhandene identische Samples werden wiederverwendet). Danach schreibt die App die Slot-Nummern im Pattern auf die neuen Slots um und bietet es als `.e2spat` zum Download an – auf der Electribe zeigen alle Parts auf die richtigen Samples, egal auf welchen Slots sie beim Uploader lagen. Anschließend die `.all` speichern und beides auf die SD-Karte
+- **Sortieren & filtern:** Neu → Alt, Alt → Neu, Meiste Likes; nur Samples oder nur Patterns; Patterns nach Firmware
+- **Likes:** Herz unter jedem Post. Anonym über den Hub-Schlüssel (gleiche Kennung auf allen Geräten mit demselben Schlüssel), ein Like pro Schlüssel und Post
 - **Hub-Schlüssel** (Schlüssel-Symbol im Hub): Daran erkennt die App die eigenen Posts. Wird er auf einem neuen Handy, in einem anderen Browser oder nach dem Löschen der App-Daten eingegeben, lassen sich die eigenen Posts dort wieder löschen. Technisch: Post-ID = Zufall + HMAC(Schlüssel, Zufall), Lösch-Token = HMAC(Schlüssel, ID); der Server speichert nur einen Hash des Tokens
 - **Verlustfreie Kompression:** Jedes Sample wird vor dem Hochladen bitgenau komprimiert (eigener Codec nach dem FLAC-Prinzip: Vorhersage + Rice-Codierung). Typisch 30–60 % kleiner, Drums oft noch mehr, ohne jeden Qualitätsverlust. Marker, Loop, Kategorie und +12 dB bleiben erhalten
 - Jedes Sample liegt als eigene Datei im Speicher: Beim Anhören wird nur dieses eine Sample geladen, das spart Datenvolumen
@@ -75,6 +79,7 @@ Der Hub braucht einen Online-Speicher. Die App nutzt dafür [Supabase](https://s
 
 1. Auf supabase.com ein Konto und ein neues Projekt anlegen (Region z. B. Frankfurt).
 2. Im Projekt **SQL Editor** öffnen, den Inhalt von [`supabase/setup.sql`](supabase/setup.sql) einfügen und **Run** klicken. Das legt die Tabelle, den Speicher-Bucket „kits“ und die Zugriffsregeln an.
+   **Update:** Bei neuen Hub-Funktionen (z. B. Patterns und Likes ab v1.14) die aktuelle `setup.sql` einfach noch einmal komplett ausführen – das Skript ändert nur, was fehlt, bestehende Posts bleiben erhalten. Bis dahin läuft der Hub ohne Patterns und Likes weiter.
 3. Oben im Projekt auf **Connect** (oder **Project Settings → Data API / API Keys**): die „Project URL“ und den **Publishable key** (`sb_publishable_…`, alternativ der alte „anon public“-Key `eyJ…`) in [`js/hub-config.js`](js/hub-config.js) eintragen und nach `main` pushen. **Niemals** den „Secret key“ bzw. „service_role“ eintragen.
 
 **Nicht einschlafen lassen:** Kostenlose Supabase-Projekte pausieren nach 7 Tagen ohne Datenbank-Zugriffe. Der Workflow [`keepalive.yml`](.github/workflows/keepalive.yml) („Sample Hub wach halten“) greift deshalb alle 3 Tage automatisch auf die Datenbank zu (Skript `scripts/keepalive.mjs`, schreibt über die Funktion `keepalive()` aus `setup.sql` einen Zeitstempel). Schlägt das fehl, schickt GitHub dir eine E-Mail – dann im Supabase-Dashboard „Restore project“ klicken.
@@ -98,7 +103,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen, Duplikate).
 - `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
 - `js/state.js` – Bibliothek, Rückgängig, Speichern/Wiederherstellen (IndexedDB).
-- `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus ein Ordner im Bucket `kits` mit einer `.msz`-Datei pro Sample.
+- `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus ein Ordner im Bucket `kits` mit einer `.msz`-Datei pro Sample. Pattern-Posts haben zusätzlich `pattern.e2spat` im Ordner und die Spalte `pattern` (Name, BPM, Takte, Firmware, Parts mit Slot und Sample-Index). Likes liegen in der Tabelle `likes` und werden nur über die Funktionen `like_post`/`my_likes` geändert bzw. gelesen.
 - `js/codec.js` – verlustfreier Audio-Codec (feste Prädiktoren + LPC bis Ordnung 16, Rice-Codierung, Kopf per Deflate) für das `.msz`-Format
 - `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.

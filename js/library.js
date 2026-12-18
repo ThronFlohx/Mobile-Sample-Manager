@@ -293,7 +293,7 @@ export function addSampleObjects(samples) {
  * Fremde Samples einfügen (zweite .all, Teilen-Empfang). Mit Speicherprüfung.
  * at = Ziel-Slot → dort einfügen und Platz machen; sonst nächste freie Slots.
  */
-export async function insertSamples(list, { at = null, label, exact = false } = {}) {
+export async function insertSamples(list, { at = null, label, exact = false, slots: wanted = null } = {}) {
   ensureLibrary();
   if (!list.length) return false;
   const need = list.reduce((a, s) => a + E.sampleBytes(s), 0);
@@ -305,7 +305,9 @@ export async function insertSamples(list, { at = null, label, exact = false } = 
   }
   const used = new Set(lib.samples.map((s) => s.osc));
   const own = exact && at == null && new Set(list.map((s) => s.osc)).size === list.length && list.every((s) => E.isUserSlot(s.osc) && !used.has(s.osc));
-  const slots = own ? list.map((s) => s.osc) : O.freeSlots(lib.samples, at ?? O.firstFreeSlot(lib.samples) ?? 501, list.length);
+  // slots: genau diese (freien) Ziel-Slots verwenden, z. B. für ein Pattern aus dem Sample Hub
+  const exactOk = wanted && wanted.length === list.length && new Set(wanted).size === wanted.length && wanted.every((o) => E.isUserSlot(o) && !used.has(o));
+  const slots = exactOk ? wanted : own ? list.map((s) => s.osc) : O.freeSlots(lib.samples, at ?? O.firstFreeSlot(lib.samples) ?? 501, list.length);
   const fallback = slots.length < list.length ? O.freeSlots(lib.samples, 19, list.length) : slots;
   if (fallback.length < list.length) { await alertDialog('Kein Platz', 'Es gibt nicht genug freie Slots.'); return false; }
   const fresh = list.map((s, i) => ({ ...s, uid: E.newUid(), osc: fallback[i] }));

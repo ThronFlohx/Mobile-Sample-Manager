@@ -1340,3 +1340,63 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 .hb-ovl.mono .hb-ovltrack .t1 { background: var(--c); }
 .hb-ovltrack .cut { top: 0; bottom: 0; width: 3px; height: auto; margin-left: -1px; padding: 0; border-radius: 2px; background: var(--red, #ff5a52); box-shadow: 0 0 8px var(--red, #ff5a52); }
 .hb-ovl.mono .hb-loophead span { color: var(--label2); }
+
+/* Sample Hub: Pattern-Posts, Firmware, Sortieren */
+.post-pat { margin: 4px 0 10px; padding: 12px; border-radius: 16px; background: linear-gradient(160deg, rgba(77, 141, 255, 0.12), rgba(77, 141, 255, 0.03)); box-shadow: inset 0 0 0 1px rgba(77, 141, 255, 0.22); }
+.post-pat-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.post-pat-head > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.post-pat-head b { font-size: 15.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.post-pat-head small { font-size: 12.5px; color: var(--label2); }
+.post-pat-ic { flex: none; width: 38px; height: 38px; border-radius: 12px; display: grid; place-items: center; background: linear-gradient(135deg, #4d8dff, #7a5cff); color: #fff; box-shadow: 0 6px 16px rgba(77, 141, 255, 0.35); }
+.post-pat-ic .i { width: 20px; height: 20px; }
+.post-pads { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; padding: 8px; border-radius: 12px; background: linear-gradient(180deg, #1a1c22, #111216); }
+.post-pads span { position: relative; aspect-ratio: 1; border-radius: 6px; background: linear-gradient(180deg, #2a2c33, #202227); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07); }
+.post-pads span em { position: absolute; left: 3px; top: 2px; font-style: normal; font-size: 8.5px; font-weight: 700; color: rgba(255, 255, 255, 0.3); }
+.post-pads span.on { background: radial-gradient(circle at 50% 40%, #8fb5ff, #4d8dff); box-shadow: 0 0 10px rgba(77, 141, 255, 0.55); }
+.post-pads span.on em { color: rgba(0, 0, 0, 0.5); }
+.post-pads span.smp::after { content: ""; position: absolute; right: 4px; bottom: 4px; width: 6px; height: 6px; border-radius: 50%; background: #ffd60a; box-shadow: 0 0 6px #ffd60a; }
+.post-pat-leg { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; font-size: 11.5px; color: var(--label2); }
+.post-pat-leg span { display: inline-flex; align-items: center; gap: 5px; }
+.post-pat-leg i { width: 9px; height: 9px; border-radius: 3px; }
+.post-pat-leg i.on { background: #4d8dff; }
+.post-pat-leg i.smp { border-radius: 50%; background: #ffd60a; }
+.fw-tag { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; background: var(--fill2); color: var(--label2); }
+.fw-tag.custom { background: rgba(255, 165, 61, 0.16); color: #ffb35c; box-shadow: inset 0 0 0 1px rgba(255, 165, 61, 0.35); }
+.hc-pat { padding: 14px; margin-bottom: 12px; }
+.hc-pat .post-pat-head .icon-btn { flex: none; }
+.fw-pick { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.fw-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--fill2); text-align: left; color: inherit; border: 0; font: inherit; }
+.fw-pick button b { font-size: 14.5px; }
+.fw-pick button small { font-size: 11.5px; color: var(--label2); }
+.fw-pick button.on { background: linear-gradient(135deg, rgba(77, 141, 255, 0.35), rgba(122, 92, 255, 0.3)); box-shadow: inset 0 0 0 1.5px #6d9cff; }
+.fw-need { color: var(--orange); margin-top: 8px; }
+.link-btn { border: 0; background: none; padding: 0; font: inherit; color: var(--accent); font-weight: 650; text-decoration: underline; }
+.pat-plan { list-style: none; margin: 6px 0 4px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pat-plan li { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: var(--fill2); }
+.pat-plan li > div { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pat-plan li b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pat-plan li small { font-size: 11.5px; color: var(--label2); }
+.pp-slot { flex: none; display: inline-flex; align-items: center; gap: 3px; padding: 4px 9px; border-radius: 9px; font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; background: linear-gradient(135deg, var(--accent), var(--accent2)); color: #fff; }
+.pp-slot .i { width: 13px; height: 13px; }
+.pp-slot.same { background: rgba(52, 215, 123, 0.18); color: #5be39a; }
+.pp-slot.bad { background: rgba(255, 90, 82, 0.18); color: #ff7a73; }
+.pat-pick { max-height: 46vh; overflow: auto; margin-top: 10px; }
+.pat-pick .cell span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compose-add { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.compose-add .tile span { font-size: 12.5px; }
+.compose-list .sub .i { width: 12px; height: 12px; vertical-align: -2px; margin-right: 3px; color: #6d9cff; }
+.hub-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: -4px 0 12px; }
+.hub-chips[hidden] { display: none; }
+.hub-chip { display: inline-flex; align-items: center; gap: 5px; padding: 6px 10px 6px 12px; border-radius: 999px; border: 0; font: inherit; font-size: 13px; font-weight: 600; color: #cfe0ff; background: rgba(77, 141, 255, 0.18); box-shadow: inset 0 0 0 1px rgba(77, 141, 255, 0.35); }
+.hub-chip .i { width: 13px; height: 13px; }
+#hubSort { position: relative; }
+#hubSort .dot { position: absolute; top: 7px; right: 7px; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 2px var(--bg, #000); }
+.seg-wrap { flex-wrap: wrap; border-radius: 16px; }
+.seg-wrap button { flex: 1 0 30%; }
+.like-btn { margin-right: auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px 7px 10px; border-radius: 999px; border: 0; font: inherit; font-size: 14px; font-weight: 650; color: var(--label2); background: var(--fill2); font-variant-numeric: tabular-nums; transition: transform 0.2s var(--spring), background 0.2s, color 0.2s; }
+.like-btn .i { width: 18px; height: 18px; transition: fill 0.2s; }
+.like-btn.on { color: #ff5a7a; background: rgba(255, 90, 122, 0.15); }
+.like-btn.on .i { fill: #ff5a7a; stroke: #ff5a7a; }
+.like-btn.pop .i { animation: likePop 0.45s var(--spring); }
+@keyframes likePop { 0% { transform: scale(1); } 40% { transform: scale(1.35); } 100% { transform: scale(1); } }
+.like-btn:active { transform: scale(0.92); }

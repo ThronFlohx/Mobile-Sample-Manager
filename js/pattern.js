@@ -129,3 +129,59 @@ export function relink(links, fromUids, toUid) {
   for (const [k, v] of Object.entries(links)) out[k] = from.has(v) ? toUid : v;
   return out;
 }
+
+// ---------------------------------------------------------------- Einzelnes Pattern teilen (Sample Hub)
+// Header einer einzelnen Pattern-Datei (.e2spat, 256 Byte): „KORG“, Gerätename ab 0x10, 01 00 00 00 ab 0x20,
+// Rest 0xFF – Aufbau wie in der MIT-lizenzierten Bibliothek e2s-tools (buildPatternFileHeader).
+export function patternFileHeader(device = 'e2sampler') {
+  const h = new Uint8Array(WRAP_HEADER).fill(0);
+  'KORG'.split('').forEach((c, i) => { h[i] = c.charCodeAt(0); });
+  device.slice(0, 16).split('').forEach((c, i) => { h[16 + i] = c.charCodeAt(0); });
+  h.set([1, 0, 0, 0], 32);
+  h.fill(0xff, 36);
+  return h;
+}
+
+/** Ein Pattern aus einer geladenen Datei herauslösen → { raw (16384 Byte), header (256 Byte oder null) } */
+export function extractPattern(pat, index = 0) {
+  const u8 = pat.bytes;
+  if (pat.kind === 'bank') return { raw: u8.slice(BANK_HEADER + index * RAW_SIZE, BANK_HEADER + (index + 1) * RAW_SIZE), header: null };
+  if (u8.length === WRAP_HEADER + RAW_SIZE) return { raw: u8.slice(WRAP_HEADER), header: u8.slice(0, WRAP_HEADER) };
+  return { raw: u8.slice(0, RAW_SIZE), header: null };
+}
+
+/** Einzelne Pattern-Datei zusammensetzen (Header + Daten) */
+export function wrapPattern(raw, header = null) {
+  const out = new Uint8Array(WRAP_HEADER + RAW_SIZE);
+  out.set(header && header.length === WRAP_HEADER ? header : patternFileHeader(), 0);
+  out.set(raw.subarray(0, RAW_SIZE), WRAP_HEADER);
+  return out;
+}
+
+const STEP_OFFSET = 0x30, STEP_SIZE = 12, STEP_COUNT = 64;
+/** Eckdaten eines rohen Patterns: Name, Tempo, Länge, pro Part OSC-Wert und Anzahl gesetzter Steps */
+export function rawPatternInfo(raw) {
+  let name = '';
+  for (let i = 0; i < 16; i++) { const c = raw[NAME_OFFSET + i]; if (!c) break; name += String.fromCharCode(c); }
+  const parts = [];
+  for (let part = 0; part < PART_COUNT; part++) {
+    const b = PARTS_OFFSET + part * PART_SIZE;
+    let steps = 0;
+    for (let s = 0; s < STEP_COUNT; s++) if (raw[b + STEP_OFFSET + s * STEP_SIZE]) steps++;
+    parts.push({ part, val: u16(raw, b + OSC_OFFSET), steps });
+  }
+  const tempo = u16(raw, 0x22) / 10;
+  return { name: name.trim(), bpm: tempo >= 20 && tempo <= 300 ? tempo : null, bars: (raw[0x25] & 3) + 1, parts };
+}
+
+/** Part-Verweise umschreiben: map = Map(alte OSC → neue OSC), offset wie in detectOffset */
+export function remapRawPattern(raw, offset, map) {
+  const out = new Uint8Array(raw);
+  let changed = 0;
+  for (let part = 0; part < PART_COUNT; part++) {
+    const o = PARTS_OFFSET + part * PART_SIZE + OSC_OFFSET;
+    const osc = u16(out, o) + offset;
+    if (map.has(osc) && map.get(osc) !== osc) { setU16(out, o, map.get(osc) - offset); changed++; }
+  }
+  return { bytes: out, changed };
+}
