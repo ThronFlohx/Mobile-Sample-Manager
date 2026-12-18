@@ -84,6 +84,17 @@ Eigener Tab für Hardtekk-Kicks: **Top-Kick** (Anschlag) und **Kickbass** werden
 - **Abstimmen:** Wellenformen übereinander, Spektrum mit Grundton/Übergabe, Messwerte (Spitze, RMS, Crest, Sub-Anteil, gemessener Ton) und Prüfungen (Stimmung, Platz, Sub, Phase)
 - **Export:** Top-Kick, Kickbass, Bass-Note (für Rollbass-Muster), Zusammen, Loop (1 Takt mit Muster) – in die `.all` (Kategorie Kick) oder als WAV; „Meine Kicks“ speichert Einstellungen
 
+### Melodie summen
+
+Eigener Tab: eine Melodie übers Handymikrofon einsummen oder einsingen und daraus ein Sample machen.
+
+- **Aufnehmen:** Tempo einstellen, Metronom mit Vorzählen (0–2 Takte), summen bis Stopp; die Töne erscheinen live
+- **Automatische Korrektur:** Tonhöhe per YIN, Anschleifen/Vibrato/Oktavfehler geglättet, Gesamtverstimmung ausgeglichen, Tonart erkannt (umstellbar), Töne in die Tonart, Anfänge/Längen ins Raster (1/8, 1/16, Triolen), Versatz für Latenz
+- **Bearbeiten:** Töne antippen und hoch/runter ziehen, Halbton/Oktave, Löschen, ganze Melodie transponieren, Rückgängig, Original-Aufnahme zum Vergleich
+- **Zuschneiden:** 1/2/4/8 Takte, Fenster tippen/schieben oder „Beste Stelle“, nahtloser Loop
+- **50 Klänge** in 8 Gruppen (Rave & Hardtekk, Synth-Leads, Bass, Tasten, Zupfen & Saiten, Flächen & Chor, Bläser & Flöten, Glocken & Mallets) + Feinschliff (Oktave, Hell, Länge, Echo, Hall, Tempo)
+- **Export:** in die `.all` (Loop, Kategorie Phrase) oder als WAV
+
 ## Benutzung
 
 1. Am Electribe im Data-Utility-Menü **Export All Samples** auf die SD-Karte → `e2sSample.all`.
@@ -137,6 +148,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/stems.js`, `js/stems-worker.js` – Stem-Splitter: SCNet bzw. SCNet-large (Tong et al., ICASSP 2024; Gewichte MIT, [starrytong/SCNet](https://github.com/starrytong/SCNet)) als ONNX mit int8-Gewichten von [huggingface.co/audiojs](https://huggingface.co/audiojs) in `models/` – umgebaut auf kürzere Stücke (SCNet 120 statt 476 STFT-Frames, SCNet-large 96; nur feste Formen und die Fourier-Matrizen über die Zeit neu berechnet, Gewichte unverändert). Das senkt den Speicherbedarf von über 1,3 GB auf ≈ 0,4 bzw. 0,8 GB im Rechenkern bei ≈ 0,3 dB weniger SDR (geprüft auf MUSDB18-Ausschnitten). Der Worker wird nach jedem Song beendet, damit der Browser den Speicher wieder freigibt; ausgeführt mit [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT, CPU/WebAssembly) in `js/vendor/ort/`. STFT/iSTFT, Segmentierung und Überblendung wie `demix()` aus ZFTurbo/Music-Source-Separation-Training (MIT) in der Fassung von [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). Music = Mix − Vocals (− Drums). Modell und Rechenkern liegen dauerhaft im Cache `msm-models`. Für mehrere Prozessorkerne (SharedArrayBuffer) setzt der Service Worker COOP/COEP-Header (Cross-Origin-Isolation).
 - `js/fxsynth.js`, `js/fxvoice.js`, `js/fxbuild.js`, `js/fx-worker.js`, `js/fxcore.js`, `js/fx.js`, `js/fxbau.js`, `js/fxui.js`, `js/knob.js` – FX-Generator (Klangweg mit 7 Stationen in `fxvoice.js`, Signalweg-Rack in `fxui.js`, Drehregler in `knob.js`): eigene DSP in reinem JS (48 kHz mono: SVF- und Kaskaden-Filter mit Resonanz für die 303, PolyBLEP-Oszillatoren, PWM, Chorus, modale Metall-Synthese, Formanten, Rauschen, Sättigung, Freeverb, Band-Echo; Geräte-Nachbildung mit Sample-&-Hold, Bit-Reduktion, Leiern und Knistern). Jede Variante ist ein „Rezept“ aus Typ, 32 Zufalls-Genen und Reglern – deterministisch, daher live neu berechenbar und mutierbar. Der Baukasten (`fxbuild.js`) legt Spuren im 16tel-Raster an, mischt sie und schickt den Mix durch die Effektkette; im Loop-Modus läuft die Kette zweimal hintereinander, damit Hall und Echo nahtlos über die Naht klingen. Gerechnet wird im Worker, mit Spuren-Cache – beim Drehen wird nur die geänderte Spur neu berechnet.
 - `js/kicksynth.js`, `js/kick-worker.js`, `js/kick.js` – Kick-Builder: Biquad-EQ (RBJ), Linkwitz-Riley-Weichen, 4× überabgetastete Verzerrer/Clipper (linearphasiger FIR, Verzögerung ausgeglichen), Feed-Forward-Kompressor mit weichem Knie, Limiter mit 1,5 ms Vorausschau, Transient-Former, Analyse (FFT-Spektrum, RMS, Crest, Sub-Anteil, Grundton über Nulldurchgänge). Gerechnet im Worker, Tests in `tests/kick.test.mjs`.
+- `js/humcore.js`, `js/humsynth.js`, `js/hum.js`, `js/hum-worker.js`, `js/hum-rec.js` – Melodie summen: Mikrofon per AudioWorklet, YIN-Tonhöhe (auf ~16 kHz heruntergerechnet, schritthaltend), Noten-Segmentierung (Pausen, Tonsprünge, neue Anschläge), Stimmungsausgleich, Tonart nach Krumhansl-Profilen, Quantisierung; Klangerzeuger mit PolyBLEP-Oszillatoren, Supersaw, Zustandsvariablen-Filter, FM, Karplus-Strong, Additiv, Formant, Chorus, Echo, Hall. Tests in `tests/hum.test.mjs`.
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
 

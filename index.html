@@ -73,6 +73,7 @@
       <symbol id="i-hub" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><circle cx="5" cy="6" r="2"/><circle cx="19" cy="6" r="2"/><circle cx="5" cy="18" r="2"/><circle cx="19" cy="18" r="2"/><path d="M6.6 7.2l3 2.6M17.4 7.2l-3 2.6M6.6 16.8l3-2.6M17.4 16.8l-3-2.6"/></symbol>
       <symbol id="i-select" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12.3l2.8 2.8L16.5 9.5"/></symbol>
       <symbol id="i-book" viewBox="0 0 24 24"><path d="M5 5.5A2.5 2.5 0 0 1 7.5 3H19v14.5H7.5A2.5 2.5 0 0 0 5 20z"/><path d="M5 20a1.5 1.5 0 0 0 1.5 1.5H19v-4"/><path d="M9 7.5h6M9 11h4"/></symbol>
+      <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3M8.5 21h7"/></symbol>
       <symbol id="i-kick" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3.2"/><path d="M12 3.5v2.3M12 18.2v2.3M3.5 12h2.3M18.2 12h2.3"/></symbol>
       <symbol id="i-bass" viewBox="0 0 24 24"><path d="M2.5 12c1.6-5.5 3.2-5.5 4.8 0s3.2 5.5 4.8 0 3.2-5.5 4.8 0 3.2 5.5 4.6 0"/></symbol>
       <symbol id="i-snare" viewBox="0 0 24 24"><ellipse cx="12" cy="10" rx="8" ry="2.8"/><path d="M4 10v6.5c0 1.6 3.6 2.9 8 2.9s8-1.3 8-2.9V10"/><path d="M6.5 3.5l4 4.5M17.5 3.5l-4 4.5"/></symbol>
@@ -257,6 +258,7 @@
     <!-- ============================== INFO ============================== -->
     <section class="tab" id="tab-fx" aria-label="FX-Generator"></section>
     <section class="tab" id="tab-kick" aria-label="Kick-Builder"></section>
+    <section class="tab" id="tab-hum" aria-label="Melodie summen"></section>
     <section class="tab" id="tab-hub" aria-label="Sample Hub"></section>
     <input type="file" id="fileHub" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
@@ -348,6 +350,18 @@
         </details>
 
         <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-mic"/></svg></span><span class="acc-t"><b>Melodie summen</b><small>Einsummen, korrigieren, Klang drauf</small></span></summary>
+          <dl class="kv">
+            <dt>Aufnehmen</dt><dd>Tempo einstellen, Aufnehmen drücken: Das Metronom zählt einen Takt (oder zwei, oder gar nicht) vor, dann summst oder singst du, so lange du willst – bis Stopp. Die Töne erscheinen schon beim Singen. Mit Kopfhörern landet das Klicken nicht im Mikrofon, es geht aber auch ohne. Deutliche Anfänge („da“, „du“, „na“) werden besser getrennt. Höchstens 3 Minuten.</dd>
+            <dt>Automatisch korrigiert</dt><dd>Die Tonhöhe wird erkannt, Anschleifen und Vibrato werden geglättet. Singst du insgesamt etwas zu hoch oder zu tief, wird das ausgeglichen. Die Tonart wird erkannt; Töne außerhalb rücken auf den nächsten passenden Ton (umstellbar auf Chromatisch oder eine feste Tonart). Anfänge und Längen rasten im Raster ein (1/8, 1/16 oder Triolen). Liegt alles einen Tick zu spät, hilft der Regler „Versatz“.</dd>
+            <dt>Noten bearbeiten</dt><dd>Einen Ton antippen und hoch oder runter ziehen – beim Ziehen hörst du den Ton. Darunter: Halbton und Oktave hoch/runter, Löschen. Ohne Auswahl verschieben die Knöpfe die ganze Melodie. ↶ macht Änderungen rückgängig. Zum Vergleich lässt sich die Original-Aufnahme abspielen.</dd>
+            <dt>Zuschneiden</dt><dd>1, 2, 4 oder 8 Takte. In die Noten tippen setzt das Fenster auf diesen Takt, die Pfeile schieben es, „Beste Stelle“ sucht den Ausschnitt mit der meisten Melodie. Der Ausschnitt wird als nahtloser Loop gerechnet.</dd>
+            <dt>50 Klänge</dt><dd>Rave &amp; Hardtekk (Hardtekk-Lead, Hoover, Rave-Stab, Acid, Schreier, Laser, Gabba, Tekk-Pfeife, Supersaw-Wand, Tekk-Pluck), Synth-Leads, Bass, Tasten (Klavier, E-Piano, Orgel …), Zupfen &amp; Saiten (Gitarre, Harfe, Kalimba …), Flächen &amp; Chor, Bläser &amp; Flöten, Glocken &amp; Mallets. Antippen spielt sofort. Feinschliff: Oktave, Hell, Länge, Echo, Hall, Tempo.</dd>
+            <dt>Export</dt><dd>In die .all als Loop (Kategorie Phrase) oder als WAV, Mono 48 kHz. Die Melodie wird im eingestellten Tempo gerechnet – auf dem Electribe im selben Tempo abspielen. Alles wird auf dem Gerät berechnet, die Aufnahme verlässt das Handy nicht.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
           <summary><span class="acc-ic"><svg class="i"><use href="#i-hub"/></svg></span><span class="acc-t"><b>Sample Hub</b><small>Samples mit der Community teilen</small></span></summary>
           <dl class="kv">
             <dt>Stöbern</dt><dd>▶ zum Anhören, Samples antippen zum Auswählen, dann „importieren“ – oder „Alle importieren“. Sie landen auf den nächsten freien Slots.</dd>
@@ -419,6 +433,7 @@
     <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
     <button data-tab="fx"><svg class="i"><use href="#i-bolt"/></svg>FX</button>
     <button data-tab="kick"><svg class="i"><use href="#i-kick"/></svg>Kick</button>
+    <button data-tab="hum"><svg class="i"><use href="#i-mic"/></svg>Summen</button>
     <button data-tab="hub"><svg class="i"><use href="#i-hub"/></svg>Hub</button>
     <button data-tab="guide"><svg class="i"><use href="#i-book"/></svg>Handbuch</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>

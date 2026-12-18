@@ -5,7 +5,7 @@
   "type": "module",
   "description": "Web-App (PWA) für den Korg Electribe 2 Sampler: e2sSample.all bearbeiten, Loops schneiden & time-stretchen.",
   "scripts": {
-    "test": "node tests/e2s.test.mjs && node tests/ops.test.mjs && node tests/dsp.test.mjs && node tests/pitch.test.mjs && node tests/pattern.test.mjs && node tests/codec.test.mjs && node tests/handbuch.test.mjs && node tests/fxsynth.test.mjs && node tests/fxbuild.test.mjs && node tests/kick.test.mjs",
+    "test": "node tests/e2s.test.mjs && node tests/ops.test.mjs && node tests/dsp.test.mjs && node tests/pitch.test.mjs && node tests/pattern.test.mjs && node tests/codec.test.mjs && node tests/handbuch.test.mjs && node tests/fxsynth.test.mjs && node tests/fxbuild.test.mjs && node tests/kick.test.mjs && node tests/hum.test.mjs",
     "start": "python3 -m http.server 8000"
   }
 }
