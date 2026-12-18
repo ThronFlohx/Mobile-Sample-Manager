@@ -228,7 +228,12 @@ async function nextStem() {
     const [vox, mus] = await resampleHQ([r.vocals, r.music], 44100, 48000);
     addStemLanes(job.src, { vocals: vox, music: mus }, o.noDrums);
   } catch (e) {
-    if (!e.cancelled) alertDialog('Stems trennen fehlgeschlagen', esc(e.message || String(e)) + '<br><br><span class="muted small">Das Original bleibt erhalten. Tipp: Bei sehr langen Songs reicht der Speicher manchmal nicht – dann den Song vorher kürzen.</span>');
+    if (!e.cancelled) {
+      const tip = e.download || /fetch|network|Download/i.test(e.message || '')
+        ? 'Das Original bleibt erhalten. Prüfe die Internetverbindung und versuch es nochmal – nach dem ersten erfolgreichen Download geht es auch offline.'
+        : 'Das Original bleibt erhalten. Meist reicht der Arbeitsspeicher des Geräts nicht – andere Apps/Tabs schließen und nochmal versuchen.';
+      alertDialog('Stems trennen fehlgeschlagen', esc(e.message || String(e)) + `<br><br><span class="muted small">${tip}</span>`);
+    }
     else toast('Stem-Trennung abgebrochen');
   }
   nextStem();

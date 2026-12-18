@@ -42,7 +42,7 @@ export function split(channels, { model = 'scnet', drums = true, onProgress = ()
       const d = e.data;
       if (d.type === 'progress') onProgress(d);
       else if (d.type === 'done') { finish(); resolve(d); }
-      else if (d.type === 'error') { finish(); reject(Object.assign(new Error(d.message), { cancelled: d.message === 'abgebrochen' })); }
+      else if (d.type === 'error') { finish(); reject(Object.assign(new Error(d.message), { cancelled: d.message === 'abgebrochen', download: !!d.download })); }
     };
     const fail = (e) => { finish(); worker = null; reject(new Error(e.message || 'Der Stem-Splitter ist abgestürzt (zu wenig Speicher?)')); };
     const finish = () => { done = true; w.removeEventListener('message', on); w.removeEventListener('error', fail); };

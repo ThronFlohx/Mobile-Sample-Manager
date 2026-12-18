@@ -92,7 +92,7 @@ async function cachedBytes(url, size, onProgress) {
   const hit = cache && (await cache.match(url));
   if (hit) { onProgress(1); return new Uint8Array(await hit.arrayBuffer()); }
   const res = await fetch(url);
-  if (!res.ok) throw new Error(`Download fehlgeschlagen (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(`Download des KI-Modells fehlgeschlagen (${res.status}${res.status === 404 ? ': Datei nicht auf dem Server' : ''})`), { download: true });
   const total = +res.headers.get('content-length') || size;
   let buf;
   if (!res.body) buf = new Uint8Array(await res.arrayBuffer());
@@ -243,6 +243,6 @@ self.onmessage = async (e) => {
     const r = await separate(d);
     self.postMessage({ type: 'done', ...r, device }, [r.vocals.buffer, r.music.buffer]);
   } catch (err) {
-    self.postMessage({ type: 'error', message: err?.message || String(err) });
+    self.postMessage({ type: 'error', message: err?.message || String(err), download: !!err?.download });
   }
 };

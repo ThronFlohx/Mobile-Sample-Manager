@@ -30,7 +30,9 @@ jobs:
       - name: Seite zusammenstellen
         run: |
           mkdir _site
-          cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons _site/
+          cp -r index.html manifest.webmanifest sw.js .nojekyll css js icons assets models _site/
+      - name: Prüfen, ob alle Dateien der App mit veröffentlicht werden
+        run: node scripts/check-site.mjs _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
