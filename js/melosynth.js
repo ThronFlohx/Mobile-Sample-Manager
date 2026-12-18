@@ -1,6 +1,6 @@
-// melosynth.js — Klangerzeuger des Melo-Builders: 126 Instrumente für Hardtekk (Fasching, Rave, Emotional, Stabs, Bass, Arps …).
+// melosynth.js — Klangerzeuger des Melo-Builders: 142 Instrumente für Hardtekk (Fasching, Rave, Emotional, Stabs, Bass, Arps, Kirmes …).
 // Engines: Analog (PolyBLEP, Supersaw, Zustandsvariablen-Filter), FM, gezupfte Saite (Karplus-Strong), Additiv, Formant (Stimmen,
-// Kazoo, Tröten), Atem (Flöten). Pro Note: Anschlag, Slide, Hochziehen, Abfallen, Triller, Hüpfer. Danach Verzerrer, Bitcrusher,
+// Kazoo, Tröten), Atem (Flöten). Pro Note: Anschlag, Slide und 9 Tonhöhen-Effekte, dazu eine freie Pitch-Kurve. Danach Verzerrer, Bitcrusher,
 // Chorus, Echo, Hall. Gerendert wird als nahtloser Loop: Ausklang, Echo und Hall laufen über das Ende auf den Anfang.
 // Dazu die Führungs-Kick aus dem Kick-Builder und der Mix aller Spuren.
 import { renderTop, renderBass, mixOne, sanitize as kickSanitize } from './kicksynth.js';
@@ -10,8 +10,8 @@ const TAU = Math.PI * 2;
 const hzOf = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export const CATS = [
-  ['fasching', 'Fasching & Kirmes'], ['rave', 'Hardtekk & Rave'], ['emo', 'Emotional & Flächen'], ['stab', 'Stabs & Akkorde'],
-  ['bass', 'Bass'], ['arp', 'Arps & Plucks'], ['retro', 'Synth & Retro'], ['inst', 'Instrumente'],
+  ['fasching', 'Fasching: Quietschen & Quäken'], ['rave', 'Hardtekk & Rave'], ['emo', 'Emotional & Flächen'], ['stab', 'Stabs & Akkorde'],
+  ['bass', 'Bass'], ['arp', 'Arps & Plucks'], ['retro', 'Synth & Retro'], ['kirmes', 'Kirmes & Blasmusik'], ['inst', 'Instrumente'],
 ];
 
 // Kurzschreibweisen
@@ -25,24 +25,36 @@ const P = (id, cat, name, desc, o) => ({ id, cat, name, desc, eng: 'va', oct: 0,
  * Presets. oct: Oktave relativ zur geschriebenen Note.
  * Extras: pitch [Halbtöne, s] Anlauf je Ton · flick [Halbtöne, s] Kipper am Tonanfang · siren [Schläge, Halbtöne] Tonhöhen-LFO
  * trill [Hz, Halbtöne] eingebauter Triller · ring [Verhältnis, Anteil] Ringmodulator · noise / nzDec Rauschen (mit Abklingen)
+ * chaos [Wahrscheinlichkeit, Halbtöne] zufällige Tonhöhen-Sprünge je 32tel (kaputte Maschine)
  */
 export const PRESETS = [
-  // ---------------------------------------------------------------- Fasching & Kirmes
+  // ---------------------------------------------------------------- Fasching: Quietschen, Quäken, Knarzen
+  P('quaeker', 'fasching', 'Quäker', 'Quäkt von oben in den Ton – wie eine verzerrte Gummiente mit Wut', { eng: 'form', vowel: 'a', osc: [pls(0.15), saw({ d: 25, v: 0.6 })], pitch: [7, 0.035], amp: AMP(0.003, 0.12, 0.7, 0.04), drive: 4, rev: [0.3, 0.08] }),
+  P('knarz', 'fasching', 'Knarz-Synth', 'Ringmodulation eine Oktave drunter, Bitcrusher, Biss – knarzt wie eine alte Tür', { osc: [saw({ n: 2, d: 30 }), sqr({ o: -1, v: 0.6 })], filt: LP(1400, 0.7, 1.5, 0.12, 0.4), ring: [0.5, 0.45], crush: 7, drive: 5, amp: AMP(0.002, 0.1, 0.8, 0.04), rev: [0.3, 0.08] }),
+  P('cartoon', 'fasching', 'Cartoon-Pfeife', 'Lotterpfeife mit Rutsch-Gleiten – Zeichentrick-Gefühl', { osc: [sin(), tri({ o: 1, v: 0.3 })], vib: [9, 60, 0], pitch: [-12, 0.06], glide: 0.08, amp: AMP(0.002, 0.1, 0.9, 0.05), drive: 1.6, delay: [0.75, 0.25, 0.12], rev: [0.4, 0.1] }),
+  P('fiepser', 'fasching', 'Fiepser', 'Kurzer, giftiger Fieps mit Kipper am Anfang', { osc: [pls(0.08)], filt: BP(3000, 0.7, 0.8, 0.08, 0.5), flick: [12, 0.012], amp: AMP(0.001, 0.08, 0.5, 0.03), drive: 2.5, rev: [0.3, 0.08] }),
+  P('kaputtorgel', 'fasching', 'Kaputte Orgel', 'Jahrmarkt-Orgel, die leiert, flattert und zerbröselt', { osc: [sqr(), sqr({ o: 1, d: 25, v: 0.5 }), sin({ o: 2, v: 0.3 })], filt: LP(3500, 0.2), vib: [3.2, 45, 0], trem: [11, 0.35], crush: 7, drive: 2, amp: AMP(0.003, 0.1, 1, 0.05), chorus: 0.5, rev: [0.45, 0.12] }),
+  P('maschine', 'fasching', 'Durchgedrehte Maschine', 'Springt zufällig um eine Oktave, Ringmod und Crusher – nie vorhersehbar', { osc: [sqr(), saw({ st: 7, v: 0.4 })], filt: BP(1800, 0.6, 1, 0.1, 0.5), chaos: [0.35, 12], ring: [1.5, 0.4], crush: 6, drive: 3, amp: AMP(0.002, 0.1, 0.85, 0.04), rev: [0.3, 0.08] }),
+  P('irre', 'fasching', 'Irrer Quietscher', 'Quietscht schräg, zittert und hüpft wild um Quinten', { osc: [pls(0.1), saw({ o: 1, d: 40, v: 0.4 })], filt: BP(2400, 0.75, 1.4, 0.15, 0.5), chaos: [0.25, 7], vib: [8, 80, 0.02], drive: 3, amp: AMP(0.002, 0.1, 0.85, 0.05), rev: [0.35, 0.1] }),
+  P('schreihals', 'fasching', 'Schreihals', 'Verzerrte Kreisch-Stimme „aaa“, rutscht von unten rein', { eng: 'form', vowel: 'a', oct: 1, osc: [saw({ n: 3, d: 25 }), sqr({ v: 0.5 })], pitch: [-7, 0.05], drive: 5, crush: 8, amp: AMP(0.004, 0.12, 0.9, 0.05), rev: [0.35, 0.1] }),
+  P('mausfiep', 'fasching', 'Maus-Fiep', 'Winzig, hoch, zappelig – fällt in jeden Ton', { oct: 2, osc: [sin(), sqr({ v: 0.15 })], pitch: [9, 0.02], vib: [14, 50, 0], amp: AMP(0.001, 0.06, 0.6, 0.03), delay: [0.5, 0.2, 0.1], rev: [0.3, 0.08] }),
+  P('spiralquietsch', 'fasching', 'Spiral-Quietscher', 'Filter und Tonhöhe drehen sich im Kreis', { osc: [pls(0.15), saw({ v: 0.4 })], filt: BP(2000, 0.7, 0, 0.2, 1, { lfo: [0.25, 2] }), siren: [0.5, 5], drive: 2.5, amp: AMP(0.002, 0.1, 0.9, 0.05), rev: [0.35, 0.1] }),
+  P('roboquaek', 'fasching', 'Robo-Quäker', 'Metallisches FM-Quäken mit Ringmod und Crusher', { eng: 'fm', fm: [[1, 4, 0.05, 0.4], [0.5, 2, 0.2, 0.3]], ring: [0.75, 0.5], crush: 6, pitch: [4, 0.03], drive: 2, amp: AMP(0.002, 0.1, 0.8, 0.04), rev: [0.3, 0.08] }),
   P('quietsch', 'fasching', 'Quietsch-Lead', 'Schmaler Puls durch Resonanz-Bandpass, rutscht von unten rein', { osc: [pls(0.12), sqr({ o: 1, v: 0.3 })], filt: BP(1700, 0.62, 1.2, 0.2, 0.6), vib: [7, 28, 0.08], pitch: [-3, 0.03], amp: AMP(0.002, 0.15, 0.85, 0.06), drive: 2.2, delay: [0.75, 0.25, 0.12], rev: [0.4, 0.1] }),
   P('sirene', 'fasching', 'Sirenen-Lead', 'Jeder Ton heult von tief hoch und eiert', { osc: [saw({ n: 3, d: 14 }), sqr({ v: 0.5 })], filt: LP(3800, 0.3), pitch: [-12, 0.09], siren: [2, 0.7], amp: AMP(0.004, 0.2, 0.9, 0.08), drive: 2.4, rev: [0.45, 0.12] }),
   P('troete', 'fasching', 'Partytröte', 'Schnarrende Tröte, leicht verbogen', { eng: 'form', vowel: 'e', osc: [pls(0.2), saw({ d: 9, v: 0.7 })], pitch: [-2, 0.04], amp: AMP(0.008, 0.2, 0.9, 0.05), drive: 3.2, rev: [0.35, 0.1] }),
   P('kazoo', 'fasching', 'Kazoo', 'Gesummt durch die Membran – brummig und frech', { eng: 'form', vowel: 'u', osc: [saw(), sqr({ v: 0.3 })], noise: 0.08, vib: [5.5, 20, 0.1], amp: AMP(0.015, 0.1, 1, 0.06), drive: 2.6, rev: [0.35, 0.1] }),
   P('mickey', 'fasching', 'Micky-Stimme', 'Hohe Quietsch-Stimme „iii“ mit Zitter-Vibrato', { eng: 'form', vowel: 'i', oct: 1, osc: [saw({ n: 3, d: 10 })], vib: [7.5, 35, 0.05], pitch: [-2, 0.05], amp: AMP(0.01, 0.15, 0.9, 0.08), rev: [0.45, 0.15] }),
   P('schlumpf', 'fasching', 'Zwerg-Chor', 'Viele kleine hohe Stimmen „aaa“', { eng: 'form', vowel: 'a', oct: 1, osc: [saw({ n: 5, d: 18 })], vib: [6, 25, 0.1], amp: AMP(0.02, 0.2, 0.9, 0.12), chorus: 0.5, rev: [0.5, 0.18] }),
-  P('akkordeon', 'fasching', 'Akkordeon', 'Musette: zwei schwebende Stimmzungen', { osc: [pls(0.35, { d: -13 }), pls(0.35, { d: 13 }), pls(0.4, { o: -1, v: 0.45 })], filt: LP(2600, 0.12, 0.4, 0.3, 0.8), amp: AMP(0.025, 0.1, 1, 0.08), rev: [0.35, 0.1] }),
-  P('kirmesorgel', 'fasching', 'Kirmes-Orgel', 'Jahrmarkt-Orgel mit Flatter-Tremolo', { osc: [sqr(), sqr({ o: 1, d: 6, v: 0.5 }), sin({ o: 2, v: 0.25 })], filt: LP(4200, 0.1), trem: [7, 0.22], click: 0.15, amp: AMP(0.003, 0.1, 1, 0.05), chorus: 0.45, rev: [0.4, 0.12] }),
-  P('drehorgel', 'fasching', 'Drehorgel', 'Pfeifen mit leiernder Tonhöhe', { eng: 'add', parts: [[1, 1, 0], [2, 0.55, 0], [3, 0.3, 0], [4, 0.18, 0], [5, 0.08, 0]], vib: [4.5, 14, 0], trem: [4.5, 0.15], noise: 0.02, amp: AMP(0.02, 0.1, 1, 0.06), chorus: 0.3, rev: [0.45, 0.15] }),
-  P('schalmei', 'fasching', 'Schalmei', 'Näselndes Doppelrohr – wie im Spielmannszug', { eng: 'form', vowel: 'e', osc: [sqr(), saw({ o: 1, v: 0.4 })], vib: [5.5, 12, 0.2], amp: AMP(0.02, 0.1, 1, 0.06), drive: 2, rev: [0.45, 0.14] }),
-  P('blaskap', 'fasching', 'Blaskapelle', 'Helle Trompete, öffnet beim Anblasen', { osc: [saw(), saw({ d: 6, v: 0.6 }), sqr({ v: 0.25 })], filt: { type: 'lp', f: 900, q: 0.18, env: 2.4, fa: 0.03, fd: 0.25, fs: 0.75, key: 0.6 }, vib: [5.5, 12, 0.3], pitch: [-1, 0.03], amp: AMP(0.02, 0.2, 0.9, 0.08), rev: [0.45, 0.14] }),
-  P('posaune', 'fasching', 'Posaune', 'Tiefes Blech mit Zug-Glissando', { oct: -1, osc: [saw(), saw({ d: -5, v: 0.6 })], filt: { type: 'lp', f: 600, q: 0.15, env: 2, fa: 0.04, fd: 0.3, fs: 0.7, key: 0.5 }, glide: 0.09, pitch: [-1.5, 0.05], vib: [5, 10, 0.35], amp: AMP(0.03, 0.2, 0.9, 0.1), rev: [0.45, 0.14] }),
-  P('fanfare', 'fasching', 'Fanfare', 'Strahlendes Blech-Ensemble', { osc: [saw({ n: 3, d: 10 }), saw({ o: -1, v: 0.4 })], filt: { type: 'lp', f: 1300, q: 0.12, env: 2.2, fa: 0.025, fd: 0.3, fs: 0.75, key: 0.5 }, vib: [5.5, 10, 0.3], amp: AMP(0.015, 0.2, 0.9, 0.1), chorus: 0.3, rev: [0.55, 0.18] }),
-  P('tuba', 'fasching', 'Tuba', 'Humpta-Bass aus dem Festzelt', { osc: [saw(), sin({ v: 0.8 })], filt: { type: 'lp', f: 380, q: 0.1, env: 1.6, fa: 0.02, fd: 0.15, fs: 0.4, key: 0.6 }, amp: AMP(0.012, 0.25, 0.6, 0.06), drive: 1.3 }),
-  P('blechstab', 'fasching', 'Blech-Stab', 'Kurzer Bläser-Akkordstoß', { osc: [saw({ n: 3, d: 9 }), sqr({ v: 0.3 })], filt: { type: 'lp', f: 900, q: 0.15, env: 2.5, fa: 0.012, fd: 0.12, fs: 0.3, key: 0.5 }, amp: AMP(0.008, 0.2, 0.3, 0.06), rev: [0.5, 0.15] }),
+  P('akkordeon', 'kirmes', 'Akkordeon', 'Musette: zwei schwebende Stimmzungen', { osc: [pls(0.35, { d: -13 }), pls(0.35, { d: 13 }), pls(0.4, { o: -1, v: 0.45 })], filt: LP(2600, 0.12, 0.4, 0.3, 0.8), amp: AMP(0.025, 0.1, 1, 0.08), rev: [0.35, 0.1] }),
+  P('kirmesorgel', 'kirmes', 'Kirmes-Orgel', 'Jahrmarkt-Orgel mit Flatter-Tremolo', { osc: [sqr(), sqr({ o: 1, d: 6, v: 0.5 }), sin({ o: 2, v: 0.25 })], filt: LP(4200, 0.1), trem: [7, 0.22], click: 0.15, amp: AMP(0.003, 0.1, 1, 0.05), chorus: 0.45, rev: [0.4, 0.12] }),
+  P('drehorgel', 'kirmes', 'Drehorgel', 'Pfeifen mit leiernder Tonhöhe', { eng: 'add', parts: [[1, 1, 0], [2, 0.55, 0], [3, 0.3, 0], [4, 0.18, 0], [5, 0.08, 0]], vib: [4.5, 14, 0], trem: [4.5, 0.15], noise: 0.02, amp: AMP(0.02, 0.1, 1, 0.06), chorus: 0.3, rev: [0.45, 0.15] }),
+  P('schalmei', 'kirmes', 'Schalmei', 'Näselndes Doppelrohr – wie im Spielmannszug', { eng: 'form', vowel: 'e', osc: [sqr(), saw({ o: 1, v: 0.4 })], vib: [5.5, 12, 0.2], amp: AMP(0.02, 0.1, 1, 0.06), drive: 2, rev: [0.45, 0.14] }),
+  P('blaskap', 'kirmes', 'Blaskapelle', 'Helle Trompete, öffnet beim Anblasen', { osc: [saw(), saw({ d: 6, v: 0.6 }), sqr({ v: 0.25 })], filt: { type: 'lp', f: 900, q: 0.18, env: 2.4, fa: 0.03, fd: 0.25, fs: 0.75, key: 0.6 }, vib: [5.5, 12, 0.3], pitch: [-1, 0.03], amp: AMP(0.02, 0.2, 0.9, 0.08), rev: [0.45, 0.14] }),
+  P('posaune', 'kirmes', 'Posaune', 'Tiefes Blech mit Zug-Glissando', { oct: -1, osc: [saw(), saw({ d: -5, v: 0.6 })], filt: { type: 'lp', f: 600, q: 0.15, env: 2, fa: 0.04, fd: 0.3, fs: 0.7, key: 0.5 }, glide: 0.09, pitch: [-1.5, 0.05], vib: [5, 10, 0.35], amp: AMP(0.03, 0.2, 0.9, 0.1), rev: [0.45, 0.14] }),
+  P('fanfare', 'kirmes', 'Fanfare', 'Strahlendes Blech-Ensemble', { osc: [saw({ n: 3, d: 10 }), saw({ o: -1, v: 0.4 })], filt: { type: 'lp', f: 1300, q: 0.12, env: 2.2, fa: 0.025, fd: 0.3, fs: 0.75, key: 0.5 }, vib: [5.5, 10, 0.3], amp: AMP(0.015, 0.2, 0.9, 0.1), chorus: 0.3, rev: [0.55, 0.18] }),
+  P('tuba', 'kirmes', 'Tuba', 'Humpta-Bass aus dem Festzelt', { osc: [saw(), sin({ v: 0.8 })], filt: { type: 'lp', f: 380, q: 0.1, env: 1.6, fa: 0.02, fd: 0.15, fs: 0.4, key: 0.6 }, amp: AMP(0.012, 0.25, 0.6, 0.06), drive: 1.3 }),
+  P('blechstab', 'kirmes', 'Blech-Stab', 'Kurzer Bläser-Akkordstoß', { osc: [saw({ n: 3, d: 9 }), sqr({ v: 0.3 })], filt: { type: 'lp', f: 900, q: 0.15, env: 2.5, fa: 0.012, fd: 0.12, fs: 0.3, key: 0.5 }, amp: AMP(0.008, 0.2, 0.3, 0.06), rev: [0.5, 0.15] }),
   P('fahrradhupe', 'fasching', 'Fahrrad-Hupe', 'Quietsch-Ballhupe: tröt!', { eng: 'form', vowel: 'a', osc: [sqr({ d: -25 }), sqr({ d: 25 })], pitch: [3, 0.03], amp: AMP(0.004, 0.25, 0.5, 0.05), drive: 3.5, rev: [0.3, 0.08] }),
   P('clownhupe', 'fasching', 'Clown-Hupe', 'Schräger Zweiklang-Honk', { eng: 'form', vowel: 'o', osc: [sqr(), sqr({ st: 3, d: 12, v: 0.8 })], pitch: [-1, 0.02], amp: AMP(0.004, 0.2, 0.6, 0.05), drive: 4, rev: [0.3, 0.08] }),
   P('jodler', 'fasching', 'Jodel-Lead', 'Kippt am Tonanfang in die Kopfstimme', { eng: 'form', vowel: 'o', osc: [saw({ n: 2, d: 8 })], flick: [12, 0.045], vib: [5.5, 20, 0.15], amp: AMP(0.01, 0.15, 0.9, 0.08), rev: [0.45, 0.14] }),
@@ -52,8 +64,8 @@ export const PRESETS = [
   P('gummilead', 'fasching', 'Gummi-Lead', 'Wabbelt im Filter wie Gummi', { osc: [saw(), sqr({ d: 8, v: 0.6 })], filt: LP(700, 0.55, 0, 0.3, 1, { lfo: [0.25, 2.2] }), pitch: [-3, 0.05], glide: 0.05, amp: AMP(0.003, 0.2, 0.9, 0.06), drive: 2, rev: [0.35, 0.1] }),
   P('gummibass', 'fasching', 'Gummi-Bass', 'Hüpfender Bass, plumpst in den Ton', { osc: [sqr(), sin({ o: -1, v: 0.7 })], filt: LP(450, 0.35, 2, 0.12, 0.3), pitch: [7, 0.04], amp: AMP(0.002, 0.25, 0.5, 0.05), drive: 1.6 }),
   P('kirmeschip', 'fasching', 'Kirmes-Chip', 'Spielautomat: Puls mit Oktav-Flackern', { oct: 1, osc: [pls(0.25)], flick: [12, 0.025], vib: [6, 20, 0.15], amp: AMP(0.001, 0.05, 1, 0.02), crush: 5, delay: [0.75, 0.3, 0.12] }),
-  P('glockenspiel', 'fasching', 'Glockenspiel', 'Helle Metallplättchen wie beim Umzug', { eng: 'add', oct: 1, parts: [[1, 1, 1.2], [2.76, 0.45, 0.25], [5.4, 0.25, 0.1], [8.9, 0.1, 0.05]], click: 0.12, amp: AMP(0.001, 1.6, 0, 0.3), rev: [0.5, 0.2] }),
-  P('mundharmonika', 'fasching', 'Mundharmonika', 'Durchschlagzunge, rau und nasal', { eng: 'form', vowel: 'i', osc: [sqr({ d: -8 }), sqr({ d: 8 }), saw({ v: 0.4 })], vib: [5, 15, 0.3], amp: AMP(0.03, 0.1, 1, 0.06), drive: 1.6, rev: [0.4, 0.12] }),
+  P('glockenspiel', 'kirmes', 'Glockenspiel', 'Helle Metallplättchen wie beim Umzug', { eng: 'add', oct: 1, parts: [[1, 1, 1.2], [2.76, 0.45, 0.25], [5.4, 0.25, 0.1], [8.9, 0.1, 0.05]], click: 0.12, amp: AMP(0.001, 1.6, 0, 0.3), rev: [0.5, 0.2] }),
+  P('mundharmonika', 'kirmes', 'Mundharmonika', 'Durchschlagzunge, rau und nasal', { eng: 'form', vowel: 'i', osc: [sqr({ d: -8 }), sqr({ d: 8 }), saw({ v: 0.4 })], vib: [5, 15, 0.3], amp: AMP(0.03, 0.1, 1, 0.06), drive: 1.6, rev: [0.4, 0.12] }),
 
   // ---------------------------------------------------------------- Hardtekk & Rave
   P('hardlead', 'rave', 'Hardtekk-Lead', 'Breite Supersaw, angezerrt', { osc: [saw({ n: 7, d: 28 })], filt: LP(5200, 0.15, 1, 0.25, 0.6), amp: AMP(0.002, 0.2, 0.85, 0.08), drive: 2.5, delay: [0.75, 0.3, 0.14], rev: [0.5, 0.14] }),
@@ -107,6 +119,9 @@ export const PRESETS = [
   P('padstab', 'stab', 'Weich-Stab', 'Gedämpfter, runder Akkord', { osc: [saw({ n: 3, d: 12 }), tri({ v: 0.6 })], filt: LP(700, 0.1, 1.5, 0.3, 0.3), amp: AMP(0.008, 0.4, 0.2, 0.2), chorus: 0.4, rev: [0.65, 0.25] }),
 
   // ---------------------------------------------------------------- Bass
+  P('knarzbass', 'bass', 'Knarz-Bass', 'Dreckig, knarzend, Ringmod eine Oktave drunter – für Fasching-Gerase', { osc: [saw({ n: 2, d: 20 }), sqr({ o: -1, v: 0.5 })], filt: LP(500, 0.6, 2, 0.08, 0.3), ring: [0.5, 0.3], crush: 8, drive: 5, amp: AMP(0.002, 0.08, 0.6, 0.03) }),
+  P('hackbass', 'bass', 'Hack-Bass', 'Kurz und hart gehackt – jedes 16tel ein Schlag', { osc: [sqr(), saw({ d: 12 })], filt: LP(800, 0.5, 2.5, 0.05, 0.2), amp: AMP(0.001, 0.06, 0.3, 0.02), drive: 4 }),
+  P('rasebass', 'bass', 'Rase-Bass', 'Schneller, aggressiver Saw-Bass mit Filter-Klatsch', { osc: [saw({ n: 3, d: 15 })], filt: LP(700, 0.4, 1.8, 0.1, 0.4), amp: AMP(0.001, 0.07, 0.5, 0.02), drive: 3.5 }),
   P('offbeatbass', 'bass', 'Offbeat-Bass', 'Der klassische Tekk-Bass zwischen den Kicks', { osc: [saw(), sqr({ d: 6, v: 0.6 }), sin({ o: -1, v: 0.5 })], filt: LP(420, 0.3, 2.2, 0.1, 0.25), amp: AMP(0.002, 0.18, 0.5, 0.04), drive: 2 }),
   P('tekkbass', 'bass', 'Tekk-Bass', 'Verzerrter, knurrender Bass', { osc: [saw({ n: 2, d: 10 }), sqr({ v: 0.6 })], filt: LP(600, 0.4, 2, 0.12, 0.3), amp: AMP(0.002, 0.15, 0.6, 0.04), drive: 5 }),
   P('rollingbass', 'bass', 'Roll-Bass', 'Kurze Rolle für 16tel-Bässe', { osc: [saw(), sin({ v: 0.7 })], filt: LP(350, 0.35, 2.5, 0.06, 0.1), amp: AMP(0.001, 0.08, 0.3, 0.02), drive: 2.5 }),
@@ -184,6 +199,8 @@ function blep(t, dt) {
   if (t > 1 - dt) { t = (t - 1) / dt; return t * t + t + t + 1; }
   return 0;
 }
+/** Deterministischer Zufall 0..1 aus einer Zahl */
+function hash(n) { let h = Math.imul((n | 0) ^ 0x9e3779b9, 0x85ebca6b); h ^= h >>> 13; h = Math.imul(h, 0xc2b2ae35); h ^= h >>> 16; return (h >>> 0) / 4294967296; }
 function rng(seed) { let s = seed >>> 0 || 1; return () => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296); }
 class SVF {
   constructor() { this.a = 0; this.b = 0; this.g = 0; this.k = 2; }
@@ -258,11 +275,19 @@ function voice(out, chain, P, T, ctx) {
     if (P.vib) semi += (P.vib[1] / 100) * Math.sin(TAU * P.vib[0] * t) * Math.min(1, Math.max(0, (t - P.vib[2]) / 0.2));
     if (P.siren) semi += P.siren[1] * Math.sin(TAU * sirenRate * sT);
     if (P.trill) semi += Math.floor(sT * P.trill[0] * 2) % 2 ? P.trill[1] : 0;
+    if (P.chaos) { const k = Math.floor(gi / (t32 * RATE)); if (hash(k * 2 + 1) < P.chaos[0]) semi += Math.round((hash(k * 2 + 2) * 2 - 1) * P.chaos[1]); }
+    if (ctx.pb) { const p = gi / ctx.pbDt, k = Math.floor(p), f = p - k, n = ctx.pb.length; semi += ctx.pb[k % n] * (1 - f) + ctx.pb[(k + 1) % n] * f; }
+    const u = Math.min(1, sT / Math.max(0.02, sLen));
     switch (seg.fx) {
       case 1: { const u = Math.max(0, 1 - sT / Math.min(0.09, beat / 3)); semi -= 5 * u * u; break; }
       case 2: { const u = (sT - sLen * 0.4) / Math.max(0.05, sLen * 0.6); if (u > 0) semi -= 10 * Math.pow(Math.min(u, 1.8), 1.6); break; }
       case 3: if (Math.floor(sT / t32) % 2) semi += seg.tr; break;
       case 4: if (sT < t32) semi += 12; break;
+      case 5: semi -= 24 * Math.pow(u, 1.5); break;
+      case 6: semi += 24 * Math.pow(u, 1.8) - 5; break;
+      case 7: semi += Math.round((hash(seg.a + Math.floor(sT / (t32 / 2))) * 2 - 1) * 7); break;
+      case 8: semi += 12 * Math.sin(Math.PI * u); break;
+      case 9: semi += 3 * Math.sin(TAU * sT / (beat / 4)); break;
       default:
     }
     const hz = Math.pow(2, lf + semi / 12);
@@ -401,10 +426,11 @@ function scale(x, to) { const p = peak(x); if (p > 1e-9) { const g = to / p; for
 // ---------------------------------------------------------------- Spur rendern
 /**
  * notes: [{ s, l, m, v, sl, fx, tr }] im 16tel-Raster · steps: Länge in 16teln
+ * pb: Pitch-Kurve in Halbtönen, 4 Punkte je 16tel (wird über die Länge wiederholt)
  * mono: einstimmig mit Slides (Lead, Bass) – sonst mehrstimmig (Stabs, Arps)
  * wrap: Ausklang auf den Anfang legen (nahtloser Loop)
  */
-export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaultTweaks(), wrap = true, mono = true } = {}) {
+export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaultTweaks(), wrap = true, mono = true, pb = null } = {}) {
   const P = presetById(presetId), T = { ...defaultTweaks(), ...tweaks };
   const dt = (60 / bpm / 4) * RATE, L = Math.max(1, Math.round(steps * dt));
   const tail = Math.round(RATE * (2.5 + (P.delay ? 2 : 0)));
@@ -423,7 +449,7 @@ export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaul
     const seg = { a, b: Math.round(b), hz: hzOf(n.m + shift), v: n.v ?? 0.8, fx: n.fx || 0, tr: n.tr || 2, slid: !!(last && last.open) };
     if (last && last.open) { last.list.push(seg); last.open = legato; } else chains.push({ list: [seg], open: legato });
   }
-  const ctx = { seed: 1, bpm };
+  const ctx = { seed: 1, bpm, pb: pb && pb.length && pb.some((v) => v !== 0) ? pb : null, pbDt: dt / 4 };
   for (const c of chains) voice(buf, c.list, P, T, ctx);
   scale(buf, 1);
   const drv = (P.drive || 1) * Math.pow(2, (T.drive - 0.5) * 3.2);
@@ -453,17 +479,20 @@ export function renderNote(m, presetId, { bpm = 172, steps = 2, tweaks = default
 }
 
 // ---------------------------------------------------------------- Führungs-Kick und Mix
-/** Kick (aus dem Kick-Builder oder Standard) auf jeden Schlag, auf den Grundton gestimmt; optional Offbeat-Hihat */
-export function renderGuide(kickDesign, { bpm, bars, root = 0, hat = true, kickOn = true }) {
+/** Kick (aus dem Kick-Builder oder Standard), auf den Grundton gestimmt; optional Offbeat-Hihat.
+ *  hits: Kick-Schläge in 16teln (sonst jeder Schlag). Jede Kick endet bei der nächsten, spätestens nach einem Viertel. */
+export function renderGuide(kickDesign, { bpm, bars, root = 0, hat = true, kickOn = true, hits = null }) {
   const step = (60 / bpm / 4) * RATE, N = Math.round(step * 16 * bars), x = new Float32Array(N);
   if (kickOn) {
     const d = kickSanitize({ ...(kickDesign || {}), bpm, note: root });
     const top = renderTop(d).pcm, bass = renderBass(d).pcm, k = mixOne(d, top, bass);
     const beat = Math.round(step * 4), fade = Math.round(RATE * 0.003);
-    for (let b = 0; b < bars * 4; b++) {
-      const t = Math.round(b * step * 4), n = Math.min(k.length, beat, N - t);
+    const H = (hits || Array.from({ length: bars * 4 }, (_, b) => b * 4)).filter((h) => h >= 0 && h < bars * 16).sort((a, b) => a - b);
+    H.forEach((h, j) => {
+      const t = Math.round(h * step), nx = j + 1 < H.length ? Math.round(H[j + 1] * step) : N;
+      const n = Math.min(k.length, beat, nx - t, N - t);
       for (let i = 0; i < n; i++) x[t + i] += k[i] * (n - i < fade ? (n - i) / fade : 1);
-    }
+    });
   }
   if (hat) {
     const R = rng(99), hl = Math.round(RATE * 0.05), h = new Float32Array(hl);

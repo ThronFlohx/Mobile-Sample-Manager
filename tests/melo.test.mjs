@@ -43,7 +43,7 @@ for (const s of T.STYLES) {
 for (const r of T.RHYTHMS) for (const [s, l] of r.p) assert.ok(s >= 0 && s + l <= 16, r.id);
 
 // ---------------------------------------------------------------- Entwurf, Werkzeuge, Ideen
-let d = T.applyStyle(T.defaultDesign(), 'fasching');
+let d = T.applyStyle(T.defaultDesign(), 'polka');
 d = T.startIdea(d, 5);
 assert.ok(d.lead.notes.length >= 8, 'Startidee hat Töne');
 for (let b = 0; b < d.bars; b++) assert.ok(T.barNotes(d, b).length, `Takt ${b + 1} leer`);
@@ -147,7 +147,7 @@ const notes = [];
 for (let b = 0; b < 2; b++) for (let k = 0; k < 4; k++) notes.push({ s: b * 16 + k * 4, l: 3, m: 62 + (k % 2) * 5, v: 0.8, sl: k === 1, fx: k === 2 ? 3 : 0 });
 const neutral = { oct: 0, bright: 0.5, len: 1, drive: 0.5, echo: 0, rev: 0 };
 // Instrumente ohne Tonhöhen-Spielereien müssen sauber gestimmt sein
-const plain = M.PRESETS.filter((p) => !p.siren && !p.trill && !p.flick && !(p.pitch && Math.abs(p.pitch[0]) > 2) && !p.osc?.some((o) => o.st) && p.eng !== 'ks');
+const plain = M.PRESETS.filter((p) => !p.siren && !p.trill && !p.flick && !p.chaos && !(p.ring && p.ring[0] < 1) && !(p.pitch && Math.abs(p.pitch[0]) > 2) && !p.osc?.some((o) => o.st) && p.eng !== 'ks');
 assert.ok(plain.length > 70);
 for (const p of M.PRESETS) {
   const x = M.render(notes, p.id, { bpm: 175, steps: 32 });
@@ -171,5 +171,69 @@ for (const p of plain) {
   assert.ok(e(beat) > 50 * e(Math.round(beat * 0.97)), 'Kick auf dem Schlag, endet vor dem nächsten');
   const mx = M.mixLayers([{ pcm: g, vol: 1 }, { pcm: M.render(notes, 'hardlead', { bpm: 175, steps: 32 }), vol: 1 }]);
   assert.ok(peak(mx) <= 0.892);
+}
+// ---------------------------------------------------------------- Fasching: Kick-Wechsel, Pitch-Kurve, Chaos
+{
+  assert.ok(T.STYLES.filter((s) => s.grp === 'kirmes').length >= 5);
+  for (const s of T.STYLES) {
+    if (s.kick) assert.ok(T.KICK_PATS.some((k) => k.id === s.kick), s.id + ': Kick-Muster');
+    if (s.grp === 'fasching') {
+      const F = s.idea.fas; assert.ok(F, s.id + ': Fasching-Ideen');
+      for (const id of F.pbs) assert.ok(T.PB_PRESETS.some((p) => p.id === id), s.id + ': ' + id);
+      assert.ok(['moll', 'phryg', 'harm', 'hexe'].includes(s.scale), s.id + ': dunkel');
+      assert.ok(s.kick && s.kick !== 'durch', s.id + ': Kick wechselt mit Melo');
+    }
+  }
+  for (const k of T.KICK_PATS) for (let b = 0; b < 8; b++) for (const x of k.f(b)) assert.ok(x >= 0 && x < 16, k.id);
+  let d = T.applyStyle(T.defaultDesign(), 'fasching');
+  assert.deepEqual(d.kick.steps, [[0, 4], [0, 4], [0, 4], [0, 4]]);
+  assert.deepEqual(T.kickHits(d), [0, 4, 16, 20, 32, 36, 48, 52]);
+  const z = T.kickZone(d); assert.ok(z.has(0) && z.has(7) && !z.has(8) && !z.has(15));
+  // Fasching-Vorschläge: Pitch-Effekte, Lücken bei der Kick, schräge Sprünge
+  let fx = 0, onKick = 0, all = 0, pbBars = 0;
+  for (let seed = 1; seed <= 12; seed++) {
+    const x = T.startIdea(d, seed);
+    assert.deepEqual(T.sanitize(x, M.PRESET_IDS), x, 'sanitize stabil');
+    for (const n of x.lead.notes) { all++; if (n.fx >= 5 || n.fx === 1 || n.fx === 2 || n.fx === 4) fx++; if (z.has(n.s)) onKick++; }
+    if (T.hasPb(x)) pbBars++;
+  }
+  assert.ok(fx / all > 0.2, `Pitch-Effekte ${fx}/${all}`);
+  assert.ok(onKick / all < 0.25, `Töne auf der Kick ${onKick}/${all}`);
+  assert.ok(pbBars >= 6, 'Pitch-Kurven in den Vorschlägen');
+  // Werkzeuge
+  d = T.startIdea(d, 3);
+  const g2 = T.tool(d, 'gaps', -1);
+  for (const n of g2.lead.notes) assert.ok(!z.has(n.s), 'Kick-Lücken');
+  const st = T.tool(d, 'stutter', -1);
+  assert.ok(st.lead.notes.every((n) => n.l === 1));
+  for (const t of ['chaos', 'squeak', 'pfx']) { const x = T.tool(d, t, 0, 5); assert.deepEqual(T.sanitize(x, M.PRESET_IDS), x, t); }
+  // Kick-Muster und Takte
+  T.setKickPat(d, 'wechsel'); assert.deepEqual(d.kick.steps, [[0, 4, 8, 12], [], [0, 4, 8, 12], []]);
+  T.setBars(d, 8); assert.equal(d.kick.steps.length, 8); assert.deepEqual(d.kick.steps[5], []);
+  T.setBars(d, 2); assert.equal(d.kick.steps.length, 2);
+  // Pitch-Kurve
+  let p = T.pbPreset(T.pbClear(d, -1), 1, 'sturz');
+  assert.equal(p.lead.pb.length, 2 * 16 * T.PBR);
+  assert.equal(T.pbAt(p, 16), 0); assert.ok(T.pbAt(p, 31.75) < -20); assert.equal(T.pbAt(p, 5), 0);
+  p = T.drawPb(p, 2, 0, 4, 12); assert.ok(Math.abs(T.pbAt(p, 3) - 6) < 0.2);
+  assert.deepEqual(T.sanitize(p, M.PRESET_IDS).lead.pb, p.lead.pb);
+  p = T.pbClear(T.pbClear(p, 0), 1); assert.deepEqual(p.lead.pb, []);
+  assert.equal(T.sanitize({ ...d, lead: { ...d.lead, notes: [{ s: 0, l: 2, m: 60, fx: 42 }] } }, M.PRESET_IDS).lead.notes[0].fx, 9);
+  assert.ok(T.checks(T.startIdea(T.applyStyle(T.defaultDesign(), 'irrenhaus'), 2)).length);
+}
+{
+  // Pitch-Kurve im Klang: eine Oktave hoch gebogen → doppelte Frequenz
+  const pb = new Array(16 * T.PBR).fill(12);
+  const y = M.render([{ s: 0, l: 16, m: 69, v: 0.9 }], 'sinus', { bpm: 120, steps: 16, wrap: false, tweaks: neutral, pb });
+  const got = f0(y, Math.round(RATE * 0.2), 6000), want = 880 * Math.pow(2, M.presetById('sinus').oct || 0);
+  assert.ok(Math.abs(1200 * Math.log2(got / want)) < 35, `Pitch-Kurve: ${got.toFixed(1)} Hz`);
+  // Effekte 5–9 und Chaos-Instrumente bleiben endlich und auf Pegel
+  const fxn = [5, 6, 7, 8, 9].map((fx, i) => ({ s: i * 6, l: 5, m: 64, v: 0.9, sl: false, fx }));
+  for (const id of ['maschine', 'irre', 'knarz', 'quaeker', 'roboquaek', 'quietsch']) { const x = M.render(fxn, id, { bpm: 190, steps: 32, pb }); finite(x, id); assert.ok(Math.abs(peak(x) - 0.891) < 0.01); }
+  // Kick nur auf den angegebenen Schlägen
+  const g = M.renderGuide(null, { bpm: 190, bars: 1, root: 0, hat: false, hits: [0, 8] });
+  const step = (60 / 190 / 4) * RATE, e = (a) => { let s = 0; for (let i = Math.round(a); i < a + 300; i++) s += g[i] * g[i]; return s; };
+  assert.ok(e(8 * step) > 20 * e(4 * step + 200) && e(0) > 20 * e(12 * step + 200), 'Kick-Lücken im Guide');
+  assert.ok(M.PRESETS.filter((p) => p.cat === 'kirmes').length >= 10);
 }
 console.log('melo: ok');

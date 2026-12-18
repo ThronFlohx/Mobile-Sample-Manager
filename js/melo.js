@@ -15,26 +15,27 @@ export const STEPS = [
   { id: 'tempo', label: 'Tempo & Tonart', title: 'Tempo, Tonart, Länge', hint: 'Die Tonart bestimmt, welche Töne im Raster stehen – es sind nur Töne da, die zusammenpassen. Du musst keine Theorie können.' },
   { id: 'stil', label: 'Richtung', title: 'Welche Richtung?', hint: 'Eine Richtung stellt Tempo, Tonleiter, Akkorde, Rhythmen und Klänge passend ein. Deine Melodie bleibt dabei erhalten.' },
   { id: 'akkorde', label: 'Akkorde', title: 'Akkorde: das Fundament', hint: 'Akkorde geben die Stimmung vor. Im Melodie-Raster leuchten später die Töne, die zum Akkord des Takts passen.' },
-  { id: 'melodie', label: 'Melodie', title: 'Melodie bauen', hint: 'Tippe Töne ins Raster, zieh sie länger oder hoch/runter – oder male eine Kontur. Leuchtende Zeilen passen immer.' },
-  { id: 'begleitung', label: 'Begleitung', title: 'Begleitung', hint: 'Stabs, Bass und Arp folgen automatisch deinen Akkorden. Die Kick zum Mithören kommt aus dem Kick-Builder.' },
-  { id: 'klang', label: 'Klang', title: 'Klang & Instrumente', hint: 'Für jede Spur ein Instrument aus 128 Klängen. Antippen spielt eine Hörprobe.' },
+  { id: 'melodie', label: 'Melodie', title: 'Melodie bauen', hint: 'Tippe Töne ins Raster, zieh sie länger oder hoch/runter – oder male eine Kontur. Darüber der Kick-Streifen, darunter die Pitch-Kurve.' },
+  { id: 'begleitung', label: 'Begleitung', title: 'Begleitung', hint: 'Stabs, Bass und Arp folgen automatisch deinen Akkorden. Die Kick kommt aus dem Kick-Builder – mit Mustern für den Wechsel zwischen Kick und Melo.' },
+  { id: 'klang', label: 'Klang', title: 'Klang & Instrumente', hint: 'Für jede Spur ein Instrument aus 142 Klängen. Antippen spielt eine Hörprobe.' },
   { id: 'export', label: 'Export', title: 'Export', hint: 'Jede Spur einzeln oder alles zusammen in die .all, als WAV oder MIDI – oder ein Einzelton fürs Keyboard der Electribe.' },
 ];
 const PARTS = [['lead', 'Lead'], ['melo', 'Melo'], ['mix', 'Mit Kick']];
 const COL = { lead: '#ffb340', stab: '#bf8cff', bass: '#ff375f', arp: '#64d2ff', kick: '#8e8e93', melo: '#30d158', mix: '#bf8cff', ton: '#ffd60a' };
 const LAYERS = [['lead', 'Lead'], ['stab', 'Stabs'], ['bass', 'Bass'], ['arp', 'Arp']];
-const TOOLS = [['pen', 'Stift', 'pencil'], ['erase', 'Radierer', 'x'], ['slide', 'Slide', 'loop'], ['accent', 'Betonung', 'bolt'], ['fx', 'Effekt', 'sparkle'], ['contour', 'Kontur', 'wave']];
+const TOOLS = [['pen', 'Stift', 'pencil'], ['erase', 'Radierer', 'x'], ['slide', 'Slide', 'loop'], ['accent', 'Betonung', 'bolt'], ['fx', 'Effekt', 'sparkle'], ['pitch', 'Pitch', 'sliders'], ['contour', 'Kontur', 'wave']];
 const LENS = [[1, '1/16'], [2, '1/8'], [3, '1/8.'], [4, '1/4'], [8, '1/2']];
-const FX_SYM = ['', '↗', '↘', '〰', '⤴'];
+const FX_SYM = T.FX.map((f) => f[2]);
 
-const DEF = { v: 1, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', rhy: 'huepfer', tgt: 'lead', icat: 'fit', d: T.defaultDesign() };
+const DEF = { v: 1, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', rhy: 'zappel', tgt: 'lead', icat: 'fit', fxp: 5, d: T.defaultDesign() };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S };
 S.d = T.sanitize(S.d, M.PRESET_IDS);
 S.step = Math.max(0, Math.min(STEPS.length - 1, S.step | 0));
 S.bar = Math.max(0, Math.min(S.d.bars - 1, S.bar | 0));
 let keep = load(KEEP, []).filter((k) => k && k.d);
-let R = null, gen = 0, timer = 0, raf = 0, switchTab = () => {}, ideaSeed = 1, startSeed = 1, shown = false;
+S.fxp = Math.max(1, Math.min(T.FX.length - 1, S.fxp | 0 || 5));
+let R = null, gen = 0, timer = 0, raf = 0, switchTab = () => {}, ideaSeed = 1, startSeed = 1, toolSeed = 1, shown = false;
 let undo = [], redo = [], lastSnap = JSON.stringify(S.d);
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
@@ -47,11 +48,11 @@ let worker = null, wid = 0;
 const pend = new Map();
 function fallback(msg) {
   const d = msg.d, steps = d.bars * T.SPB, o = {};
-  o.lead = M.render(d.lead.notes, d.lead.inst, { bpm: d.bpm, steps, tweaks: d.lead.tw });
+  o.lead = M.render(d.lead.notes, d.lead.inst, { bpm: d.bpm, steps, tweaks: d.lead.tw, pb: d.lead.pb });
   if (d.stab.on) o.stab = M.render(T.stabNotes(d), d.stab.inst, { bpm: d.bpm, steps, tweaks: d.stab.tw, mono: false });
   if (d.bass.on) o.bass = M.render(T.bassNotes(d), d.bass.inst, { bpm: d.bpm, steps, tweaks: d.bass.tw });
   if (d.arp.on) o.arp = M.render(T.arpNotes(d), d.arp.inst, { bpm: d.bpm, steps, tweaks: d.arp.tw, mono: false });
-  if (d.kick.on || d.kick.hat) o.kick = M.renderGuide(d.kick.own ? msg.kick : null, { bpm: d.bpm, bars: d.bars, root: d.root, hat: d.kick.hat, kickOn: d.kick.on });
+  if (d.kick.on || d.kick.hat) o.kick = M.renderGuide(d.kick.own ? msg.kick : null, { bpm: d.bpm, bars: d.bars, root: d.root, hat: d.kick.hat, kickOn: d.kick.on, hits: T.kickHits(d) });
   const G = { lead: 1, stab: 0.62, bass: 0.82, arp: 0.5, kick: 0.95 }, vol = { lead: d.lead.vol, stab: d.stab.vol, bass: d.bass.vol, arp: d.arp.vol, kick: d.kick.vol };
   o.melo = M.mixLayers(['lead', 'stab', 'bass', 'arp'].filter((k) => o[k]).map((k) => ({ pcm: o[k], vol: vol[k] * G[k] })));
   o.mix = M.mixLayers(['lead', 'stab', 'bass', 'arp', 'kick'].filter((k) => o[k]).map((k) => ({ pcm: o[k], vol: vol[k] * G[k] })));
@@ -76,7 +77,7 @@ function schedule(ms = 120) {
     if (my !== gen) return;
     R = r;
     R.peaks = {};
-    for (const k of ['lead', 'stab', 'bass', 'arp', 'melo', 'mix']) if (R[k]) R.peaks[k] = peaksOf(R[k], 360);
+    for (const k of ['lead', 'stab', 'bass', 'arp', 'kick', 'melo', 'mix']) if (R[k]) R.peaks[k] = peaksOf(R[k], 360);
     const pk = playingKey();
     if (pk?.startsWith('ml:') && R[pk.slice(3)]) swap(pk, R[pk.slice(3)], true);
     afterRender();
@@ -123,12 +124,13 @@ function doUndo(back = true) {
 const scaleOf = () => T.scaleById(S.d.scale);
 const keyLabel = () => `${T.NOTE_NAMES[S.d.root]} ${scaleOf().short}`;
 const instName = (id) => M.presetById(id).name;
+const isFas = () => T.styleById(S.d.style).grp === 'fasching';
 
 // ---------------------------------------------------------------- Bausteine
 const chips = (attr, list, cur, cls = '') => `<div class="fx-chips ${cls}">${list.map(([v, l]) => `<button class="fx-chip${String(v) === String(cur) ? ' on' : ''}" ${attr}="${v}">${l}</button>`).join('')}</div>`;
 const card = (title, inner, cls = '') => `<div class="kb-card ${cls}">${title ? `<h3>${title}</h3>` : ''}${inner}</div>`;
 const chordBtn = (deg, on, attr, bar = '') => `<button class="ml-chord${on ? ' on' : ''}" style="--c:${T.CHORD_COLORS[deg]}" ${attr}="${deg}"${bar !== '' ? ` data-cbar="${bar}"` : ''}><b>${esc(T.chordName(deg, S.d.root, S.d.scale))}</b><small>${T.chordRoman(deg, S.d.root, S.d.scale)}</small></button>`;
-const volKnob = (k, label) => knob({ attr: `data-vol="${k}"`, value: k === 'lead' ? S.d.lead.vol : S.d[k].vol, def: { lead: 0.9, stab: 0.55, bass: 0.7, arp: 0.45, kick: 0.7 }[k], label, fmt: 'ml:pct' });
+const volKnob = (k, label) => knob({ attr: `data-vol="${k}"`, value: k === 'lead' ? S.d.lead.vol : S.d[k].vol, def: { lead: 0.9, stab: 0.55, bass: 0.7, arp: 0.45, kick: 0.8 }[k], label, fmt: 'ml:pct' });
 const onOff = (k, on) => `<div class="seg ml-onoff"><button class="${on ? 'on' : ''}" data-on="${k}" data-ov="1">An</button><button class="${on ? '' : 'on'}" data-on="${k}" data-ov="0">Aus</button></div>`;
 
 // ---------------------------------------------------------------- 1 Tempo & Tonart
@@ -167,7 +169,9 @@ function pageMelodie() {
   const toolBtns = TOOLS.map(([id, l, i]) => `<button class="ml-tool${S.tool === id ? ' on' : ''}" data-tool="${id}">${ic(i)}<span>${l}</span></button>`).join('');
   const sub = S.tool === 'pen' ? `<div class="ml-sub"><small>Neue Töne:</small>${chips('data-len', LENS, S.len)}</div>`
     : S.tool === 'contour' ? `<div class="ml-sub"><small>Rhythmus der Kontur:</small>${chips('data-rhy', T.RHYTHMS.map((r) => [r.id, r.name]), S.rhy, 'ml-scroll')}</div>`
-      : `<p class="ml-subhint">${{ erase: 'Töne antippen oder darüber wischen zum Löschen.', slide: 'Ton antippen: rutscht in den nächsten Ton (Slide/Glide).', accent: 'Ton antippen: betont (laut) ↔ leise.', fx: 'Ton antippen: ↗ Hochziehen · ↘ Abfallen · 〰 Triller · ⤴ Hüpfer · normal.' }[S.tool]}</p>`;
+      : S.tool === 'fx' ? `<div class="ml-sub"><small>Ton antippen:</small>${chips('data-fxp', T.FX.slice(1).map(([v, l, sym]) => [v, `${sym} ${l}`]), S.fxp)}</div>`
+        : S.tool === 'pitch' ? `<div class="ml-sub"><small>Takt ${S.bar + 1}:</small>${chips('data-pbp', [...T.PB_PRESETS.map((p) => [p.id, p.name]), ['clear', 'Gerade']], '')}</div>`
+          : `<p class="ml-subhint">${{ erase: 'Töne antippen oder darüber wischen zum Löschen.', slide: 'Ton antippen: rutscht in den nächsten Ton (Slide/Glide).', accent: 'Ton antippen: betont (laut) ↔ leise.' }[S.tool]}</p>`;
   return `
   <canvas class="ml-over" id="mlOver" aria-label="Übersicht aller Takte"></canvas>
   ${bars}
@@ -179,7 +183,8 @@ function pageMelodie() {
     <button class="icon-btn" data-act="redo" aria-label="Wiederholen"${redo.length ? '' : ' disabled'}>${ic('redo')}</button>
     <button class="btn small ml-chrom" data-act="chromatic">${S.d.chromatic ? 'Nur passende Töne' : 'Alle 12 Töne'}</button>
   </div>
-  <div class="ml-rollwrap"><canvas class="ml-roll" id="mlRoll" aria-label="Noten-Raster"></canvas></div></div>
+  <div class="ml-rollwrap"><canvas class="ml-klane" id="mlKick" aria-label="Kick-Streifen"></canvas><canvas class="ml-roll" id="mlRoll" aria-label="Noten-Raster"></canvas><canvas class="ml-pblane" id="mlPb" aria-label="Pitch-Kurve"></canvas></div></div>
+  <p class="ml-subhint ml-lanehint"><b>Kick</b> oben antippen: Kick an/aus – dazwischen spielt die Melo. <b>Pitch</b> unten: mit dem Finger eine Kurve malen, die Töne werden hoch- und runtergebogen – so klingt es schräg und unmelodisch.</p>
   ${card('Ideen für Takt ' + (S.bar + 1), `<div class="ml-ideas" id="mlIdeas">${ideasHtml()}</div>
     <div class="ml-rowbtns"><button class="btn small" data-act="newideas">${ic('sparkle')}Neue Ideen</button><button class="btn small" data-act="startidea">${ic('bulb')}Ganze Melo vorschlagen</button></div>
     <p class="fx-hint">Antippen übernimmt – „Zurück“ macht es rückgängig. Die Ideen nutzen Rhythmen deiner Richtung und landen auf passenden Tönen.</p>`)}
@@ -190,6 +195,12 @@ function pageMelodie() {
       ['double', 'chev-rr', 'Doppelt schnell'], ['half', 'chev-ll', 'Halb so schnell'], ['trill', 'sparkle', 'Triller'], ['accent', 'bolt', 'Betonen'],
     ].map(([t, i, l]) => `<button class="ml-tbtn" data-tool2="${t}">${ic(i)}<span>${l}</span></button>`).join('')}</div>
     <button class="btn small danger-text" data-tool2="clear">${ic('trash')}${S.scope === 'all' ? 'Alles leeren' : `Takt ${S.bar + 1} leeren`}</button>`)}
+  ${card('Fasching-Werkzeuge', `<div class="ml-grid ml-grid3">${[
+      ['chaos', 'sparkle', 'Chaos'], ['squeak', 'up', 'Quietsch-Sprünge'], ['stutter', 'dup', 'Stottern'],
+      ['gaps', 'kick', 'Kick-Lücken'], ['pfx', 'bolt', 'Pitch-Effekte'], ['pbrand', 'sliders', 'Pitch-Kurve'],
+    ].map(([t, i, l]) => `<button class="ml-tbtn hot" data-tool2="${t}">${ic(i)}<span>${l}</span></button>`).join('')}</div>
+    <button class="btn small" data-tool2="pbclear">${ic('revert')}Pitch-Kurve ${S.scope === 'all' ? 'überall' : `in Takt ${S.bar + 1}`} gerade</button>
+    <p class="fx-hint">Jedes Antippen würfelt neu – so lange drücken, bis es irre genug ist. „Kick-Lücken“ räumt die Töne weg, wo die Kick schlägt: Kick und Melo lösen sich ab. „Pitch-Effekte“ verteilt Sturzflug, Rakete, Zappeln & Co.</p>`)}
   ${card('Rhythmus für Takt ' + (S.bar + 1), `<div class="ml-rhys">${T.RHYTHMS.map((r) => `<button class="ml-rhy" data-rhythm="${r.id}"><canvas data-rpat="${r.id}"></canvas><b>${esc(r.name)}</b><small>${esc(r.desc)}</small></button>`).join('')}</div>
     <p class="fx-hint">Legt den Rhythmus auf den Takt und behält deine Tonfolge. Ist der Takt leer, kommen Akkordtöne.</p>`)}
   ${D.bars > 1 ? card('Wiederholen', `<div class="ml-copy">${[...Array(D.bars).keys()].filter((b) => b !== S.bar).map((b) => `<button class="btn small" data-copyfrom="${b}">Wie Takt ${b + 1}</button>`).join('')}</div>
@@ -203,7 +214,7 @@ function pageMelodie() {
     <li><b>Leuchtende Zeilen</b> sind Töne des aktuellen Akkords – darauf klingt es immer rund, vor allem auf den Schlägen (dicke Linien).</li>
     <li>Der <b>Grundton</b> ist orange markiert – darauf zu enden klingt abgeschlossen.</li>
     <li><b>Kontur</b>: einfach die Melodie mit dem Finger als Linie malen – rauf, runter, Sprünge. Der Builder macht Töne daraus.</li>
-    <li>Für Fasching: viel <b>Hüpfer</b>, <b>Triller</b>, Sprünge und Slides – darf ruhig drüber sein.</li></ul>`)}`;
+    <li><b>Fasching</b> lebt vom Pitch, nicht von der Tonleiter: Effekte wie ⇊ Sturzflug, ⇈ Rakete, ✱ Zappeln, ∩ Jaulen – oder unten im Pitch-Streifen eine Kurve malen. Dazu im Kick-Streifen Lücken lassen, damit Kick und Melo sich abwechseln. Schräg ist gewollt: „Alle 12 Töne“ erlaubt auch schiefe Töne.</li></ul>`)}`;
 }
 function ideasHtml() {
   const list = T.ideas(S.d, S.bar, ideaSeed);
@@ -221,27 +232,32 @@ function pageBegleitung() {
     <p class="fx-hint">Die Akkorde als kurze Stöße. Offbeat und Hüpfer sind typisch für Tekk, Humpta für Kirmes. Die Töne wählt der Builder so, dass die Akkorde weich ineinander übergehen.</p>`)
   + card(`<span class="ml-dotc" style="--c:${COL.bass}"></span>Bass`, `${onOff('bass', D.bass.on)}
     ${D.bass.on ? `${inst('bass')}<small class="ml-lab">Muster</small>${chips('data-bpat', T.BASS_PATS.map((p) => [p.id, p.name]), D.bass.pat)}` : ''}
-    <p class="fx-hint">Spielt den Grundton jedes Akkords. Offbeat sitzt zwischen den Kicks. Hat deine Kick schon viel Bass (Kickbass), lass den Bass aus oder nimm „Offbeat“.</p>`)
+    <p class="fx-hint">Spielt den Grundton jedes Akkords. Offbeat sitzt zwischen den Kicks, „Rasend“ hämmert jedes 16tel. Hat deine Kick schon viel Bass (Kickbass), lass den Bass aus oder nimm „Offbeat“.</p>`)
   + card(`<span class="ml-dotc" style="--c:${COL.arp}"></span>Arp`, `${onOff('arp', D.arp.on)}
     ${D.arp.on ? `${inst('arp')}<small class="ml-lab">Richtung</small>${chips('data-apat', T.ARP_PATS.map((p) => [p.id, p.name]), D.arp.pat)}
     <small class="ml-lab">Tempo</small>${chips('data-arate', [[1, '1/16'], [2, '1/8']], D.arp.rate)}
     <small class="ml-lab">Umfang</small>${chips('data-aspan', [[1, '1 Oktave'], [2, '2 Oktaven']], D.arp.span)}
     <small class="ml-lab">Lage</small>${chips('data-areg', T.REG.map((r) => [r[0], r[1]]), D.arp.reg)}` : ''}
     <p class="fx-hint">Läuft die Akkordtöne schnell auf und ab – bringt Bewegung, ohne der Melodie im Weg zu stehen.</p>`)
-  + card(`<span class="ml-dotc" style="--c:${COL.kick}"></span>Kick zum Mithören`, `${chips('data-kick', [['own', 'Kick aus dem Kick-Builder'], ['std', 'Standard-Kick'], ['off', 'Keine Kick']], D.kick.on ? (D.kick.own ? 'own' : 'std') : 'off')}
+  + card(`<span class="ml-dotc" style="--c:${COL.kick}"></span>Kick`, `${chips('data-kick', [['own', 'Kick aus dem Kick-Builder'], ['std', 'Standard-Kick'], ['off', 'Keine Kick']], D.kick.on ? (D.kick.own ? 'own' : 'std') : 'off')}
+    <small class="ml-lab">Kick-Muster</small><div class="ml-kpats">${T.KICK_PATS.map((k) => `<button class="ml-kpat${k.id === D.kick.pat ? ' on' : ''}" data-kpat="${k.id}"><canvas data-kpre="${k.id}"></canvas><b>${esc(k.name)}</b><small>${esc(k.desc)}</small></button>`).join('')}</div>
     <small class="ml-lab">Offbeat-Hihat</small>${chips('data-hat', [[1, 'An'], [0, 'Aus']], D.kick.hat ? 1 : 0)}
-    <p class="fx-hint">Die Kick wird auf ${T.NOTE_NAMES[D.root]} gestimmt und läuft auf jedem Schlag. Sie ist nur zum Mithören – beim Export kannst du die Melo auch ohne Kick nehmen.${kickDesign() ? '' : ' Im Kick-Builder ist noch keine eigene Kick gespeichert – es läuft die Standard-Kick.'}</p>`);
+    <p class="fx-hint">Die Kick wird auf ${T.NOTE_NAMES[D.root]} gestimmt. Bei Faschingsmukke wechseln sich Kick und Melo ständig ab – „Halb-halb“, „Pingpong“ oder „Takt-Wechsel“ lassen Platz für die Quietscher. Einzelne Kicks setzt du im Melodie-Schritt im Kick-Streifen über dem Raster. Exportieren kannst du die Kick-Spur extra.${kickDesign() ? '' : ' Im Kick-Builder ist noch keine eigene Kick gespeichert – es läuft die Standard-Kick.'}</p>`);
 }
 
 // ---------------------------------------------------------------- 6 Klang
-const SUGGEST = { lead: { fasching: 'fasching', emo: 'emo', hart: 'rave' }, stab: 'stab', bass: 'bass', arp: 'arp' };
+const SUGGEST = { lead: { fasching: 'fasching', emo: 'emo', hart: 'rave', kirmes: 'kirmes' }, stab: 'stab', bass: 'bass', arp: 'arp' };
 function fitList(tgt) {
   const st = T.styleById(S.d.style), cat = tgt === 'lead' ? SUGGEST.lead[st.grp] : SUGGEST[tgt];
   const first = tgt === 'lead' ? st.lead : st[tgt].inst;
   const ids = [first, ...M.PRESETS.filter((p) => p.cat === cat).map((p) => p.id)];
-  if (tgt === 'lead' && st.grp === 'fasching') ids.push('kirmesorgel', 'blaskap', 'hardlead', 'tekkpfeife');
-  if (tgt === 'bass' && st.grp === 'fasching') ids.unshift('tuba', 'gummibass');
-  if (tgt === 'stab' && st.grp === 'fasching') ids.unshift('blechstab', 'kirmesorgel', 'akkordeon');
+  if (tgt === 'lead' && st.grp === 'fasching') ids.push('kaputtorgel', 'acidquietsch', 'kreischer', 'screech', 'roboter', 'theremin', 'tekkpfeife');
+  if (tgt === 'lead' && st.grp === 'kirmes') ids.push('quietsch', 'troete', 'mickey', 'kazoo', 'hardlead');
+  if (tgt === 'bass' && st.grp === 'fasching') ids.unshift('knarzbass', 'hackbass', 'rasebass', 'gummibass');
+  if (tgt === 'bass' && st.grp === 'kirmes') ids.unshift('tuba', 'gummibass');
+  if (tgt === 'stab' && st.grp === 'fasching') ids.unshift('ravestabdreck', 'detunestab', 'kaputtorgel', 'orchesterhit');
+  if (tgt === 'stab' && st.grp === 'kirmes') ids.unshift('blechstab', 'kirmesorgel', 'akkordeon');
+  if (tgt === 'arp' && st.grp === 'fasching') ids.unshift('fiepser', 'mausfiep');
   if (tgt === 'stab' && st.grp === 'emo') ids.push('streicher', 'warmpad', 'glaspad', 'choraah');
   return [...new Set(ids)];
 }
@@ -268,11 +284,13 @@ const OUT = [
   ['bass', 'Bass', 'Basslinie', ' BASS'],
   ['arp', 'Arp', 'Arpeggio', ' ARP'],
   ['melo', 'Melo komplett', 'Alle Spuren ohne Kick', ' MELO'],
+  ['kick', 'Kick-Spur', 'Kick-Muster mit Lücken (und Hihat)', ' KICK'],
   ['mix', 'Mit Kick', 'Zum Anhören oder als Referenz', ' MIX'],
 ];
+const outKeys = () => OUT.map(([k]) => k).filter((k) => ['lead', 'melo', 'mix'].includes(k) || (k === 'kick' ? S.d.kick.on : S.d[k].on));
 const sName = (suf) => (S.d.name || 'Melo').replace(/\s+/g, ' ').trim().slice(0, 16 - suf.length) + suf;
 function pageExport() {
-  const outs = OUT.filter(([k]) => ['lead', 'melo', 'mix'].includes(k) || S.d[k].on);
+  const ok = outKeys(), outs = OUT.filter(([k]) => ok.includes(k));
   return card('Name', `<input type="text" class="kb-name" id="mlName" maxlength="11" value="${esc(S.d.name)}" autocomplete="off" aria-label="Name" placeholder="Melo">
     <p class="fx-hint">Wird mit LEAD, STAB, BASS … zum Sample-Namen (max. 16 Zeichen).</p>`)
   + `<div class="kb-outs">${outs.map(([k, label, desc, suf]) => `<div class="kb-out" style="--c:${COL[k]}">
@@ -284,7 +302,7 @@ function pageExport() {
       <div><b>Einzelton</b><small>Lead-Klang als Ton auf C – zum Spielen mit dem Keyboard der Electribe</small><small class="kb-oname">${esc(sName(' TON'))}</small></div>
       <button class="btn small" data-act="tonall">.all</button><button class="btn small plain" data-act="tonwav">WAV</button></div>
   </div>
-  <button class="btn primary large kb-wide" data-act="kit">${ic('layers')}<span>Alle Spuren einzeln in die .all</span></button>
+  <button class="btn primary large kb-wide" data-act="kit">${ic('layers')}<span>Alle Spuren einzeln in die .all${isFas() && S.d.kick.on ? ' (mit Kick-Spur)' : ''}</span></button>
   <button class="btn large kb-wide" data-act="midi">${ic('note')}<span>MIDI-Datei (alle Spuren)</span></button>
   <p class="fx-hint">Auf der Electribe: jede Spur auf einen eigenen Part mit Loop-Wiedergabe, Trigger auf Step 1 – so kannst du Lead, Stabs und Bass getrennt mischen und muten. Die Loops sind nahtlos: Hall und Echo laufen über das Ende auf den Anfang. Die MIDI-Datei öffnet jede DAW.</p>
   ${card('Meine Melos', `<button class="btn small" data-act="keep">${ic('heart')}Aktuelle Melo merken</button>
@@ -317,7 +335,8 @@ function view() {
     <button class="btn primary" data-go="${S.step + 1}"${S.step < STEPS.length - 1 ? '' : ' disabled'}>${S.step < STEPS.length - 1 ? esc(STEPS[S.step + 1].label) : 'Fertig'}${ic('chev-r')}</button>`;
   renderPlayer();
   afterRender();
-  if (s.id === 'melodie') { roll.layout(); drawMini(); drawIdeaPreviews(); }
+  if (s.id === 'melodie') { roll.layout(); drawMini(); drawIdeaPreviews(); klane.draw(); pblane.draw(); }
+  if (s.id === 'begleitung') drawKickPreviews();
 }
 function renderPlayer() {
   $('#mlParts').innerHTML = PARTS.map(([k, l]) => `<button class="${S.part === k ? 'on' : ''}" data-part="${k}">${l}</button>`).join('');
@@ -405,6 +424,11 @@ const roll = {
       g.textAlign = 'left';
       g.fillText(T.noteName(m), 5, y + rh / 2);
     });
+    if (D.kick.on) { // wo die Kick spielt: leicht abgedunkelt
+      const z = T.kickZone(D);
+      g.fillStyle = 'rgba(255,55,95,0.07)';
+      for (let s = 0; s < T.SPB; s++) if (z.has(b0 + s)) g.fillRect(LABW + s * cw, 0, cw, h);
+    }
     for (let s = 0; s <= T.SPB; s++) {
       g.fillStyle = s % 4 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.06)';
       g.fillRect(LABW + Math.round(s * cw) - (s === T.SPB ? 1 : 0), 0, s % 4 === 0 ? 1.5 : 1, h);
@@ -426,6 +450,22 @@ const roll = {
         const nx = D.lead.notes.find((q) => q.s > n.s), ny = nx ? yOf(nx.m) : -1;
         g.strokeStyle = '#ffd60a'; g.lineWidth = 2; g.beginPath(); g.moveTo(x1 - 4, y + rh / 2);
         g.lineTo(nx ? LABW + Math.min(T.SPB + 0.3, nx.s - b0) * cw : x1 + 6, ny >= 0 ? ny + rh / 2 : y + rh / 2 + 6); g.stroke();
+      }
+    }
+    // gebogene Tonhöhe (Pitch-Kurve) als Linie über den Tönen
+    if (T.hasPb(D)) {
+      const span = Math.max(1, this.rows[0] - this.rows[this.rows.length - 1]), pxSemi = (this.rows.length * rh) / (span + 1);
+      g.strokeStyle = 'rgba(100,210,255,0.9)'; g.lineWidth = 2; g.lineJoin = 'round';
+      for (const n of ns) {
+        const y = yOf(n.m);
+        if (y < 0) continue;
+        const a = Math.max(n.s, b0), b = Math.min(n.s + n.l, b0 + T.SPB);
+        g.beginPath();
+        for (let x = a; x <= b + 1e-6; x += 0.25) {
+          const px = LABW + (x - b0) * cw, py = Math.max(1, Math.min(h - 1, y + rh / 2 - T.pbAt(D, x) * pxSemi));
+          if (x === a) g.moveTo(px, py); else g.lineTo(px, py);
+        }
+        g.stroke();
       }
     }
     // Kontur
@@ -455,7 +495,7 @@ const roll = {
       case 'erase': if (hit) { D.lead.notes = D.lead.notes.filter((n) => n !== hit); this.draw(); } this.drag = { t: 'erase' }; break;
       case 'slide': if (hit) { hit.sl = !hit.sl; previewNote(hit.m); commit(false); } break;
       case 'accent': if (hit) { hit.v = hit.v >= 0.95 ? 0.6 : 1; previewNote(hit.m); commit(false); } break;
-      case 'fx': if (hit) { hit.fx = (hit.fx + 1) % 5; toast(T.FX[hit.fx][1], 700); commit(false); } break;
+      case 'fx': if (hit) { hit.fx = hit.fx === S.fxp ? 0 : S.fxp; toast(`${T.FX[hit.fx][2]} ${T.FX[hit.fx][1]}`, 700); commit(false); } break;
       default:
         if (hit) { this.drag = { t: 'grab', note: hit, st0: p.st, s0: hit.s, m0: hit.m, row0: p.row, moved: false }; previewNote(hit.m, 'lead', hit.l); }
         else {
@@ -504,9 +544,115 @@ const roll = {
     commit(false);
   },
 };
+/** Kick-Streifen über dem Raster: 16 Felder, antippen schaltet die Kick */
+const KH = 26;
+const klane = {
+  drag: null,
+  draw() {
+    const cv = $('#mlKick');
+    if (!cv) return;
+    const c = prepCanvas(cv, KH);
+    if (!c) return;
+    const { g, w, h } = c, D = S.d, cw = (w - LABW) / T.SPB, st = new Set(D.kick.steps[S.bar] || []);
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(255,55,95,0.16)'; g.fillRect(0, 0, LABW - 2, h - 1);
+    g.fillStyle = D.kick.on ? '#ff375f' : 'rgba(235,235,245,0.35)'; g.font = '700 10px -apple-system, system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
+    g.fillText('KICK', 4, h / 2);
+    for (let s = 0; s < T.SPB; s++) {
+      const x = LABW + s * cw;
+      g.fillStyle = s % 4 === 0 ? 'rgba(255,255,255,0.09)' : 'rgba(255,255,255,0.04)';
+      g.fillRect(x + 1, 2, cw - 2, h - 5);
+      if (st.has(s)) { g.fillStyle = D.kick.on ? '#ff375f' : 'rgba(255,55,95,0.35)'; rr(g, x + 2, 3, cw - 4, h - 7, 4); g.fill(); }
+    }
+    g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, h - 1, w, 1);
+  },
+  step(e) { const cv = $('#mlKick'), r = cv.getBoundingClientRect(), cw = (r.width - LABW) / T.SPB; return Math.floor((e.clientX - r.left - LABW) / cw); },
+  down(e) {
+    const s = this.step(e);
+    if (s < 0 || s >= T.SPB) return;
+    e.preventDefault();
+    e.target.setPointerCapture?.(e.pointerId);
+    const st = S.d.kick.steps[S.bar], on = !st.includes(s);
+    this.drag = { on, last: -1 };
+    this.set(s);
+  },
+  set(s) {
+    if (s < 0 || s >= T.SPB || s === this.drag.last) return;
+    this.drag.last = s;
+    const D = S.d, st = new Set(D.kick.steps[S.bar]);
+    if (this.drag.on) st.add(s); else st.delete(s);
+    D.kick.steps[S.bar] = [...st].sort((a, b) => a - b);
+    if (this.drag.on) D.kick.on = true;
+    this.draw(); roll.draw();
+  },
+  move(e) { if (this.drag) this.set(this.step(e)); },
+  up() { if (!this.drag) return; this.drag = null; commit(false); },
+};
+/** Pitch-Streifen unter dem Raster: freie Tonhöhen-Kurve (±24 Halbtöne) – malen mit dem Finger */
+const PH = 96;
+const pblane = {
+  drag: null,
+  draw() {
+    const cv = $('#mlPb');
+    if (!cv) return;
+    const c = prepCanvas(cv, PH);
+    if (!c) return;
+    const { g, w, h } = c, D = S.d, cw = (w - LABW) / T.SPB, b0 = S.bar * T.SPB, mid = h / 2, k = (h / 2 - 4) / T.PB_MAX;
+    g.clearRect(0, 0, w, h);
+    g.fillStyle = 'rgba(100,210,255,0.1)'; g.fillRect(0, 0, LABW - 2, h);
+    g.font = '600 10px -apple-system, system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left'; g.fillStyle = '#64d2ff';
+    g.fillText('PITCH', 3, 10); g.fillStyle = 'rgba(235,235,245,0.45)'; g.fillText('+24', 6, 24); g.fillText('0', 14, mid); g.fillText('−24', 6, h - 12);
+    for (const v of [-24, -12, 12, 24]) { g.fillStyle = 'rgba(255,255,255,0.06)'; g.fillRect(LABW, mid - v * k, w - LABW, 1); }
+    g.fillStyle = 'rgba(255,255,255,0.25)'; g.fillRect(LABW, mid, w - LABW, 1);
+    for (let s = 0; s <= T.SPB; s += 4) { g.fillStyle = 'rgba(255,255,255,0.14)'; g.fillRect(LABW + s * cw, 0, 1, h); }
+    // Töne als Schatten, damit man sieht, was gebogen wird
+    g.fillStyle = 'rgba(255,179,64,0.14)';
+    for (const n of T.barNotes(D, S.bar)) g.fillRect(LABW + (n.s - b0) * cw + 1, mid - 3, Math.max(3, n.l * cw - 2), 6);
+    if (!T.hasPb(D)) { g.fillStyle = 'rgba(235,235,245,0.4)'; g.textAlign = 'center'; g.fillText('Hier eine Kurve malen ↕', LABW + (w - LABW) / 2, mid - 14); return; }
+    g.strokeStyle = '#64d2ff'; g.lineWidth = 2.5; g.lineJoin = 'round'; g.beginPath();
+    for (let i = 0; i <= T.SPB * T.PBR; i++) { const x = b0 + i / T.PBR, px = LABW + (i / T.PBR) * cw, py = mid - T.pbAt(D, Math.min(x, b0 + T.SPB - 1e-3)) * k; if (i) g.lineTo(px, py); else g.moveTo(px, py); }
+    g.stroke();
+  },
+  pt(e) {
+    const cv = $('#mlPb'), r = cv.getBoundingClientRect(), cw = (r.width - LABW) / T.SPB, k = (r.height / 2 - 4) / T.PB_MAX;
+    let v = (r.height / 2 - (e.clientY - r.top)) / k;
+    v = Math.max(-T.PB_MAX, Math.min(T.PB_MAX, Math.abs(v) < 0.8 ? 0 : v));
+    return { x: S.bar * T.SPB + Math.max(0, Math.min(T.SPB - 1e-3, (e.clientX - r.left - LABW) / cw)), v, inLab: e.clientX - r.left < LABW };
+  },
+  down(e) {
+    const p = this.pt(e);
+    if (p.inLab) return;
+    e.preventDefault();
+    e.target.setPointerCapture?.(e.pointerId);
+    this.drag = p;
+    T.drawPb(S.d, p.x, p.v, p.x, p.v);
+    this.draw(); roll.draw();
+  },
+  move(e) {
+    if (!this.drag) return;
+    const p = this.pt(e);
+    T.drawPb(S.d, this.drag.x, this.drag.v, p.x, p.v);
+    this.drag = p;
+    this.draw(); roll.draw();
+  },
+  up() { if (!this.drag) return; this.drag = null; if (!T.hasPb(S.d)) S.d.lead.pb = []; commit(false); },
+};
+function drawKickPreviews() {
+  for (const cv of $$('#mlPage [data-kpre]')) {
+    const k = T.kickPatById(cv.dataset.kpre), c = prepCanvas(cv);
+    if (!c) continue;
+    const { g, w, h } = c, cw = w / 64;
+    g.clearRect(0, 0, w, h);
+    for (let b = 0; b < 4; b++) {
+      g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(b * 16 * cw, 0, 1, h);
+      g.fillStyle = '#ff375f';
+      for (const s of k.f(b)) g.fillRect((b * 16 + s) * cw + 1, 3, Math.max(2, cw - 1), h - 6);
+    }
+  }
+}
 function refreshMelody() {
   if (STEPS[S.step].id !== 'melodie') return;
-  roll.layout(); drawMini();
+  roll.layout(); drawMini(); klane.draw(); pblane.draw();
   const ids = $('#mlIdeas'); if (ids) { ids.innerHTML = ideasHtml(); drawIdeaPreviews(); }
   afterRender();
   renderPlayer();
@@ -524,6 +670,7 @@ function drawMini() {
   g.clearRect(0, 0, w, h);
   D.chords.forEach((deg, b) => { g.fillStyle = hexA(T.CHORD_COLORS[deg], b === S.bar ? 0.28 : 0.1); g.fillRect(b * bw + 1, 0, bw - 2, h); });
   g.strokeStyle = '#fff'; g.lineWidth = 1.5; g.strokeRect(S.bar * bw + 1, 1, bw - 2, h - 2);
+  if (D.kick.on) { g.fillStyle = 'rgba(255,55,95,0.7)'; for (const t of T.kickHits(D)) g.fillRect((t / N) * w, h - 3, Math.max(2, w / N - 1), 3); }
   if (ns.length) {
     let lo = Math.min(...ns.map((n) => n.m)) - 2, hi = Math.max(...ns.map((n) => n.m)) + 2;
     if (hi - lo < 12) { const mid = (hi + lo) / 2; lo = mid - 6; hi = mid + 6; }
@@ -583,6 +730,7 @@ function midiExport() {
   if (D.stab.on) tr.push({ name: 'Stabs', notes: T.stabNotes(D), ch: 1 });
   if (D.bass.on) tr.push({ name: 'Bass', notes: T.bassNotes(D), ch: 2 });
   if (D.arp.on) tr.push({ name: 'Arp', notes: T.arpNotes(D), ch: 3 });
+  if (D.kick.on) tr.push({ name: 'Kick', notes: T.kickHits(D).map((s) => ({ s, l: 1, m: 36, v: 1 })), ch: 9 });
   saveFile(T.toMidi(tr, D.bpm), `${(D.name || 'Melo').replace(/[^\w\- ]+/g, '').trim() || 'Melo'}.mid`, 'audio/midi');
 }
 
@@ -600,8 +748,20 @@ function setKey(root, scale) {
   D.root = root; D.scale = scale;
   if (!T.progsFor(scale).some((p) => p.id === D.prog)) { D.prog = T.progsFor(scale)[0].id; D.chords = T.spreadProg(T.progById(D.prog).deg, D.bars); }
 }
+const TOOL_MSG = { chaos: 'Chaos!', squeak: 'Quietsch-Sprünge', stutter: 'Gestottert', gaps: 'Kick-Lücken: Melo nur zwischen den Kicks', pfx: 'Pitch-Effekte verteilt', pbclear: 'Pitch-Kurve gerade' };
 function applyTool(name, arg) {
-  setD(T.tool(S.d, name, S.scope === 'all' ? -1 : S.bar, arg));
+  const bar = S.scope === 'all' ? -1 : S.bar;
+  if (name === 'pbrand') {
+    const st = T.styleById(S.d.style), list = st.idea.fas?.pbs || T.PB_PRESETS.map((p) => p.id);
+    const seed = toolSeed++, pick = (b) => list[(seed * 7 + b * 3) % list.length];
+    let d = S.d;
+    for (const b of bar < 0 ? [...Array(d.bars).keys()] : [bar]) d = T.pbPreset(d, b, pick(b), seed + b);
+    setD(d); toast(`Pitch-Kurve: ${T.PB_PRESETS.find((p) => p.id === pick(Math.max(0, bar)))?.name || ''}`, 900);
+    return commit(false);
+  }
+  if (name === 'pbclear') setD(T.pbClear(S.d, bar));
+  else setD(T.tool(S.d, name, bar, arg ?? toolSeed++));
+  if (TOOL_MSG[name]) toast(TOOL_MSG[name], 900);
   commit(false);
 }
 async function onClick(e) {
@@ -630,6 +790,9 @@ async function onClick(e) {
   if (d.rhy) { S.rhy = d.rhy; save(); for (const x of $$('[data-rhy]')) x.classList.toggle('on', x === b); return; }
   if (d.scope) { S.scope = d.scope; save(); return view(); }
   if (d.tool2) { applyTool(d.tool2); return; }
+  if (d.fxp) { S.fxp = +d.fxp; save(); for (const x of $$('[data-fxp]')) x.classList.toggle('on', x === b); return; }
+  if (d.pbp) { setD(d.pbp === 'clear' ? T.pbClear(D, S.bar) : T.pbPreset(D, S.bar, d.pbp, toolSeed++)); return commit(false); }
+  if (d.kpat) { T.setKickPat(D, d.kpat); D.kick.on = true; toast(`Kick: ${T.kickPatById(d.kpat).name}`, 900); return commit(); }
   if (d.rhythm) { setD(T.tool(D, 'rhythm', S.bar, d.rhythm)); toast(`Rhythmus „${T.rhythmById(d.rhythm).name}“`, 900); return commit(false); }
   if (d.idea != null) { const it = T.ideas(D, S.bar, ideaSeed)[+d.idea]; if (it) { setD(it.d); ideaSeed++; commit(false); } return; }
   if (d.copyfrom != null) { setD(T.copyBar(D, +d.copyfrom, S.bar, true)); toast(`Wie Takt ${+d.copyfrom + 1} – folgt den Akkorden`, 1200); return commit(false); }
@@ -676,7 +839,7 @@ async function onClick(e) {
     case 'answer': setD(T.answer(D, S.bar - 1, S.bar)); toast('Antwort gebaut', 900); return commit(false);
     case 'fillall': setD(T.fillFrom(D, S.bar, true)); toast('In alle Takte kopiert – folgt den Akkorden', 1200); return commit(false);
     case 'twreset': { const L = S.tgt === 'lead' ? D.lead : D[S.tgt]; L.tw = T.defaultTweaks(); return commit(); }
-    case 'kit': return toAll(['lead', 'stab', 'bass', 'arp'].filter((k) => k === 'lead' || D[k].on));
+    case 'kit': return toAll(['lead', 'stab', 'bass', 'arp', 'kick'].filter((k) => k === 'lead' || (k === 'kick' ? D.kick.on && isFas() : D[k].on)));
     case 'midi': return midiExport();
     case 'tonplay': { stop(); const pcm = tonPcm(); play('ml:ton', pcm, { onStop: () => renderPlayer() }); return; }
     case 'tonwav': return saveWav(tonPcm(), sName(' TON'));
@@ -708,7 +871,7 @@ function onInput(e) {
     return;
   }
   if (t.id === 'mlBpm' && e.type === 'change') { setBpm(t.value); commit(); return; }
-  if (t.id === 'mlName') { S.d.name = t.value.slice(0, 11); save(); const outs = $$('#mlPage .kb-oname'); outs.forEach((el, i) => { const o = OUT.filter(([k]) => ['lead', 'melo', 'mix'].includes(k) || S.d[k].on)[i]; el.textContent = sName(o ? o[3] : ' TON'); }); }
+  if (t.id === 'mlName') { S.d.name = t.value.slice(0, 11); save(); const outs = $$('#mlPage .kb-oname'); outs.forEach((el, i) => { const o = OUT.filter(([k]) => outKeys().includes(k))[i]; el.textContent = sName(o ? o[3] : ' TON'); }); }
 }
 
 export function initMelo(opts = {}) {
@@ -731,17 +894,18 @@ export function initMelo(opts = {}) {
   el.addEventListener('click', onClick);
   el.addEventListener('input', onInput);
   el.addEventListener('change', onInput);
-  el.addEventListener('pointerdown', (e) => { if (e.target.id === 'mlRoll') roll.down(e); });
-  el.addEventListener('pointermove', (e) => { if (e.target.id === 'mlRoll' && roll.drag) roll.move(e); });
-  el.addEventListener('pointerup', (e) => { if (roll.drag) roll.up(e); });
-  el.addEventListener('pointercancel', (e) => { if (roll.drag) roll.up(e); });
+  el.addEventListener('pointerdown', (e) => { if (e.target.id === 'mlRoll') roll.down(e); else if (e.target.id === 'mlKick') klane.down(e); else if (e.target.id === 'mlPb') pblane.down(e); });
+  el.addEventListener('pointermove', (e) => { if (e.target.id === 'mlRoll' && roll.drag) roll.move(e); else if (klane.drag) klane.move(e); else if (pblane.drag) pblane.move(e); });
+  const end = (e) => { if (roll.drag) roll.up(e); if (klane.drag) klane.up(); if (pblane.drag) pblane.up(); };
+  el.addEventListener('pointerup', end);
+  el.addEventListener('pointercancel', end);
   el.addEventListener('pointerdown', (e) => {
     if (e.target.id !== 'mlOver') return;
     const r = e.target.getBoundingClientRect(), b = Math.max(0, Math.min(S.d.bars - 1, Math.floor(((e.clientX - r.left) / r.width) * S.d.bars)));
     if (b !== S.bar) { S.bar = b; save(); view(); }
   });
   initKnobs(el);
-  window.addEventListener('resize', () => { if (shown && STEPS[S.step].id === 'melodie') { roll.draw(); drawMini(); drawIdeaPreviews(); } });
+  window.addEventListener('resize', () => { if (shown && STEPS[S.step].id === 'melodie') { roll.draw(); drawMini(); drawIdeaPreviews(); klane.draw(); pblane.draw(); } });
   view();
 }
 export function onMeloShown() {
