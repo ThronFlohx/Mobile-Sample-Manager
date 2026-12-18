@@ -177,11 +177,13 @@
         <h2>Melodie-Cutter</h2>
         <p>Lade einen oder mehrere Songs bzw. Stems (z.&nbsp;B. Vocals + Melodie). Schneide 1–4 Takte heraus, stretche sie auf dein Tempo und übernimm sie direkt in die .all.</p>
         <p><button class="btn primary large" id="btnCutImport0">Audiodateien wählen</button></p>
-        <p class="hint">WAV, MP3, M4A … · mehrere Dateien gleichzeitig möglich</p>
+        <p class="hint">WAV, MP3, M4A, Videos … · mehrere Dateien gleichzeitig möglich</p>
+        <div class="group stem-opts" id="stemOpts0"></div>
       </div>
-      <input type="file" id="fileLoop" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
+      <input type="file" id="fileLoop" hidden multiple accept="audio/*,video/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.aac,.flac,.ogg,.opus,.mp4,.mov,.webm">
 
       <div id="cutEditor" hidden>
+        <div class="card stem-job" id="stemJob" hidden></div>
         <!-- ======== Übersicht: Tempo, Spurliste, Export ======== -->
         <div id="cutList">
           <div class="card transport">
@@ -243,6 +245,7 @@
               <span class="cell-label">Metronom-Lautstärke</span>
               <div class="cell-right"><input type="range" id="metroVol" min="0" max="1" step="0.05" value="0.5" aria-label="Metronom-Lautstärke"></div>
             </div>
+<div id="stemOpts1"></div>
             <div class="cell"><span class="cell-label">Format</span><span class="value">Mono · 48 kHz · 16 Bit</span></div>
           </details>
         </div>
@@ -305,6 +308,8 @@
             <dt>Synchron</dt><dd>Stems desselben Songs (z. B. Vocals + Melodie) verbinden – sie werden exakt an derselben Stelle geschnitten.</dd>
             <dt>Nächster Abschnitt</dt><dd>Legt eine weitere Spur für die folgenden Takte an.</dd>
             <dt>Übernehmen</dt><dd>Direkt in deine .all, als WAV oder in den Sample Hub.</dd>
+            <dt>Stems trennen</dt><dd>Vor dem Laden einschalten (Startseite des Cutters oder Einstellungen). Der Song wird per KI in <b>Vocals</b> und <b>Music</b> getrennt – auf Wunsch Music ohne Drums. Beide kommen als synchrone Spuren dazu, das Original bleibt (abgewählt). „Schnell“ braucht etwa die doppelte Songlänge, „Beste“ etwa die achtfache. Alles bleibt auf dem Handy; einmalig 28 bzw. 60 MB Download.</dd>
+            <dt>Aus anderen Apps</dt><dd>Auf Android: Audio- oder Videodatei in einer anderen App teilen → „Sample Mgr“. Sie öffnet sich direkt im Cutter. Videos (MP4, MOV …) gehen auch über „Audiodateien wählen“ – der Ton wird übernommen.</dd>
           </dl>
         </details>
 

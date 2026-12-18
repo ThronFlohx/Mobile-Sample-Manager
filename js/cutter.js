@@ -4,7 +4,8 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { detectBpm, nearestOnset, mixToMono, computePeaks, renderLoop, floatChannelsToInt16, encodeWav } from './dsp.js';
-import { decodeAudioFile, bufferFromChannels, LoopPlayer, stopSample } from './audio.js';
+import { decodeAudioFile, bufferFromChannels, LoopPlayer, stopSample, resampleHQ } from './audio.js';
+import * as ST from './stems.js';
 import { lib, onChange } from './state.js';
 import { addSampleObjects } from './library.js';
 import { $, $$, esc, fmtSec, fmtNum, toast, busy, setBusyText, modal, alertDialog, confirmDialog, ic, switchRow } from './ui.js';
@@ -67,6 +68,7 @@ export function initCutter(opts) {
     $$('#tab-loop .beat-dots').forEach((g) => [...g.children].forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); }));
   };
   initLaneEvents();
+  renderStemOpts();
   onChange(() => { if (C.lanes.length) updateFooter(); });
   let rz = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { for (const l of C.lanes) drawLane(l); }); });
@@ -84,7 +86,7 @@ function setTargetBpm(v) {
 }
 
 function setSummary() {
-  $('#setSummary').textContent = `${C.mode === 'pv' ? 'Melodie' : 'Drums'} · ${$('#xfMs').value} ms${$('#optNorm').checked ? ' · Normalisiert' : ''}`;
+  $('#setSummary').textContent = `${C.mode === 'pv' ? 'Melodie' : 'Drums'} · ${$('#xfMs').value} ms${$('#optNorm').checked ? ' · Normalisiert' : ''}${ST.getOpts().on ? ' · Stems' : ''}`;
 }
 
 function invalidateAll() {
@@ -100,10 +102,13 @@ function invalidateLane(lane) {
 
 
 // ---------------------------------------------------------------- Import
+/** Von außen geteilte Dateien (Teilen-Menü des Handys) */
+export function importShared(files) { return importFiles(files); }
 async function importFiles(files) {
   stop();
   const added = [];
   const failed = [];
+  const files2 = new Map(); // Quelle → Datei (für den Stem-Splitter)
   await busy('Lade Audio…', async () => {
     for (let i = 0; i < files.length; i++) {
       const f = files[i];
@@ -120,10 +125,11 @@ async function importFiles(files) {
         };
         C.sources.push(src);
         added.push(src);
+        files2.set(src, f);
       } catch (err) { failed.push(f.name); }
     }
   });
-  if (failed.length) alertDialog('Nicht lesbar', esc(failed.join(', ')) + '<br><br><span class="muted small">Unterstützt: WAV, MP3, M4A/AAC (je nach Browser auch AIFF, FLAC, OGG).</span>');
+  if (failed.length) alertDialog('Nicht lesbar', esc(failed.join(', ')) + '<br><br><span class="muted small">Unterstützt: WAV, MP3, M4A/AAC, Videos (MP4, MOV – der Ton wird übernommen), je nach Browser auch AIFF, FLAC, OGG.</span>');
   if (!added.length) return;
 
   let sync = false;
@@ -152,6 +158,123 @@ async function importFiles(files) {
   if (added.length === 1 && C.lanes.length === 1) openEditor(firstNew.id);
   else { if (C.view === 'edit' && histPushed) { histPushed = false; history.back(); } C.view = 'list'; render(); flashRow(firstNew.id); }
   toast((added.length === 1 ? `${added[0].name}: ${fmtBpm(added[0].bpm)} BPM erkannt` : `${added.length} Spuren angelegt${sync ? ' · synchron' : ''}`) + ' · Mono 48 kHz', 3200);
+  if (ST.getOpts().on) for (const src of added) queueStems(src, files2.get(src));
+}
+
+// ---------------------------------------------------------------- Stem-Splitter
+// Vorher einstellbar (Einstellungen bzw. Startseite des Cutters). Beim Laden wird der Song im Hintergrund in
+// Vocals und Music getrennt (Music optional ohne Drums); beide kommen als synchrone Spuren zum Original.
+const stemQueue = [];
+let stemRun = null; // { src, phase, p, eta, cancel }
+let wakeLock = null;
+
+function stemOptsHtml() {
+  const o = ST.getOpts(), m = ST.MODELS[o.model] || ST.MODELS.scnet;
+  return `<label class="cell"><span class="cell-label">Stems trennen<small>Vocals und Music als eigene Spuren</small></span><input type="checkbox" class="switch" data-st="on"${o.on ? ' checked' : ''}></label>
+    <div class="stem-more"${o.on ? '' : ' hidden'}>
+      <div class="cell"><span class="cell-label">Qualität</span><div class="seg" data-st="model">${Object.entries(ST.MODELS).map(([k, v]) => `<button data-v="${k}" class="${o.model === k ? 'on' : ''}">${v.label}</button>`).join('')}</div></div>
+      <label class="cell"><span class="cell-label">Drums entfernen<small>Music-Spur ohne Schlagzeug</small></span><input type="checkbox" class="switch" data-st="noDrums"${o.noDrums ? ' checked' : ''}></label>
+      <p class="stem-hint">KI-Trennung direkt auf dem Handy. Dauer bei „${m.label}“: etwa ${m.rtf}× Songlänge – das Original kannst du solange schon schneiden. Einmalig ca. ${ST.ENGINE_MB + m.mb} MB Download.</p>
+    </div>`;
+}
+function renderStemOpts() {
+  for (const id of ['#stemOpts0', '#stemOpts1']) {
+    const el = $(id);
+    if (!el) continue;
+    el.innerHTML = stemOptsHtml();
+    el.onchange = (e) => {
+      const k = e.target.dataset.st;
+      if (!k) return;
+      ST.setOpts({ ...ST.getOpts(), [k]: e.target.checked });
+      renderStemOpts(); setSummary();
+    };
+    el.onclick = (e) => {
+      const b = e.target.closest('[data-st=model] button');
+      if (!b) return;
+      ST.setOpts({ ...ST.getOpts(), model: b.dataset.v });
+      renderStemOpts();
+    };
+  }
+}
+
+function queueStems(src, file) {
+  if (!file) return;
+  stemQueue.push({ src, file });
+  renderStemJob();
+  if (!stemRun) nextStem();
+}
+
+async function nextStem() {
+  const job = stemQueue.shift();
+  if (!job) { stemRun = null; renderStemJob(); releaseWake(); return; }
+  const o = ST.getOpts();
+  stemRun = { src: job.src, phase: 'decode', p: 0, eta: null, cancel: () => { stemRun.cancelled = true; } };
+  renderStemJob();
+  try { wakeLock = wakeLock || (await navigator.wakeLock?.request('screen')); } catch (e) { /* ignore */ }
+  try {
+    const dec = await decodeAudioFile(job.file, { rate: 44100, mono: false });
+    if (stemRun.cancelled) throw Object.assign(new Error('abgebrochen'), { cancelled: true });
+    const t = ST.split(dec.channels, {
+      model: o.model, drums: o.noDrums,
+      onProgress: (d) => { stemRun.phase = d.phase; stemRun.p = d.p; stemRun.eta = d.eta ?? null; renderStemJob(); },
+    });
+    stemRun.cancel = t.cancel;
+    const r = await t.promise;
+    const [vox, mus] = await resampleHQ([r.vocals, r.music], 44100, 48000);
+    addStemLanes(job.src, { vocals: vox, music: mus }, o.noDrums);
+  } catch (e) {
+    if (!e.cancelled) alertDialog('Stems trennen fehlgeschlagen', esc(e.message || String(e)) + '<br><br><span class="muted small">Das Original bleibt erhalten. Tipp: Bei sehr langen Songs reicht der Speicher manchmal nicht – dann den Song vorher kürzen.</span>');
+    else toast('Stem-Trennung abgebrochen');
+  }
+  nextStem();
+}
+
+function releaseWake() { try { wakeLock?.release(); } catch (e) { /* ignore */ } wakeLock = null; }
+
+function stemSource(orig, mono, label) {
+  const src = {
+    id: 's' + idCounter++, name: `${orig.name} · ${label}`, rate: 48000, chs: [mono], mono,
+    dur: mono.length / 48000, bpm: orig.bpm, firstBeat: orig.firstBeat, det: orig.det, buf: null, peaks: null, stem: label,
+  };
+  C.sources.push(src);
+  return src;
+}
+
+function addStemLanes(orig, st, noDrums) {
+  if (!C.sources.includes(orig)) return; // Original inzwischen gelöscht
+  const base = E.sanitizeName(orig.name).replace(/\s+/g, ' ').trim().slice(0, 8).trim() || 'Song';
+  const origLanes = C.lanes.filter((l) => l.srcId === orig.id);
+  const ref = origLanes[0];
+  const group = ref?.group || 'g' + groupCounter++;
+  if (ref && !ref.group) ref.group = group;
+  const start = ref ? ref.start : null;
+  const made = [];
+  for (const [key, label, name] of [['vocals', 'Vocals', `${base} Vocals`], ['music', noDrums ? 'Music ohne Drums' : 'Music', `${base} Music`]]) {
+    const src = stemSource(orig, st[key], label);
+    const lane = newLane(src, { group: ref ? group : null, start });
+    lane.name = name;
+    if (ref) lane.bars = ref.bars;
+    made.push(lane);
+  }
+  if (ref) ref.selected = false; // Original bleibt, ist aber nicht mehr im Mix/Export
+  if (C.view === 'list') { render(); flashRow(made[0].id); } else { renderList(); updateFooter(); }
+  toast(`Stems fertig: Vocals + ${noDrums ? 'Music ohne Drums' : 'Music'}`, 3200);
+}
+
+function renderStemJob() {
+  const el = $('#stemJob');
+  if (!el) return;
+  if (!stemRun) { el.hidden = true; el.innerHTML = ''; return; }
+  const r = stemRun, more = stemQueue.length ? ` · danach noch ${stemQueue.length}` : '';
+  const pct = Math.round((r.p || 0) * 100);
+  const what = r.phase === 'decode' ? 'Bereite vor …' : r.phase === 'load' ? `Lade KI-Modell … ${pct} %` : `Trenne Stems … ${pct} %`;
+  const eta = r.phase === 'run' && r.eta != null && r.p < 1 ? ` · noch ca. ${r.eta > 90 ? Math.round(r.eta / 60) + ' min' : Math.max(5, Math.round(r.eta / 5) * 5) + ' s'}` : '';
+  el.hidden = false;
+  el.innerHTML = `<div class="stem-job-row"><span class="stem-job-ic">${ic('layers')}</span>
+      <div class="stem-job-t"><b>${esc(r.src.name)}</b><small>${what}${eta}${more}</small></div>
+      <button class="btn small" data-act="stem-cancel">Abbrechen</button></div>
+    <div class="prog"><i style="width:${r.phase === 'decode' ? 0 : pct}%"></i></div>`;
+  el.querySelector('[data-act=stem-cancel]').onclick = () => { stemQueue.length = 0; stemRun?.cancel(); };
 }
 
 function defaultName(src, letterIdx) {

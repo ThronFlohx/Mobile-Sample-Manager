@@ -77,7 +77,7 @@ export function playSample(s, onEnd, { playbackRate = 1 } = {}) {
 const OACtor = () => window.OfflineAudioContext || window.webkitOfflineAudioContext;
 
 /** Resampling über die Audio-Engine des Browsers (schnell, hochwertig); Fallback: Sinc in JS. */
-async function resampleHQ(chs, from, to) {
+export async function resampleHQ(chs, from, to) {
   if (from === to) return chs;
   try {
     const OAC = OACtor();

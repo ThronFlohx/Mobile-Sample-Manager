@@ -1,6 +1,6 @@
 // app.js — Einstieg: Tabs, Navigationsleiste, Service Worker
 import { initLibrary, render as renderLibrary, refreshSelBar } from './library.js';
-import { initCutter, onTabHidden as cutterHidden, onTabShown as cutterShown } from './cutter.js';
+import { initCutter, onTabHidden as cutterHidden, onTabShown as cutterShown, importShared } from './cutter.js';
 import { installUnlock, stopSample } from './audio.js';
 import { $, $$, toast, hideToast } from './ui.js';
 import { initGlass } from './glass.js';
@@ -9,7 +9,7 @@ import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 
-export const APP_VERSION = '1.14.2';
+export const APP_VERSION = '1.15.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
@@ -88,6 +88,26 @@ function switchTab(name) {
   try { history.replaceState(null, '', '#' + name); } catch (e) { /* ignore */ }
 }
 
+// Über das Teilen-Menü des Handys geschickte Dateien (Service Worker legt sie in „msm-share“ ab)
+async function receiveShared() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('shared')) return;
+  try { history.replaceState(null, '', location.pathname + '#loop'); } catch (e) { /* ignore */ }
+  switchTab('loop');
+  const files = [];
+  try {
+    const c = await caches.open('msm-share');
+    for (const req of await c.keys()) {
+      const r = await c.match(req);
+      const blob = await r.blob();
+      files.push(new File([blob], decodeURIComponent(r.headers.get('X-Name') || 'Geteilt'), { type: blob.type }));
+    }
+    await caches.delete('msm-share');
+  } catch (e) { /* kein Cache */ }
+  if (!files.length) return toast('Geteilte Datei nicht angekommen – bitte nochmal teilen', 3500);
+  importShared(files);
+}
+
 async function init() {
   installUnlock();
   initGlass();
@@ -113,6 +133,7 @@ async function init() {
     }
   } catch (e) { /* kein gespeicherter Stand */ }
   setupUpdates();
+  receiveShared();
 }
 
 /** Updates: beim Zurückkehren in die App nach neuer Version suchen, dann „Neu laden“ anbieten */

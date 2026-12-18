@@ -56,6 +56,8 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Time-Stretching auf Ziel-BPM ohne Tonhöhenänderung (Phase-Vocoder für Melodien, WSOLA für Drums)
 - Vorhören: Original-Ausschnitt, Ergebnis oder alle ausgewählten Spuren zusammen – mit Metronom
 - Sample-Name pro Spur eingebbar; einzeln oder gesammelt in die `.all` übernehmen oder als WAV/ZIP exportieren
+- **Stem-Splitter (optional, vorher einschalten):** trennt geladene Songs per KI in **Vocals** und **Music** – Music auf Wunsch **ohne Drums** (für Remixe mit eigenen Drums). Beide Stems kommen als synchrone Spuren zum Original. Läuft komplett auf dem Gerät im Hintergrund (Web Worker), mit Fortschritt, Restzeit und Abbrechen; das Original lässt sich währenddessen schon schneiden. Qualität „Schnell“ (SCNet, ca. 2× Songlänge) oder „Beste“ (SCNet-large, ca. 8× Songlänge). Einmalig 28 bzw. 60 MB Download, danach offline
+- **Videos und Teilen:** Videodateien (MP4, MOV, WebM …) werden wie Audio geladen (Tonspur). Auf Android erscheint die installierte App im Teilen-Menü anderer Apps – geteilte Audio-/Videodateien öffnen sich direkt im Cutter (Web Share Target)
 
 ## Benutzung
 
@@ -107,6 +109,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus ein Ordner im Bucket `kits` mit einer `.msz`-Datei pro Sample. Pattern-Posts haben zusätzlich `pattern.e2spat` im Ordner und die Spalte `pattern` (Name, BPM, Takte, Firmware, Parts mit Slot und Sample-Index). Likes liegen in der Tabelle `likes` und werden nur über die Funktionen `like_post`/`my_likes` geändert bzw. gelesen.
 - `js/codec.js` – verlustfreier Audio-Codec (feste Prädiktoren + LPC bis Ordnung 16, Rice-Codierung, Kopf per Deflate) für das `.msz`-Format
 - `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
+- `js/stems.js`, `js/stems-worker.js` – Stem-Splitter: SCNet bzw. SCNet-large (Tong et al., ICASSP 2024; Gewichte MIT, [starrytong/SCNet](https://github.com/starrytong/SCNet)) als ONNX mit int8-Gewichten von [huggingface.co/audiojs](https://huggingface.co/audiojs) in `models/`, ausgeführt mit [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT, CPU/WebAssembly) in `js/vendor/ort/`. STFT/iSTFT, Segmentierung und Überblendung wie `demix()` aus ZFTurbo/Music-Source-Separation-Training (MIT) in der Fassung von [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). Music = Mix − Vocals (− Drums). Modell und Rechenkern liegen dauerhaft im Cache `msm-models`. Für mehrere Prozessorkerne (SharedArrayBuffer) setzt der Service Worker COOP/COEP-Header (Cross-Origin-Isolation).
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
 
