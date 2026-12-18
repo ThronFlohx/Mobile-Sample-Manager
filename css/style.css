@@ -1438,6 +1438,8 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .fx-hero-ic .i { width: 26px; height: 26px; }
 .fx-hero b { display: block; font-size: 17px; }
 .fx-hero span { font-size: 13px; color: var(--label2); }
+.fx-cat { margin: 14px 6px 7px; font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--label3, rgba(235, 235, 245, 0.45)); }
+.fx-cat:first-child { margin-top: 2px; }
 .fx-types { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
 .fx-type { border: none; border-radius: 14px; padding: 11px 6px; font: 600 13.5px/1.15 inherit; font-family: inherit; color: var(--label2);
   background: var(--surface); cursor: pointer; transition: transform 0.25s var(--spring), background 0.25s, color 0.25s; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05); }
@@ -1456,6 +1458,9 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .fx-roll { width: 100%; margin: 16px 0 6px; font-size: 18px; padding: 16px; gap: 10px;
   background: linear-gradient(135deg, #ff9f0a, #ff375f 60%, #bf5af2); box-shadow: 0 10px 30px rgba(255, 70, 60, 0.35); }
 .fx-roll .i { width: 22px; height: 22px; }
+.fx-kit { width: 100%; margin: 4px 0 6px; padding: 12px 16px; gap: 10px; justify-content: center; }
+.fx-kit span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.2; }
+.fx-kit small { font-size: 12px; font-weight: 500; color: var(--label2); }
 .fx-list { display: flex; flex-direction: column; gap: 10px; }
 .fx-card { background: var(--surface); border-radius: var(--r); padding: 12px 12px 12px; transition: box-shadow 0.3s; }
 .fx-card.playing { box-shadow: 0 0 0 1px rgba(255, 214, 10, 0.5), 0 6px 22px rgba(255, 214, 10, 0.12); }

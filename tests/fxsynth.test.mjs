@@ -1,7 +1,7 @@
 // Tests für den FX-Generator: jede Art rendert, richtige Länge (taktgenau), keine NaN, Pegel −1 dB,
 // gleiche Gene → gleicher Klang, Klang-Charakter stimmt grob (Riser wird heller, Sub-Drop fällt …).
 import assert from 'node:assert/strict';
-import { FX_TYPES, render, randomGenes, mutateGenes, RATE } from '../js/fxsynth.js';
+import { FX_TYPES, FX_CATS, ERAS, KIT, render, randomGenes, mutateGenes, loopsByDefault, fxType, RATE } from '../js/fxsynth.js';
 
 const centroid = (x, a, b) => { // grobe Helligkeit: Nulldurchgänge pro Sekunde
   let z = 0; for (let i = a + 1; i < b; i++) if ((x[i - 1] < 0) !== (x[i] < 0)) z++;
@@ -13,7 +13,7 @@ let n = 0, ms = 0;
 for (const T of FX_TYPES) {
   for (let st = 0; st < T.styles.length; st++) {
     for (const len of T.lens) {
-      const rec = { type: T.id, genes: randomGenes(1234 + st * 7 + len), params: { bpm: 150, len, key: 9, bright: 0.5, drive: 0.5, space: 0.3, style: st } };
+      const rec = { type: T.id, genes: randomGenes(1234 + st * 7 + len), params: { bpm: 150, len, key: 9, bright: 0.5, drive: 0.5, space: 0.3, style: st, era: (st + n) % ERAS.length } };
       const t0 = performance.now();
       const x = render(rec);
       ms += performance.now() - t0; n++;
@@ -50,5 +50,33 @@ assert.notDeepEqual(render({ ...base, genes: m }), render(base));
 {
   const x = render({ type: 'revcrash', genes: g, params: { bpm: 150, len: 1 } }), N = x.length;
   assert.ok(rms(x, N * 0.85, N) > rms(x, 0, N * 0.3) * 3, 'Reverse-Crash schwillt an');
+}
+// Katalog: jeder Typ in einer Kategorie, Kit nur mit gültigen Typen/Arten
+for (const T of FX_TYPES) assert.ok(FX_CATS.some((c) => c.id === T.cat), `${T.id}: Kategorie`);
+for (const [t, st] of KIT) { assert.equal(fxType(t).id, t, `Kit: ${t}`); assert.ok(st < fxType(t).styles.length, `Kit: ${t}/${st}`); }
+assert.equal(loopsByDefault({ type: 'acid', genes: g, params: { style: 0 } }), true, 'Acid-Linie läuft als Loop');
+assert.equal(loopsByDefault({ type: 'riser', genes: g, params: { style: 0 } }), false);
+// Gerät: jede Stufe verändert den Klang, Länge bleibt
+{
+  const clean = render({ type: 'acid', genes: g, params: { len: 1, era: 0 } });
+  for (let e = 1; e < ERAS.length; e++) {
+    const x = render({ type: 'acid', genes: g, params: { len: 1, era: e } });
+    assert.equal(x.length, clean.length);
+    let d = 0; for (let i = 0; i < x.length; i++) d += Math.abs(x[i] - clean[i]);
+    assert.ok(d / x.length > 0.005, `Gerät ${ERAS[e].label} ändert etwas`);
+  }
+}
+// Kick klingt kurz ab, Acid-Riser wird heller, Tape-Stopp wird langsamer (dunkler) und endet leise
+{
+  const x = render({ type: 'kick', genes: g, params: { len: 0.5, style: 0, drive: 1, space: 0 } }), N = x.length;
+  assert.ok(rms(x, 0, N * 0.2) > rms(x, N * 0.7, N) * 4, 'Kick klingt ab');
+}
+{
+  const x = render({ type: 'acid', genes: g, params: { len: 4, style: 2, era: 0 } }), N = x.length;
+  assert.ok(centroid(x, N * 0.8, N) > centroid(x, 0, N * 0.2) * 1.3, 'Acid-Riser wird heller');
+}
+{
+  const x = render({ type: 'tape', genes: g, params: { len: 2, style: 0, era: 0 } }), N = x.length;
+  assert.ok(rms(x, N * 0.95, N) < rms(x, 0, N * 0.25) * 0.5, 'Tape-Stopp endet leise');
 }
 console.log(`fx tests ok · ${n} Varianten · Ø ${(ms / n).toFixed(0)} ms pro Render`);

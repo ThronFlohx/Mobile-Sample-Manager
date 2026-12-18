@@ -10,7 +10,7 @@ import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 import { initFx, onFxShown, onFxHidden } from './fx.js';
 
-export const APP_VERSION = '1.18.0';
+export const APP_VERSION = '1.19.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
@@ -20,7 +20,7 @@ function updateNav() {
   const sub = $('#fileLabel');
   if (current === 'loop') sub.textContent = '1–4 Takte schneiden & auf dein Tempo stretchen';
   else if (current === 'info') sub.textContent = 'Für den Korg Electribe 2 Sampler';
-  else if (current === 'fx') { sub.textContent = 'Hardtekk-Effekte im Takt generieren'; onFxShown(); }
+  else if (current === 'fx') { sub.textContent = 'Oldschool-Tekk-Effekte wie damals'; onFxShown(); }
   else if (current === 'hub') onHubShown();
   else if (current === 'guide') onHandbuchShown();
   else renderLibrary();

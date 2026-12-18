@@ -1,11 +1,11 @@
-// fx.js — Tab „FX“: Hardtekk-Effekte generieren (Riser, Roll, Impact, Air Horn, Sirene …).
-// Art wählen, Charakter einstellen, „Würfeln“ → 6 Varianten. Regler wirken live auf alle Varianten (gleiche
+// fx.js — Tab „FX“: Oldschool-Tekk-Effekte generieren (Acid, Hoover, Sirene, Trillerpfeife, Metall, Platten-Stopp …).
+// Typ wählen, Charakter und „Gerät“ einstellen, „Würfeln“ → 6 Varianten, „Szene-Kit“ → von jedem Typ eine. Regler wirken live auf alle Varianten (gleiche
 // Gene, neue Einstellungen). „Mehr davon“ züchtet aus einer Variante 6 ähnliche. Behaltene Varianten werden als
 // Rezept gespeichert (wenige Bytes) und bei Bedarf neu berechnet. Alles offline, auf dem Gerät.
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import * as P from './pitch.js';
-import { FX_TYPES, fxType, render, randomGenes, mutateGenes, styleOf, NOTE_NAMES, RATE } from './fxsynth.js';
+import { FX_TYPES, FX_CATS, ERAS, KIT, fxType, render, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES, RATE } from './fxsynth.js';
 import { floatChannelsToInt16, encodeWav } from './dsp.js';
 import { audioCtx, stopSample } from './audio.js';
 import { lib } from './state.js';
@@ -14,7 +14,7 @@ import { saveFile } from './store.js';
 import { $, $$, esc, toast, modal, alertDialog, ic, switchRow } from './ui.js';
 
 const KEY = 'msm.fx', KEEP_KEY = 'msm.fx.keep', BATCH = 6;
-const DEF = { type: 'riser', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, styles: {}, lens: {}, n: 1 };
+const DEF = { type: 'acid', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, styles: {}, lens: {}, n: 1 };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens } };
 let keep = load(KEEP_KEY, []);
@@ -30,7 +30,7 @@ function saveKeep() { try { localStorage.setItem(KEEP_KEY, JSON.stringify(keep.m
 const T = () => fxType(S.type);
 const curStyle = () => S.styles[S.type] ?? -1; // −1 = Zufall
 const curLen = () => (T().lens.includes(S.lens[S.type]) ? S.lens[S.type] : T().len);
-const params = () => ({ bpm: S.bpm, len: curLen(), key: S.key, bright: S.bright, drive: S.drive, space: S.space, style: curStyle() });
+const params = () => ({ bpm: S.bpm, len: curLen(), key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era, style: curStyle() });
 const lenTxt = (t, v) => (t.mode === 'bars' ? `${v} ${v === 1 ? 'Takt' : 'Takte'}` : `${String(v).replace('.', ',')} s`);
 const lenShort = (t, v) => (t.mode === 'bars' ? `${v}T` : `${String(v).replace('.', ',')}s`);
 const fmtS = (n) => (n / RATE).toFixed(n / RATE < 10 ? 2 : 1).replace('.', ',') + ' s';
@@ -77,12 +77,13 @@ export function initFx(opts) {
   el.innerHTML = `
     <div class="fx-hero">
       <div class="fx-hero-ic">${ic('bolt')}</div>
-      <div><b>Hardtekk-FX auf Knopfdruck</b><span>Typ wählen, würfeln, das Beste behalten – alles im Takt und direkt in die .all</span></div>
+      <div><b>Oldschool-Tekk-FX</b><span>Wie damals auf der Free Party: Acid, Hoover, Sirene, Trillerpfeife, Metall – roh, dreckig, im Takt. Alles direkt auf dem Handy gerechnet.</span></div>
     </div>
-    <div class="fx-types" id="fxTypes"></div>
+    <div id="fxTypes"></div>
     <p class="fx-desc" id="fxDesc"></p>
     <div class="group fx-set" id="fxSet"></div>
     <button class="btn primary large fx-roll" id="fxRoll">${ic('sparkle')}<span>Würfeln</span></button>
+    <button class="btn large fx-kit" id="fxKit">${ic('layers')}<span>Szene-Kit würfeln <small>${KIT.length} FX, von allem was dabei</small></span></button>
     <div id="fxResults"></div>
     <div id="fxKeep"></div>`;
   el.addEventListener('click', onClick);
@@ -96,13 +97,16 @@ export function onFxHidden() { stopPlay(); }
 
 function renderControls() {
   const t = T();
-  $('#fxTypes').innerHTML = FX_TYPES.map((x) => `<button class="fx-type${x.id === S.type ? ' on' : ''}" data-type="${x.id}">${esc(x.label)}</button>`).join('');
+  $('#fxTypes').innerHTML = FX_CATS.map((c) => `<div class="fx-cat">${esc(c.label)}</div><div class="fx-types">${FX_TYPES.filter((x) => x.cat === c.id)
+    .map((x) => `<button class="fx-type${x.id === S.type ? ' on' : ''}" data-type="${x.id}">${esc(x.label)}</button>`).join('')}</div>`).join('');
   $('#fxDesc').textContent = t.desc;
   const st = curStyle(), len = curLen();
-  const tonal = !['revcrash', 'impact', 'sweep', 'roll'].includes(t.id);
+  const tonal = !!t.tonal, era = ERAS[S.era] || ERAS[0];
   $('#fxSet').innerHTML = `
     ${t.styles.length > 1 ? `<div class="cell col"><span class="cell-label">Art</span>
       <div class="fx-chips">${[[-1, 'Zufall'], ...t.styles.map((s, i) => [i, s])].map(([i, s]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+    <div class="cell col"><span class="cell-label">Gerät <small>${esc(era.desc)}</small></span>
+      <div class="fx-chips">${ERAS.map((e, i) => `<button class="fx-chip${S.era === i ? ' on' : ''}" data-era="${i}">${esc(e.label)}</button>`).join('')}</div></div>
     <div class="cell col"><span class="cell-label">Länge${t.mode === 'bars' ? ` <small>bei ${fmtBpm(S.bpm)} BPM = ${fmtS(Math.round(((len * 240) / S.bpm) * RATE))}</small>` : ''}</span>
       <div class="seg seg-full">${t.lens.map((v) => `<button data-len="${v}" class="${v === len ? 'on' : ''}">${lenTxt(t, v)}</button>`).join('')}</div></div>
     <div class="cell"><span class="cell-label">Tempo</span>
@@ -122,9 +126,12 @@ async function onClick(e) {
   if (!b) return;
   if (b.dataset.type) { S.type = b.dataset.type; saveS(); stopPlay(); renderControls(); return; }
   if (b.dataset.style != null) { S.styles[S.type] = +b.dataset.style; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.era != null) { S.era = +b.dataset.era; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.len) { S.lens[S.type] = +b.dataset.len; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.bpmstep) { setBpm(S.bpm + +b.dataset.bpmstep); return; }
   if (b.id === 'fxRoll') return roll();
+  if (b.id === 'fxKit') return rollKit();
+  if (b.id === 'fxResAll') return toAllMany(results.filter((r) => r.pcm));
   const card = b.closest('.fx-card');
   const item = card && (results.find((r) => r.id === card.dataset.id) || keep.find((r) => r.id === card.dataset.id));
   if (!item) return;
@@ -154,6 +161,14 @@ async function roll() {
   const batch = Array.from({ length: BATCH }, () => ({ type: S.type, genes: randomGenes(), params: { ...p } }));
   await showBatch(batch, `${T().label}${p.style >= 0 ? ' · ' + T().styles[p.style] : ''}`);
 }
+/** Szene-Kit: von jedem wichtigen Typ eine Variante, alle mit Tempo, Grundton, Reglern und Gerät von oben */
+async function rollKit() {
+  stopPlay();
+  const p = params();
+  const batch = KIT.map(([type, style]) => ({ type, genes: randomGenes(), params: { ...p, len: fxType(type).len, style } }));
+  await showBatch(batch, `Szene-Kit · ${batch.length} FX`, null, true);
+  toast('Szene-Kit fertig – „Alle in .all“ legt alles auf einmal ab', 2600);
+}
 async function breed(item) {
   stopPlay();
   const p = { ...item.recipe.params };
@@ -161,11 +176,11 @@ async function breed(item) {
   await showBatch(batch, `Mehr wie „${item.name}“`, item);
   toast('6 ähnliche Varianten – je weiter unten, desto mutiger', 2600);
 }
-async function showBatch(recipes, title, parent = null) {
+async function showBatch(recipes, title, parent = null, kit = false) {
   const gen = ++renderGen;
   results = recipes.map((recipe, i) => ({ id: 'r' + Date.now().toString(36) + i, recipe, pcm: null, peaks: null, name: '' }));
   results.forEach((r) => { r.name = nameFor(r.recipe); });
-  results.title = title; results.parent = parent;
+  results.title = title; results.parent = parent; results.kit = kit;
   renderResults();
   $('#fxResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
   for (const r of results) {
@@ -183,9 +198,11 @@ function scheduleRerender() {
     const gen = ++renderGen, p = params();
     stopPlay();
     for (const r of results) {
-      if (r.recipe.type !== S.type) continue;
+      const own = r.recipe.params;
+      if (results.kit) r.recipe = { ...r.recipe, params: { ...p, len: own.len, style: own.style } }; // Kit: jeder Typ behält Länge und Art
+      else if (r.recipe.type !== S.type) continue;
       // gezüchtete Varianten behalten die Art ihres Vorbilds, gewürfelte folgen der Auswahl
-      r.recipe = { ...r.recipe, params: { ...p, style: results.parent ? r.recipe.params.style : p.style } };
+      else r.recipe = { ...r.recipe, params: { ...p, style: results.parent ? own.style : p.style } };
       r.pcm = null; updateCard(r);
     }
     for (const r of results) {
@@ -201,7 +218,7 @@ function scheduleRerender() {
 function cardHtml(r, kept) {
   const t = fxType(r.recipe.type), p = r.recipe.params;
   const isKept = keep.some((k) => k.id === r.id || (k.recipe.genes.join() === r.recipe.genes.join() && k.recipe.type === r.recipe.type));
-  const meta = r.pcm ? `${lenTxt(t, p.len)} · ${t.styles[styleOf(r.recipe)]}${t.mode === 'bars' ? ` · ${fmtBpm(p.bpm)} BPM` : ''} · ${fmtS(r.pcm.length)}` : 'wird berechnet …';
+  const meta = r.pcm ? `${t.mode === 'bars' ? lenTxt(t, p.len) + ' · ' : ''}${t.styles[styleOf(r.recipe)]}${p.era ? ` · ${ERAS[p.era]?.label}` : ''}${t.mode === 'bars' ? ` · ${fmtBpm(p.bpm)} BPM` : ''} · ${fmtS(r.pcm.length)}` : 'wird berechnet …';
   return `<div class="fx-card${playing?.id === r.id ? ' playing' : ''}" data-id="${r.id}">
     <div class="fx-card-top">
       <button class="round-btn fx-play" data-act="play" aria-label="Abspielen"${r.pcm ? '' : ' disabled'}>${ic(playing?.id === r.id ? 'stop' : 'play')}</button>
@@ -219,7 +236,8 @@ function cardHtml(r, kept) {
 function renderResults() {
   const box = $('#fxResults');
   if (!results.length) { box.innerHTML = ''; return; }
-  box.innerHTML = `<div class="group-head"><div class="group-title">${esc(results.title || 'Varianten')}</div></div>
+  box.innerHTML = `<div class="group-head"><div class="group-title">${esc(results.title || 'Varianten')}</div>
+      <div class="group-head-actions"><button class="btn small plain" id="fxResAll">${ic('arrow-in')}Alle in .all</button></div></div>
     <div class="fx-list">${results.map((r) => cardHtml(r)).join('')}</div>
     <p class="list-hint">Regler oben ändern alle Varianten live · ♥ behält sie (auch nach dem Schließen) · „Mehr davon“ züchtet Ähnliche</p>`;
   drawAll();
@@ -372,7 +390,7 @@ async function toAllMany(list) {
       <div class="form-row"><label>${list.length > 1 ? 'Ab Slot (nächste freie)' : 'Slot'}</label><input type="number" id="fxaSlot" value="${startDef}" min="19" max="999"></div>
       <div class="muted small" id="fxaInfo" style="margin:-6px 4px 12px"></div>
       <div class="form-row"><label>Kategorie</label><select id="fxaCat">${catOptions(E.CAT.FX)}</select></div>
-      <div class="form-row">${switchRow('fxaLoop', 'Als Loop abspielen', false)}</div>
+      <div class="form-row">${switchRow('fxaLoop', 'Als Loop abspielen', list.length === 1 && loopsByDefault(list[0].recipe))}</div>
       <div class="form-row">${switchRow('fxaGain', '+12 dB')}</div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
       label: 'Übernehmen', cls: 'primary',

@@ -62,10 +62,15 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 
 ### FX-Generator
 
-- 11 Hardtekk-Effekttypen: Riser, Build-up Roll, Impact, Air Horn, Sirene, Screech, Laser, Downlifter, Noise-Sweep, Reverse-Crash, Sub-Drop – jeweils mit Spielarten (z. B. Horn-Rhythmen, Polizei-/Dub-Sirene, Hoover/Reese)
-- **Würfeln** erzeugt 6 Varianten; Länge in Takten passend zum Tempo (Riser & Rolls enden genau auf der Eins), Grundton wählbar
-- Regler Dunkel/Hell, Sauber/Brutal, Trocken/Hall ändern alle Varianten live; **Mehr davon** züchtet Ähnliche aus einem Favoriten; ♥ behält Varianten dauerhaft
-- Direkt in die `.all` (Kategorie FX), als WAV oder in den Sample Hub
+Oldschool-Tekk-Effekte wie auf Free Partys und Teknivals – roh, dreckig, im Takt:
+
+- **Rave-Klassiker:** Acid (TB-303-Emulation durch den Verzerrer: Linie, Squelch, Riser, Schrei), Hoover, Rave-Stab (Moll, Orgel, Orchester-Hit, Salve), Sirene (Dub, Martinshorn, Luftalarm, Alarm), Trillerpfeife, Air Horn
+- **Kick & Rolls:** kurze, verzerrte Tekk-Kicks (Tok, Bumm, Schredder, Pappe), auf den Grundton gestimmt; Snare-/Clap-/Kick-Rolls
+- **Krach & Maschinen:** Metall/Fabrik, Funk & Radio (Kurzwelle, Funkgerät, Modem, Morse im Takt), Schredder (Rückkopplung, Stotter, Bit-Krach), Laser & 8-Bit-Computer, Screech
+- **Übergänge:** Riser, Downlifter, Platten-Stopp (Tape-Stopp, Spinback, Strom weg, Scratch), Impact, Reverse-Crash, Sub-Drop, Noise-Sweep
+- **Gerät:** Sauber, Akai 12-Bit (Abtastrate runter mit Aliasing, 12 Bit), Kassette (Leiern, Rauschen), Platte (Knistern), Anlage am Limit (übersteuerte PA)
+- **Würfeln** erzeugt 6 Varianten, **Szene-Kit** 16 FX von allem; Regler und Gerät ändern alles live, **Mehr davon** züchtet Ähnliche, ♥ behält
+- Direkt in die `.all` (einzeln oder alle, Kategorie FX), als WAV oder in den Sample Hub
 - Komplett prozedural auf dem Gerät berechnet (keine KI, kein Server, offline)
 
 ## Benutzung
@@ -119,7 +124,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/codec.js` – verlustfreier Audio-Codec (feste Prädiktoren + LPC bis Ordnung 16, Rice-Codierung, Kopf per Deflate) für das `.msz`-Format
 - `js/share.js` – Kit-Format (eine kleine `.all`), QR-Codes, Scanner, WebRTC-Übertragung ohne Server (nur STUN für die Verbindung).
 - `js/stems.js`, `js/stems-worker.js` – Stem-Splitter: SCNet bzw. SCNet-large (Tong et al., ICASSP 2024; Gewichte MIT, [starrytong/SCNet](https://github.com/starrytong/SCNet)) als ONNX mit int8-Gewichten von [huggingface.co/audiojs](https://huggingface.co/audiojs) in `models/` – umgebaut auf kürzere Stücke (SCNet 120 statt 476 STFT-Frames, SCNet-large 96; nur feste Formen und die Fourier-Matrizen über die Zeit neu berechnet, Gewichte unverändert). Das senkt den Speicherbedarf von über 1,3 GB auf ≈ 0,4 bzw. 0,8 GB im Rechenkern bei ≈ 0,3 dB weniger SDR (geprüft auf MUSDB18-Ausschnitten). Der Worker wird nach jedem Song beendet, damit der Browser den Speicher wieder freigibt; ausgeführt mit [onnxruntime-web](https://github.com/microsoft/onnxruntime) (MIT, CPU/WebAssembly) in `js/vendor/ort/`. STFT/iSTFT, Segmentierung und Überblendung wie `demix()` aus ZFTurbo/Music-Source-Separation-Training (MIT) in der Fassung von [@audio/neural-separate](https://github.com/audiojs/neural) (MIT). Music = Mix − Vocals (− Drums). Modell und Rechenkern liegen dauerhaft im Cache `msm-models`. Für mehrere Prozessorkerne (SharedArrayBuffer) setzt der Service Worker COOP/COEP-Header (Cross-Origin-Isolation).
-- `js/fxsynth.js`, `js/fx-worker.js`, `js/fx.js` – FX-Generator: eigene DSP in reinem JS (48 kHz mono: SVF-Filter, PolyBLEP-Oszillatoren, Supersaw, Rauschen, Sättigung, Freeverb, Delay). Jede Variante ist ein „Rezept“ aus Typ, 32 Zufalls-Genen und Reglern – deterministisch, daher live neu berechenbar und mutierbar. Gerechnet wird im Worker.
+- `js/fxsynth.js`, `js/fx-worker.js`, `js/fx.js` – FX-Generator: eigene DSP in reinem JS (48 kHz mono: SVF- und Kaskaden-Filter mit Resonanz für die 303, PolyBLEP-Oszillatoren, PWM, Chorus, modale Metall-Synthese, Formanten, Rauschen, Sättigung, Freeverb, Band-Echo; Geräte-Nachbildung mit Sample-&-Hold, Bit-Reduktion, Leiern und Knistern). Jede Variante ist ein „Rezept“ aus Typ, 32 Zufalls-Genen und Reglern – deterministisch, daher live neu berechenbar und mutierbar. Gerechnet wird im Worker.
 - Mitgeliefert: [qrcode-generator](https://github.com/kazuhikoarase/qrcode-generator) (MIT) und [jsQR](https://github.com/cozmo/jsQR) (Apache-2.0) in `js/vendor/`.
 - Formatbeschreibung abgeglichen mit der MIT-lizenzierten Bibliothek [e2s-tools](https://github.com/g-battaglia/e2s-tools).
 
