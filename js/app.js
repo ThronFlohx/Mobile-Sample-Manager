@@ -10,7 +10,7 @@ import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 import { initFx, onFxShown, onFxHidden } from './fx.js';
 
-export const APP_VERSION = '1.19.0';
+export const APP_VERSION = '1.20.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 

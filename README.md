@@ -65,11 +65,12 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 Oldschool-Tekk-Effekte wie auf Free Partys und Teknivals – roh, dreckig, im Takt:
 
 - **Rave-Klassiker:** Acid (TB-303-Emulation durch den Verzerrer: Linie, Squelch, Riser, Schrei), Hoover, Rave-Stab (Moll, Orgel, Orchester-Hit, Salve), Sirene (Dub, Martinshorn, Luftalarm, Alarm), Trillerpfeife, Air Horn
-- **Kick & Rolls:** kurze, verzerrte Tekk-Kicks (Tok, Bumm, Schredder, Pappe), auf den Grundton gestimmt; Snare-/Clap-/Kick-Rolls
+- **Kick, Bass & Rolls:** Tekk-Bass (Brrr, Rollbass, Offbeat, Rumble, Drone) – tiefer Ton, 14–42 Hz zerhackt, tiefes Rauschen, Röhre, oben zu: Druck ohne erkennbaren Ton; Tekk-Kicks (Tok, Bumm, Schredder, Pappe, Druck, Rumpel) mit Röhre statt Kratz-Zerre, auf den Grundton gestimmt; Snare-/Clap-/Kick-Rolls
 - **Krach & Maschinen:** Metall/Fabrik, Funk & Radio (Kurzwelle, Funkgerät, Modem, Morse im Takt), Schredder (Rückkopplung, Stotter, Bit-Krach), Laser & 8-Bit-Computer, Screech
 - **Übergänge:** Riser, Downlifter, Platten-Stopp (Tape-Stopp, Spinback, Strom weg, Scratch), Impact, Reverse-Crash, Sub-Drop, Noise-Sweep
 - **Gerät:** Sauber, Akai 12-Bit (Abtastrate runter mit Aliasing, 12 Bit), Kassette (Leiern, Rauschen), Platte (Knistern), Anlage am Limit (übersteuerte PA)
-- **Würfeln** erzeugt 6 Varianten, **Szene-Kit** 16 FX von allem; Regler und Gerät ändern alles live, **Mehr davon** züchtet Ähnliche, ♥ behält
+- **Regler:** eigene pro Typ (z. B. Bass: Glatt/Brrr, Tief/Knurrig, Kick, Länge; Acid: Resonanz, Slides, Hüllkurve) plus global Dunkel/Hell, Sauber/Brutal, Trocken/Hall, Tonhöhe ±12 und „Mehr Regler“: Melodie, Ton ↔ Rauschen, Röhre, Druck, Echo, Ausklang, Zerhacken (1/8–1/32, Zufall), Rückwärts
+- **Würfeln** erzeugt 6 Varianten (optional mit mitgewürfelten Reglern für viel mehr Unterschied), **Szene-Kit** 18 FX von allem; alles wirkt live, **Mehr davon** züchtet Ähnliche, ♥ behält
 - Direkt in die `.all` (einzeln oder alle, Kategorie FX), als WAV oder in den Sample Hub
 - Komplett prozedural auf dem Gerät berechnet (keine KI, kein Server, offline)
 

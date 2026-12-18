@@ -1453,7 +1453,21 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .fx-chip { border: none; border-radius: 999px; padding: 7px 13px; font: 600 13px/1 inherit; font-family: inherit; color: var(--label2); background: var(--fill2); cursor: pointer; }
 .fx-chip.on { color: var(--label); background: var(--surface3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14), 0 2px 10px rgba(0, 0, 0, 0.3); }
 .fx-slider { gap: 12px; }
-.fx-slider span { font-size: 12.5px; color: var(--label2); width: 52px; flex: none; }
+.fx-slider span { font-size: 12.5px; color: var(--label2); width: 66px; flex: none; line-height: 1.15; }
+.fx-own-h { padding-bottom: 2px; }
+.fx-own span { color: #ffb340; }
+.fx-more { border-top: 0.5px solid var(--sep, rgba(255, 255, 255, 0.08)); }
+.fx-more > summary { list-style: none; cursor: pointer; padding: 13px 16px; display: flex; flex-direction: column; gap: 2px; }
+.fx-more > summary::-webkit-details-marker { display: none; }
+.fx-more > summary span { font-weight: 600; font-size: 15px; }
+.fx-more > summary span::after { content: ' ▾'; color: var(--label2); }
+.fx-more[open] > summary span::after { content: ' ▴'; }
+.fx-more > summary small { font-size: 12px; color: var(--label2); }
+#fxPitch { width: 64px; text-align: center; }
+.fx-wild { display: flex; align-items: center; gap: 10px; margin: 2px 4px 8px; }
+.fx-wild .fx-chip { display: inline-flex; align-items: center; gap: 5px; flex: none; }
+.fx-wild .fx-chip .i { width: 14px; height: 14px; }
+.fx-wild span { font-size: 12px; color: var(--label2); line-height: 1.25; }
 .fx-slider span:last-child { text-align: right; }
 .fx-roll { width: 100%; margin: 16px 0 6px; font-size: 18px; padding: 16px; gap: 10px;
   background: linear-gradient(135deg, #ff9f0a, #ff375f 60%, #bf5af2); box-shadow: 0 10px 30px rgba(255, 70, 60, 0.35); }

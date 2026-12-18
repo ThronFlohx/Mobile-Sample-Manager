@@ -5,7 +5,7 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import * as P from './pitch.js';
-import { FX_TYPES, FX_CATS, ERAS, KIT, fxType, render, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES, RATE } from './fxsynth.js';
+import { FX_TYPES, FX_CATS, ERAS, KIT, GLOBALS, GATES, fxType, ctlDefaults, render, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES, RATE } from './fxsynth.js';
 import { floatChannelsToInt16, encodeWav } from './dsp.js';
 import { audioCtx, stopSample } from './audio.js';
 import { lib } from './state.js';
@@ -14,9 +14,9 @@ import { saveFile } from './store.js';
 import { $, $$, esc, toast, modal, alertDialog, ic, switchRow } from './ui.js';
 
 const KEY = 'msm.fx', KEEP_KEY = 'msm.fx.keep', BATCH = 6;
-const DEF = { type: 'acid', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, styles: {}, lens: {}, n: 1 };
+const DEF = { type: 'bass', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, ...GLOBALS, styles: {}, lens: {}, ctl: {}, more: false, wild: false, n: 1 };
 let S = load(KEY, DEF);
-S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens } };
+S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens }, ctl: { ...S.ctl } };
 let keep = load(KEEP_KEY, []);
 let results = []; // { id, recipe, pcm, peaks, name }
 let switchTab = () => {};
@@ -30,7 +30,15 @@ function saveKeep() { try { localStorage.setItem(KEEP_KEY, JSON.stringify(keep.m
 const T = () => fxType(S.type);
 const curStyle = () => S.styles[S.type] ?? -1; // −1 = Zufall
 const curLen = () => (T().lens.includes(S.lens[S.type]) ? S.lens[S.type] : T().len);
-const params = () => ({ bpm: S.bpm, len: curLen(), key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era, style: curStyle() });
+const ctlOf = (type) => ({ ...ctlDefaults(fxType(type)), ...(S.ctl[type] || {}) });
+/** Alle Einstellungen für einen Typ (Standard: den gewählten) */
+const params = (type = S.type) => ({
+  bpm: S.bpm, len: type === S.type ? curLen() : fxType(type).len, key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era,
+  style: type === S.type ? curStyle() : -1, pitch: S.pitch, mel: S.mel, noise: S.noise, tube: S.tube, press: S.press, echo: S.echo,
+  decay: S.decay, gate: S.gate, rev: S.rev, c: ctlOf(type),
+});
+/** Grundregler, die auch „wild“ gewürfelte Varianten live übernehmen */
+const baseParams = () => ({ bpm: S.bpm, key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era, pitch: S.pitch });
 const lenTxt = (t, v) => (t.mode === 'bars' ? `${v} ${v === 1 ? 'Takt' : 'Takte'}` : `${String(v).replace('.', ',')} s`);
 const lenShort = (t, v) => (t.mode === 'bars' ? `${v}T` : `${String(v).replace('.', ',')}s`);
 const fmtS = (n) => (n / RATE).toFixed(n / RATE < 10 ? 2 : 1).replace('.', ',') + ' s';
@@ -83,6 +91,7 @@ export function initFx(opts) {
     <p class="fx-desc" id="fxDesc"></p>
     <div class="group fx-set" id="fxSet"></div>
     <button class="btn primary large fx-roll" id="fxRoll">${ic('sparkle')}<span>Würfeln</span></button>
+    <div class="fx-wild" id="fxWild"></div>
     <button class="btn large fx-kit" id="fxKit">${ic('layers')}<span>Szene-Kit würfeln <small>${KIT.length} FX, von allem was dabei</small></span></button>
     <div id="fxResults"></div>
     <div id="fxKeep"></div>`;
@@ -105,6 +114,7 @@ function renderControls() {
   $('#fxSet').innerHTML = `
     ${t.styles.length > 1 ? `<div class="cell col"><span class="cell-label">Art</span>
       <div class="fx-chips">${[[-1, 'Zufall'], ...t.styles.map((s, i) => [i, s])].map(([i, s]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+    ${t.ctl?.length ? `<div class="cell fx-own-h"><span class="cell-label">${esc(t.label.replace('\u00ad', ''))}-Regler</span></div>${t.ctl.map((d) => ctlSlider(d, ctlOf(t.id)[d[0]])).join('')}` : ''}
     <div class="cell col"><span class="cell-label">Gerät <small>${esc(era.desc)}</small></span>
       <div class="fx-chips">${ERAS.map((e, i) => `<button class="fx-chip${S.era === i ? ' on' : ''}" data-era="${i}">${esc(e.label)}</button>`).join('')}</div></div>
     <div class="cell col"><span class="cell-label">Länge${t.mode === 'bars' ? ` <small>bei ${fmtBpm(S.bpm)} BPM = ${fmtS(Math.round(((len * 240) / S.bpm) * RATE))}</small>` : ''}</span>
@@ -113,12 +123,30 @@ function renderControls() {
       <div class="stepper sm"><button data-bpmstep="-1" aria-label="Langsamer">−</button><input type="number" id="fxBpm" inputmode="decimal" step="1" min="60" max="250" value="${S.bpm}" aria-label="Tempo"><button data-bpmstep="1" aria-label="Schneller">+</button></div></div>
     <div class="cell"><span class="cell-label">Grundton${tonal ? '' : ' <small>hier ohne Einfluss</small>'}</span>
       <select id="fxKey">${NOTE_NAMES.map((n, i) => `<option value="${i}"${i === S.key ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    <div class="cell"><span class="cell-label">Tonhöhe${tonal ? '' : ' <small>hier ohne Einfluss</small>'}</span>
+      <div class="stepper sm"><button data-pitchstep="-1" aria-label="Tiefer">−</button><input type="text" id="fxPitch" readonly value="${S.pitch > 0 ? '+' : ''}${S.pitch} HT" aria-label="Tonhöhe in Halbtönen"><button data-pitchstep="1" aria-label="Höher">+</button></div></div>
     ${slider('bright', 'Dunkel', 'Hell')}
     ${slider('drive', 'Sauber', 'Brutal')}
-    ${slider('space', 'Trocken', 'Hall')}`;
+    ${slider('space', 'Trocken', 'Hall')}
+    <details class="fx-more"${S.more ? ' open' : ''}><summary><span>Mehr Regler</span><small>Melodie, Rauschen, Röhre, Druck, Echo, Zerhacken, Rückwärts</small></summary>
+      ${slider('mel', 'Monoton', 'Melodie')}
+      ${slider('noise', 'Ton', 'Rauschen')}
+      ${slider('tube', 'Clean', 'Röhre')}
+      ${slider('press', 'Dünn', 'Druck')}
+      ${slider('echo', 'Ohne', 'Echo')}
+      ${slider('decay', 'Kurz', 'Voll', 'Ausklang')}
+      <div class="cell col"><span class="cell-label">Zerhacken <small>Gate im Takt</small></span>
+        <div class="fx-chips">${GATES.map((x, i) => `<button class="fx-chip${S.gate === i ? ' on' : ''}" data-gate="${i}">${x}</button>`).join('')}
+          <button class="fx-chip${S.rev ? ' on' : ''}" data-rev="1">Rückwärts</button></div></div>
+      <div class="cell"><button class="btn small plain" data-reset="1">Alle Regler zurücksetzen</button></div>
+    </details>`;
+  const det = $('#fxSet .fx-more');
+  if (det) det.ontoggle = () => { S.more = det.open; saveS(); };
+  $('#fxWild').innerHTML = `<button class="fx-chip${S.wild ? ' on' : ''}" data-wild="1">${ic('sparkle')}Regler mitwürfeln</button><span>${S.wild ? 'Jede Variante bekommt eigene Regler – viel unterschiedlicher' : 'Alle 6 Varianten mit deinen Reglern'}</span>`;
 }
 const fmtBpm = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
-const slider = (k, a, b) => `<div class="cell fx-slider"><span>${a}</span><input type="range" min="0" max="1" step="0.01" data-p="${k}" value="${S[k]}" aria-label="${a} bis ${b}"><span>${b}</span></div>`;
+const slider = (k, a, b, title = '') => `<div class="cell fx-slider"><span>${a}</span><input type="range" min="0" max="1" step="0.01" data-p="${k}" value="${S[k]}" aria-label="${title || a + ' bis ' + b}"><span>${b}</span></div>`;
+const ctlSlider = ([k, a, b], v) => `<div class="cell fx-slider fx-own"><span>${esc(a)}</span><input type="range" min="0" max="1" step="0.01" data-ctl="${k}" value="${v}" aria-label="${esc(a)} bis ${esc(b)}"><span>${esc(b)}</span></div>`;
 
 // ---------------------------------------------------------------- Ereignisse
 async function onClick(e) {
@@ -126,6 +154,11 @@ async function onClick(e) {
   if (!b) return;
   if (b.dataset.type) { S.type = b.dataset.type; saveS(); stopPlay(); renderControls(); return; }
   if (b.dataset.style != null) { S.styles[S.type] = +b.dataset.style; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.pitchstep) { S.pitch = Math.max(-12, Math.min(12, S.pitch + +b.dataset.pitchstep)); saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.gate != null) { S.gate = +b.dataset.gate; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.rev) { S.rev = !S.rev; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.wild) { S.wild = !S.wild; saveS(); renderControls(); return; }
+  if (b.dataset.reset) { Object.assign(S, GLOBALS); delete S.ctl[S.type]; saveS(); renderControls(); scheduleRerender(); toast('Regler zurückgesetzt'); return; }
   if (b.dataset.era != null) { S.era = +b.dataset.era; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.len) { S.lens[S.type] = +b.dataset.len; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.bpmstep) { setBpm(S.bpm + +b.dataset.bpmstep); return; }
@@ -146,6 +179,7 @@ async function onClick(e) {
 function onInput(e) {
   const t = e.target;
   if (t.dataset.p) { S[t.dataset.p] = +t.value; saveS(); scheduleRerender(); return; }
+  if (t.dataset.ctl) { S.ctl[S.type] = { ...ctlOf(S.type), [t.dataset.ctl]: +t.value }; saveS(); scheduleRerender(); return; }
   if (t.id === 'fxKey' && e.type === 'change') { S.key = +t.value; saveS(); scheduleRerender(); return; }
   if (t.id === 'fxBpm' && e.type === 'change') setBpm(parseFloat(String(t.value).replace(',', '.')));
 }
@@ -158,21 +192,28 @@ function setBpm(v) {
 async function roll() {
   stopPlay();
   const p = params();
-  const batch = Array.from({ length: BATCH }, () => ({ type: S.type, genes: randomGenes(), params: { ...p } }));
+  const batch = Array.from({ length: BATCH }, () => ({ type: S.type, genes: randomGenes(), params: S.wild ? wildParams(p) : { ...p }, wild: S.wild || undefined }));
   await showBatch(batch, `${T().label}${p.style >= 0 ? ' · ' + T().styles[p.style] : ''}`);
+}
+/** „Regler mitwürfeln“: eigene Regler, Melodie, Rauschen, Röhre … zufällig – Grundregler bleiben */
+function wildParams(p) {
+  const R = Math.random, c = {};
+  for (const k of Object.keys(p.c)) c[k] = Math.round(R() * 100) / 100;
+  return { ...p, c, mel: Math.round(R() * 70) / 100, noise: R() < 0.3 ? Math.round(R() * 50) / 100 : 0, tube: Math.round(R() * 90) / 100,
+    press: Math.round(R() * 90) / 100, echo: Math.round(R() * 90) / 100, decay: R() < 0.25 ? Math.round((0.3 + R() * 0.6) * 100) / 100 : 1,
+    gate: R() < 0.2 ? 1 + Math.floor(R() * 4) : 0, rev: R() < 0.08 };
 }
 /** Szene-Kit: von jedem wichtigen Typ eine Variante, alle mit Tempo, Grundton, Reglern und Gerät von oben */
 async function rollKit() {
   stopPlay();
-  const p = params();
-  const batch = KIT.map(([type, style]) => ({ type, genes: randomGenes(), params: { ...p, len: fxType(type).len, style } }));
+  const batch = KIT.map(([type, style]) => ({ type, genes: randomGenes(), params: { ...params(type), len: fxType(type).len, style } }));
   await showBatch(batch, `Szene-Kit · ${batch.length} FX`, null, true);
   toast('Szene-Kit fertig – „Alle in .all“ legt alles auf einmal ab', 2600);
 }
 async function breed(item) {
   stopPlay();
   const p = { ...item.recipe.params };
-  const batch = Array.from({ length: BATCH }, (_, i) => ({ type: item.recipe.type, genes: mutateGenes(item.recipe.genes, 0.06 + i * 0.03), params: p }));
+  const batch = Array.from({ length: BATCH }, (_, i) => ({ type: item.recipe.type, genes: mutateGenes(item.recipe.genes, 0.06 + i * 0.03), params: p, wild: item.recipe.wild }));
   await showBatch(batch, `Mehr wie „${item.name}“`, item);
   toast('6 ähnliche Varianten – je weiter unten, desto mutiger', 2600);
 }
@@ -199,8 +240,9 @@ function scheduleRerender() {
     stopPlay();
     for (const r of results) {
       const own = r.recipe.params;
-      if (results.kit) r.recipe = { ...r.recipe, params: { ...p, len: own.len, style: own.style } }; // Kit: jeder Typ behält Länge und Art
+      if (results.kit) r.recipe = { ...r.recipe, params: { ...params(r.recipe.type), len: own.len, style: own.style } }; // Kit: jeder Typ behält Länge und Art
       else if (r.recipe.type !== S.type) continue;
+      else if (r.recipe.wild) r.recipe = { ...r.recipe, params: { ...own, ...baseParams(), len: p.len } }; // wild: eigene Regler bleiben
       // gezüchtete Varianten behalten die Art ihres Vorbilds, gewürfelte folgen der Auswahl
       else r.recipe = { ...r.recipe, params: { ...p, style: results.parent ? own.style : p.style } };
       r.pcm = null; updateCard(r);

@@ -177,17 +177,30 @@ class Chorus {
     return y * 0.5;
   }
 }
-/** Echo im Takt + Hall hinten dran (in place) */
+/** Echo im Takt + Hall hinten dran (in place). Echo-Menge und -Zeit kommen auch aus den globalen Reglern/Genen */
 function tail(out, p, { dly = 0, fb = 0.35, mix = 0.5, tone = 4000, verb = 0.7, size = 0.86, damp = 0.3 } = {}) {
-  const dl = dly ? new Delay(dly, fb, tone) : null, rv = new Reverb(size, damp);
+  const em = (p.echo ?? 0.5) * 2;
+  mix *= em; fb = Math.min(0.85, fb * (0.6 + 0.4 * em));
+  dly *= p.echoMul || 1;
+  size = clamp(size + (p.sizeJ || 0), 0.6, 0.96);
+  const dl = dly && mix > 0.001 ? new Delay(dly, fb, tone) : null, rv = p.space > 0.005 ? new Reverb(size, damp) : null;
   for (let i = 0; i < out.length; i++) {
     const x = out[i], d = dl ? dl.run(x) : 0;
-    out[i] = x + d * mix + rv.run(x + d) * p.space * verb;
+    out[i] = x + d * mix + (rv ? rv.run(x + d) * p.space * verb : 0);
   }
   return out;
 }
 /** Hüllkurve gegen Klicks an Anfang und Ende */
 const edge = (i, n, a = 0.004, rl = 0.01) => Math.min(1, i / (RATE * a), (n - i) / (RATE * rl));
+/** Regler (0…1) mit etwas Streuung durch ein Gen – so bleiben die Varianten verschieden */
+const cg = (c, gv, spread = 0.3) => clamp((c ?? 0.5) + (gv - 0.5) * spread, 0, 1);
+/** Röhren-Sättigung (wie die Röhrenstufe im ESX-1): weich und asymmetrisch → warme, gerade Obertöne und Druck statt Kratzen */
+function tubeSat(x, a) {
+  if (a <= 0) return x;
+  const d = 1 + a * 8, b = 0.25 * a;
+  const f = (y) => (y >= 0 ? Math.tanh(y) : 0.75 * Math.tanh(y * 1.33));
+  return (f(x * d + b) - f(b)) / Math.sqrt(d);
+}
 
 /** Länge in Samples für Takte bei bpm */
 const barsLen = (bars, bpm) => Math.round(((bars * 4 * 60) / bpm) * RATE);
@@ -196,51 +209,128 @@ const beatLen = (bpm) => (60 / bpm) * RATE;
 function kickHz(p) { let f = mtof(p.root - 36); while (f < 42) f *= 2; while (f > 75) f /= 2; return f; }
 
 // ---------------------------------------------------------------- Kick (kurz, verzerrt – das Herz vom Tekk)
-// kind: 0 Tok · 1 Bumm · 2 Schredder · 3 Pappe
-function kickHit(out, at, n, kind, p, g, r, vel = 1, pitch = 0) {
+// kind: 0 Tok · 1 Bumm · 2 Schredder · 3 Pappe · 4 Druck · 5 Rumpel (mit Brumm-Schwanz)
+// o.click / o.len überschreiben die Regler „Knack“ und „Länge“. Röhre statt Kratz-Verzerrung, obenrum zu → Druck.
+function kickHit(out, at, n, kind, p, g, r, vel = 1, pitch = 0, o = {}) {
   at = Math.round(at); n = Math.min(Math.round(n), out.length - at);
   if (n <= 0) return;
   const K = [
-    { f0: lerp(320, 480, g(23)), tp: lerp(0.009, 0.016, g(24)), hold: 0.035, dec: lerp(0.045, 0.08, g(25)), d: 0.8, mid: 0.7, click: 0.6 },
-    { f0: lerp(220, 320, g(23)), tp: lerp(0.025, 0.04, g(24)), hold: 0.06, dec: lerp(0.12, 0.22, g(25)), d: 0.45, mid: 0.2, click: 0.3 },
-    { f0: lerp(380, 650, g(23)), tp: lerp(0.011, 0.02, g(24)), hold: 0.06, dec: lerp(0.07, 0.14, g(25)), d: 1, mid: 0.4, click: 0.7 },
-    { f0: lerp(160, 240, g(23)), tp: lerp(0.015, 0.03, g(24)), hold: 0.03, dec: lerp(0.06, 0.1, g(25)), d: 0.65, mid: 1.2, click: 0.2 },
-  ][kind];
+    { f0: lerp(300, 450, g(23)), tp: lerp(0.009, 0.016, g(24)), hold: 0.03, dec: lerp(0.045, 0.08, g(25)), tube: 0.75, mid: 0.35, lp: 6000 },
+    { f0: lerp(200, 300, g(23)), tp: lerp(0.025, 0.04, g(24)), hold: 0.06, dec: lerp(0.12, 0.22, g(25)), tube: 0.45, mid: 0.1, lp: 4000 },
+    { f0: lerp(350, 600, g(23)), tp: lerp(0.011, 0.02, g(24)), hold: 0.06, dec: lerp(0.07, 0.14, g(25)), tube: 1, mid: 0.25, lp: 7000 },
+    { f0: lerp(160, 240, g(23)), tp: lerp(0.015, 0.03, g(24)), hold: 0.03, dec: lerp(0.06, 0.1, g(25)), tube: 0.65, mid: 0.6, lp: 1800 },
+    { f0: lerp(180, 260, g(23)), tp: lerp(0.03, 0.05, g(24)), hold: 0.09, dec: lerp(0.18, 0.32, g(25)), tube: 0.8, mid: 0, lp: 1200 },
+    { f0: lerp(260, 380, g(23)), tp: lerp(0.012, 0.02, g(24)), hold: 0.03, dec: lerp(0.05, 0.08, g(25)), tube: 0.7, mid: 0.2, lp: 3000 },
+  ][kind] || null;
+  if (!K) return;
+  const click = o.click ?? p.c?.click ?? 0.35, lenK = expi(0.5, 2, o.len ?? p.c?.decay ?? 0.5);
   const pf = Math.pow(2, pitch / 12), fe = kickHz(p) * pf, f0 = K.f0 * pf;
-  const bp = new SVF(), lp = new SVF(), ck = new SVF(), lp2 = new SVF();
-  const dr = K.d * (0.45 + p.drive * 0.75), midF = lerp(150, 260, g(26));
+  const bp = new SVF(), lp = new SVF(), lp2 = new SVF(), ck = new SVF(), lp3 = new SVF();
+  const tb = clamp(K.tube * (0.5 + p.drive * 0.8), 0, 1.2), midF = lerp(140, 240, g(26)), dec = K.dec * lenK, hold = K.hold * lenK;
+  const lpF = K.lp * lerp(0.6, 1.6, p.bright);
   let ph = 0;
   for (let i = 0; i < n; i++) {
     const s0 = i / RATE;
     ph += (fe + (f0 - fe) * Math.exp(-s0 / K.tp)) / RATE; if (ph >= 1) ph -= 1;
-    const amp = s0 < K.hold ? 1 : Math.exp(-(s0 - K.hold) / K.dec);
-    ck.run(r() * 2 - 1, 3000, 0.7);
-    const x = Math.sin(TAU * ph) * amp + ck.hp * Math.exp(-s0 / 0.0018) * K.click;
-    let y = sat(x * (1 + dr * 6), Math.min(1, dr));
-    if (kind === 2) y = clamp(sat(lp2.run(y, 5000) * 3.5, 1) * 1.35, -1, 1) * amp; // zweite Zerre: Schredder
-    bp.run(y, midF, 1.3);
+    const amp = s0 < hold ? 1 : Math.exp(-(s0 - hold) / dec);
+    ck.run(r() * 2 - 1, 2500, 0.7);
+    const x = Math.sin(TAU * ph) * amp + ck.hp * Math.exp(-s0 / 0.0015) * click * 0.9;
+    let y = tubeSat(x * (1.5 + tb * 3), tb);
+    if (kind === 2) y = tubeSat(lp3.run(y, 4000) * 4, 1); // zweite Röhre: Schredder
+    bp.run(y, midF, 1.2);
     y += bp.bp * K.mid;
-    if (kind === 3) y = lp.run(y, 2000, 0.9); // dumpf wie aus der Pappbox
-    out[at + i] += y * Math.sqrt(amp) * vel * Math.min(1, (n - i) / 96) * 0.8; // Hüllkurve nach der Zerre: bleibt kurz
+    y = lp2.run(lp.run(y, lpF, 0.7), lpF * 1.5, 0.6); // obenrum zu: Druck statt Kratzen
+    out[at + i] += y * Math.sqrt(amp) * vel * Math.min(1, (n - i) / 96) * 1.6;
   }
+}
+
+/**
+ * Brrr-Bass: tiefer Ton (Kick-Grundton), 14–42 mal pro Sekunde zerhackt, dazu tiefes Rauschen, durch die Röhre und
+ * obenrum zugemacht → Druck und Knurren ohne erkennbaren Ton, keine hohen Spitzen.
+ */
+function brrNote(out, at, n, p, g, r, { dec = Infinity, att = 0.003, vel = 1, rough = 0.6, body = 0.4, duck = null } = {}) {
+  at = Math.round(at); n = Math.min(Math.round(n), out.length - at);
+  if (n <= 0) return;
+  const f = kickHz(p);
+  const lp = new SVF(), lp2 = new SVF(), nz = new SVF();
+  const rate = lerp(14, 42, rough) * lerp(0.85, 1.15, g(3)), depth = lerp(0.1, 0.85, rough);
+  const cut = expi(140, 1600, body), tb = lerp(0.5, 1.1, p.drive);
+  let ph = 0, fl = g(4);
+  for (let i = 0; i < n; i++) {
+    const s0 = i / RATE;
+    const env = Math.min(1, s0 / att) * (dec === Infinity ? 1 : Math.exp(-s0 / dec)) * Math.min(1, (n - i) / 120);
+    ph += (f * (1 + 0.4 * Math.exp(-s0 / 0.012))) / RATE; if (ph >= 1) ph -= 1;
+    fl += (rate * (1 + (r() - 0.5) * 0.8 * rough)) / RATE;
+    const sw = Math.sin(TAU * fl), flut = 1 - depth * Math.pow(0.5 + 0.5 * sw, 2);
+    const chop = 1 - depth * 0.85 * (0.5 - 0.5 * Math.tanh(sw * 5)); // nach der Röhre: fast an/aus → „brrr“
+    nz.run(r() * 2 - 1, lerp(70, 260, rough), 0.8);
+    let x = (Math.sin(TAU * ph) + 0.25 * Math.sin(2 * TAU * ph)) * flut + nz.lp * 5 * rough;
+    x *= env * (duck ? duck(at + i) : 1);
+    const y = tubeSat(x * lerp(1.5, 4, p.drive), tb);
+    out[at + i] += lp2.run(lp.run(y, cut, 0.75), cut, 0.6) * chop * vel;
+  }
+}
+
+function bass(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), step = beat / 4;
+  const c = p.c, rough = cg(c.rough, g(1)), body = cg(c.body, g(2)), kAmt = c.kick ?? 0.5, decC = cg(c.decay, g(10));
+  const duckLen = lerp(0.2, 0.45, g(6));
+  const duck = (i) => Math.min(1, Math.pow(((i % beat) / beat) / duckLen, 1.5)); // auf der Eins weg, dann zurück
+  const kicks = () => {
+    if (kAmt < 0.02) return;
+    const kind = pick([0, 3, 5], g(7));
+    for (let b = 0; b < p.len * 4; b++) kickHit(out, b * beat, beat * 0.95, kind, p, g, r, kAmt * 1.4, 0, { click: lerp(0.1, 0.45, g(8)), len: 0.4 });
+  };
+  const st = p.style;
+  if (st === 0) { // Brrr: durchgehendes Brummen, auf der Eins weggeduckt (Platz für die Kick)
+    brrNote(out, 0, N, p, g, r, { rough, body, duck, att: 0.005 });
+    kicks();
+  } else if (st === 1) { // Rollbass: Kick + 16tel Bass – bumm-brrr-brrr-brrr
+    const pat = pick([[1, 2, 3], [1, 2, 3], [2, 3], [1, 3]], g(9));
+    for (let b = 0; b < p.len * 4; b++) for (const k of pat) {
+      brrNote(out, b * beat + k * step, step * 1.05, p, g, r, { rough, body, dec: (step / RATE) * lerp(0.4, 1.6, decC), att: 0.002, vel: k === pat[0] ? 1 : lerp(0.7, 1, g(11)) });
+    }
+    kicks();
+  } else if (st === 2) { // Offbeat: bumm – BRRR
+    for (let b = 0; b < p.len * 4; b++) brrNote(out, b * beat + beat / 2, beat / 2, p, g, r, { rough, body, dec: (beat / 2 / RATE) * lerp(0.35, 1.6, decC), att: 0.004 });
+    kicks();
+  } else if (st === 3) { // Rumble: Kick durch einen riesigen Raum, unten abgeschnitten, durch die Röhre, weggeduckt
+    const dry = new Float32Array(N);
+    for (let b = 0; b < p.len * 4; b++) kickHit(dry, b * beat, beat * 0.95, 0, p, g, r, 1, 0, { click: 0.15, len: 0.4 });
+    const rv = new Reverb(lerp(0.9, 0.95, g(12)), 0.6), lp = new SVF(), lp2 = new SVF(), hp = new SVF();
+    for (let i = 0; i < N; i++) rv.run(dry[i]); // Raum vorfüllen → der Loop ist von Anfang an voll
+    const cut = expi(90, 500, body), tb = lerp(0.6, 1.1, p.drive);
+    for (let i = 0; i < N; i++) {
+      const w = tubeSat(lp.run(rv.run(dry[i]) * 6, cut, 0.8) * lerp(2, 6, rough), tb);
+      hp.run(lp2.run(w, cut * 1.6, 0.7), 30);
+      out[i] = hp.hp * duck(i) + dry[i] * kAmt * 1.2;
+    }
+  } else { // Druck-Drone: lange, dreckige Fläche ganz unten (für Breaks)
+    brrNote(out, 0, N, p, g, r, { rough, body, att: 0.05 });
+  }
+  return out;
 }
 
 function kick(p, g, r) {
   const N = Math.round(p.len * RATE), out = new Float32Array(N);
   kickHit(out, 0, N, p.style, p, g, r);
+  if (p.style === 5) { // Rumpel: Kick mit brummendem Schwanz
+    const at = RATE * 0.05;
+    brrNote(out, at, N - at, p, g, r, { dec: lerp(0.12, 0.6, p.c.decay ?? 0.5), att: 0.02, vel: 0.9, rough: cg(p.c.rough, g(1)), body: 0.3 });
+  }
   if (p.space > 0.05) tail(out, p, { verb: 0.35, size: lerp(0.7, 0.85, g(27)), damp: 0.5 });
   return out;
 }
 
 // ---------------------------------------------------------------- Acid (TB-303 durch den Verzerrer)
 /** Ein Takt Acid-Muster aus 16tel-Schritten */
-function acidSteps(g, r, root, { restP, slideP, accP, octP } = {}) {
-  const sc = g(6) > 0.5 ? PHRYG : MOLL;
-  restP ??= lerp(0.1, 0.35, g(7)); accP ??= lerp(0.15, 0.45, g(8)); slideP ??= lerp(0.1, 0.35, g(9)); octP ??= lerp(0.1, 0.4, g(10));
-  const spread = 2 + Math.floor(g(11) * 6);
+function acidSteps(g, r, root, p, { restP, slideP, accP, octP } = {}) {
+  const sc = g(6) > 0.5 ? PHRYG : MOLL, mel = p.mel;
+  restP ??= lerp(0.1, 0.35, g(7)); accP ??= lerp(0.15, 0.45, g(8)); slideP ??= lerp(0, 0.65, cg(p.c.slide, g(9))); octP ??= lerp(0, 0.45, mel);
+  const spread = 1 + Math.round(mel * 6 * lerp(0.6, 1, g(11))); // Melodie-Regler: monoton → viele Töne
   const steps = [];
   for (let k = 0; k < 16; k++) {
-    const deg = r() < 0.45 ? 0 : Math.floor(r() * spread);
+    const deg = r() < lerp(0.8, 0.35, mel) ? 0 : Math.floor(r() * spread);
     const n = root + sc[deg % 7] + 12 * Math.floor(deg / 7) + (r() < octP ? 12 : 0) - (r() < 0.07 ? 12 : 0);
     steps.push({ n, acc: r() < accP, slide: r() < slideP, rest: k > 0 && r() < restP });
   }
@@ -250,7 +340,7 @@ function acidSteps(g, r, root, { restP, slideP, accP, octP } = {}) {
 /** 303-Stimme: Schritte (je stepLen Samples, wiederholt) → Rohsignal; ctl(t) → { cut 0…1, res 0…1, tr Halbtöne } */
 function acidCore(p, g, N, steps, stepLen, ctl) {
   const out = new Float32Array(N), lad = new Ladder(), saw = new Saw(), sq = new Square();
-  const useSq = g(3) > 0.72, decay = lerp(0.12, 0.45, g(4)), envAmt = lerp(1.5, 3.6, g(5));
+  const useSq = g(3) > 0.72, decay = lerp(0.12, 0.45, g(4)), envAmt = lerp(0.5, 4.5, cg(p.c.env, g(5)));
   const slideK = Math.exp(-1 / (RATE * 0.03));
   let freq = mtof(steps[0].n), target = freq, envT = 0, accent = false, amp = 0, lastK = -1;
   const L = steps.length;
@@ -280,31 +370,31 @@ function acidCore(p, g, N, steps, stepLen, ctl) {
 }
 function acid(p, g, r) {
   const N = barsLen(p.len, p.bpm), step = beatLen(p.bpm) / 4, st = p.style;
-  const br = p.bright;
+  const br = p.bright, resC = (lo, hi, gi) => lerp(lo, hi, cg(p.c.res, g(gi), 0.15));
   let out;
   if (st === 0) { // Acid-Linie: ein Takt Muster, Filter wandert langsam
-    const steps = acidSteps(g, r, p.root - 12);
-    const cyc = Math.max(1, p.len / 2) * lerp(0.5, 1.5, g(12)), res = lerp(0.72, 0.95, g(13));
+    const steps = acidSteps(g, r, p.root - 12, p);
+    const cyc = Math.max(1, p.len / 2) * lerp(0.5, 1.5, g(12)), res = resC(0.5, 0.98, 13);
     out = acidCore(p, g, N, steps, step, (t) => ({ cut: clamp(lerp(0.2, 0.55, br) + 0.2 * Math.sin(TAU * t * cyc - 1.5), 0, 1), res }));
   } else if (st === 1) { // Squelch: lange Töne, Filter wie ein Wah auf und zu
     const root = p.root - 12 + (g(14) > 0.5 ? 12 : 0);
-    const steps = [0, 0, g(15) > 0.5 ? 12 : 7, 0].map((d, k) => ({ n: root + d, acc: k % 2 === 0, slide: true, rest: false }));
+    const steps = [0, 0, p.mel < 0.3 ? 0 : g(15) > 0.5 ? 12 : 7, 0].map((d, k) => ({ n: root + d, acc: k % 2 === 0, slide: true, rest: false }));
     const wah = Math.max(1, Math.round(p.len * lerp(1, 4, g(16))));
-    out = acidCore(p, g, N, steps, step * 4, (t) => ({ cut: lerp(0.12, lerp(0.6, 0.85, br), 0.5 - 0.5 * Math.cos(TAU * t * wah)), res: lerp(0.88, 0.97, g(17)) }));
+    out = acidCore(p, g, N, steps, step * 4, (t) => ({ cut: lerp(0.12, lerp(0.6, 0.85, br), 0.5 - 0.5 * Math.cos(TAU * t * wah)), res: resC(0.75, 0.985, 17) }));
   } else if (st === 2) { // Acid-Riser: Filter und Resonanz gehen hoch, am Ende eine Oktave rauf
-    const steps = acidSteps(g, r, p.root - 12, { restP: 0.12 });
+    const steps = acidSteps(g, r, p.root - 12, p, { restP: 0.12 });
     const jump = lerp(0.6, 0.85, g(18));
-    out = acidCore(p, g, N, steps, step, (t) => ({ cut: lerp(0.08, lerp(0.75, 0.95, br), Math.pow(t, 1.4)), res: lerp(0.6, 0.97, t), tr: t > jump ? 12 : 0 }));
+    out = acidCore(p, g, N, steps, step, (t) => ({ cut: lerp(0.08, lerp(0.75, 0.95, br), Math.pow(t, 1.4)), res: lerp(0.5, resC(0.8, 0.99, 13), t), tr: t > jump ? 12 : 0 }));
     for (let i = 0; i < N; i++) out[i] *= 0.25 + 0.75 * (i / N);
   } else { // Acid-Schrei: hoch, viel Slide, kreischt
-    const steps = acidSteps(g, r, p.root, { slideP: lerp(0.35, 0.6, g(19)), restP: 0.08, octP: 0.35 });
-    const res = lerp(0.93, 0.99, g(13));
+    const steps = acidSteps(g, r, p.root, p, { slideP: lerp(0.25, 0.7, cg(p.c.slide, g(19))), restP: 0.08, octP: lerp(0.1, 0.45, p.mel) });
+    const res = resC(0.88, 0.995, 13);
     out = acidCore(p, g, N, steps, step, (t) => ({ cut: clamp(lerp(0.4, 0.68, br) + 0.1 * Math.sin(TAU * t * p.len), 0, 1), res }));
   }
   // durch den Verzerrer, dann Band-Echo im Takt (3/16)
   const hp = new SVF(), dist = 0.5 + p.drive * 0.5;
   for (let i = 0; i < N; i++) { hp.run(sat(out[i] * (2 + p.drive * 7), dist) * 0.8, 35); out[i] = hp.hp * edge(i, N, 0.002, 0.004); }
-  return tail(out, p, { dly: step * 3, fb: lerp(0.25, 0.5, g(20)), mix: g(21) > 0.35 ? 0.45 : 0, tone: 3000, verb: 0.6 });
+  return tail(out, p, { dly: step * 3, fb: lerp(0.25, 0.5, g(20)), mix: g(21) > 0.5 ? 0.45 : 0, tone: 3000, verb: 0.6 });
 }
 
 // ---------------------------------------------------------------- Hoover (der „Mentasm“-Sound aus 1991/92)
@@ -316,10 +406,19 @@ const STAB_RHYTHMS = [ // [Start, Länge] in 16teln innerhalb eines Takts
   [[0, 3], [4, 3], [8, 3], [12, 3]],
   [[2, 2], [6, 2], [10, 2], [14, 2]],
 ];
+/** Rhythmus ausdünnen oder auffüllen (dens 0…1, 0,5 = wie er ist) */
+function densify(rh, dens, r) {
+  const on = new Map(rh.map(([s, l]) => [s, l]));
+  for (let k = 0; k < 16; k++) {
+    if (on.has(k)) { if (k > 0 && dens < 0.5 && r() < (0.5 - dens) * 1.4) on.delete(k); }
+    else if (dens > 0.5 && r() < (dens - 0.5) * 0.9) on.set(k, 1);
+  }
+  return [...on.entries()].sort((a, b) => a[0] - b[0]);
+}
 /** Hoover-Stimme läuft durch: Tonhöhe m[i] (MIDI) und Lautstärke a[i] werden vorher berechnet */
 function hooverRun(p, g, r, m, a) {
   const N = m.length, out = new Float32Array(N);
-  const det = lerp(8, 28, g(1));
+  const det = lerp(3, 45, cg(p.c.det, g(1)));
   const saws = [-1, 0, 1].map((k) => ({ o: new Saw(r()), d: Math.pow(2, (k * det) / 1200) }));
   const pulse = new Square(r()), lp = new SVF(), ch = new Chorus(r, 8, lerp(2, 4.5, g(2)), lerp(0.4, 1.1, g(3)));
   const pwR = lerp(0.4, 1.4, g(4)), cut = lerp(1500, 8000, p.bright);
@@ -342,8 +441,9 @@ function hoover(p, g, r) {
   if (p.style === 0 || p.style === 2) {
     // Stab: Töne rutschen von unten rein und fallen am Ende ab · Riff: Tonfolge mit Portamento
     const rh = p.style === 0 ? pick(STAB_RHYTHMS, g(5)) : [[0, 2], [2, 2], [4, 2], [6, 2], [8, 2], [10, 2], [12, 2], [14, 2]];
-    const seq = p.style === 0 ? [0] : pick([[0, 0, 3, 0, -2, 0, 3, 5], [0, 7, 0, 3, 0, 7, 10, 7], [0, 0, -5, -2, 0, 0, 3, 2], [0, 12, 0, 10, 0, 7, 3, 0]], g(6));
-    const scoop = lerp(3, 12, g(7)), fall = lerp(5, 14, g(8)), relT = step * lerp(1, 2.5, g(9));
+    const seq = p.style === 0 || p.mel < 0.25 ? [0, 0, 0, 0, 0, 0, 0, p.mel < 0.25 ? 0 : 12] : pick(p.mel < 0.6 ? [[0, 0, 12, 0, 0, 0, 12, 0], [0, 0, 0, -12, 0, 0, 12, 0]] : [[0, 0, 3, 0, -2, 0, 3, 5], [0, 7, 0, 3, 0, 7, 10, 7], [0, 0, -5, -2, 0, 0, 3, 2], [0, 12, 0, 10, 0, 7, 3, 0]], g(6));
+    const bend = expi(0.15, 2.5, cg(p.c.bend, g(7)));
+    const scoop = lerp(3, 12, g(7)) * bend, fall = lerp(5, 14, g(8)) * bend, relT = step * lerp(1, 2.5, g(9));
     let cur = root, k = 0;
     const events = [];
     for (let bar = 0; bar < p.len; bar++) for (const [s, l] of rh) events.push([(bar * 16 + s) * step, l * step, seq[k++ % seq.length]]);
@@ -362,13 +462,13 @@ function hoover(p, g, r) {
       }
     }
   } else if (p.style === 1) { // Sturzflug: ein langer Ton fällt 1–3 Oktaven
-    const top = root + 12, drop = lerp(12, 36, g(10)), k = lerp(1.2, 3, g(11));
+    const top = root + 12, drop = lerp(6, 40, cg(p.c.bend, g(10))), k = lerp(1.2, 3, g(11));
     for (let i = 0; i < N; i++) { const t = i / N; m[i] = top - drop * Math.pow(t, k); a[i] = Math.min(1, i / (RATE * 0.02)) * (1 - Math.pow(t, 3)); }
   } else { // Halten: langer Ton, schwillt an, Vibrato wird stärker
-    const sc = lerp(5, 12, g(12));
+    const sc = lerp(1, 14, cg(p.c.bend, g(12)));
     for (let i = 0; i < N; i++) { const t = i / N, s0 = i / RATE; m[i] = root - sc * Math.exp(-s0 / 0.12) + Math.sin(TAU * s0 * lerp(4, 6.5, g(13))) * 0.35 * t; a[i] = Math.min(1, 0.3 + t * 1.2); }
   }
-  return tail(hooverRun(p, g, r, m, a), p, { dly: step * 3, fb: 0.3, mix: g(14) > 0.5 ? 0.35 : 0, verb: 0.75 });
+  return tail(hooverRun(p, g, r, m, a), p, { dly: step * pick([2, 3, 4], g(15)), fb: 0.3, mix: g(14) > 0.6 ? 0.35 : 0, verb: 0.75 });
 }
 
 // ---------------------------------------------------------------- Rave-Stab (Moll-Akkord, Orgel, Orchester-Hit)
@@ -376,7 +476,7 @@ function stabHit(out, at, n, timbre, chord, p, g, r, vel = 1) {
   at = Math.round(at); n = Math.min(Math.round(n), out.length - at);
   const vs = chord.map((d, k) => ({ f: mtof(p.root + d), s1: new Saw(r()), s2: new Saw(r()), sq: new Square(r()), h: [1, 2, 3, 4, 6, 8].map(() => new Sine(r())), k }));
   const lp = new SVF(), nz = new SVF(), ck = new SVF(), thump = new Sine();
-  const fEnv = lerp(0.12, 0.4, g(3)), aDec = lerp(0.18, 0.45, g(4)), top = lerp(2500, 9000, p.bright);
+  const dk = expi(0.35, 2.8, cg(p.c.decay, g(4))), fEnv = lerp(0.12, 0.4, g(3)) * dk, aDec = lerp(0.18, 0.45, g(4)) * dk, top = lerp(2500, 9000, p.bright);
   const draw = [1, lerp(0.4, 1, g(15)), lerp(0.2, 0.7, g(16)), 0.4, lerp(0.1, 0.4, g(17)), 0.2];
   for (let i = 0; i < n; i++) {
     const s0 = i / RATE;
@@ -402,9 +502,10 @@ function stabHit(out, at, n, timbre, chord, p, g, r, vel = 1) {
 }
 function stab(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N), step = beatLen(p.bpm) / 4;
-  const chord = p.style === 2 ? [-12, 0, 7, 12, 15] : pick([[0, 3, 7, 12], [0, 7, 12, 15], [0, 3, 7, 10, 12], [0, 3, 7, 15]], g(2));
+  const chord = p.mel < 0.25 ? (p.style === 2 ? [-12, 0, 12] : [0, 12]) : p.mel < 0.55 ? (p.style === 2 ? [-12, 0, 7, 12] : [0, 7, 12])
+    : p.style === 2 ? [-12, 0, 7, 12, 15] : pick([[0, 3, 7, 12], [0, 7, 12, 15], [0, 3, 7, 10, 12], [0, 3, 7, 15]], g(2));
   if (p.style === 3) { // Salve: Moll-Stabs im Rhythmus
-    const rh = pick(STAB_RHYTHMS, g(5));
+    const rh = densify(pick(STAB_RHYTHMS, g(5)), cg(p.c.dens, g(8)), r);
     for (let bar = 0; bar < p.len; bar++) for (const [s, l] of rh) stabHit(out, (bar * 16 + s) * step, l * step + RATE * 0.12, 0, chord, p, g, r, 1);
     return finishStab(out, p, g, step, 0.25);
   }
@@ -426,13 +527,13 @@ function siren(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm);
   const o = { sq: new Square(), saw: new Saw(), sq2: new Square(0.3), saw2: new Saw(0.6) }, f = new SVF(), f2 = new SVF();
   const base = mtof(p.root + 12), wave = g(1) > 0.5 ? 1 : 0;
-  const tone = lerp(1500, 7000, p.bright);
+  const tone = lerp(1500, 7000, p.bright), spd = expi(0.5, 2, cg(p.c.speed, g(18), 0.2)), rng_ = lerp(0.3, 1.6, cg(p.c.range, g(19), 0.2));
   let dly = 0, fb = 0.4, mix = 0.5, play = 1;
   for (let i = 0; i < N; i++) {
     const t = i / N, b = i / beat;
     let semi = 0, s;
     if (p.style === 0) { // Dub-Sirene: LFO an der Tonhöhe, im Takt, mit langem Echo
-      const rate = pick([0.5, 1, 2, 4], g(3)), range = lerp(5, 19, g(4)), shape = Math.floor(g(5) * 3);
+      const rate = pick([0.5, 1, 2, 4], g(3)) * spd, range = lerp(5, 19, g(4)) * rng_, shape = Math.floor(g(5) * 3);
       const ph = (b * rate) % 1;
       semi = range * (shape === 0 ? ph : shape === 1 ? (ph < 0.5 ? 1 : 0) : 1 - Math.abs(2 * ph - 1)) + (g(6) > 0.5 ? range * 0.5 * t : 0);
       play = lerp(0.45, 0.8, g(7));
@@ -440,9 +541,9 @@ function siren(p, g, r) {
       dly = beat * pick([0.75, 0.5, 1.5], g(8)); fb = lerp(0.5, 0.7, g(9)); mix = 0.7;
       s = f.run(s, tone, 1.2) * (t < play ? edge(i, Math.round(play * N), 0.005, 0.01) : 0);
     } else if (p.style === 1) { // Martinshorn: zwei Töne im Quartabstand, hin und her
-      const len = pick([1, 1.5, 2], g(10));
+      const len = pick([1, 1.5, 2], g(10)) / spd;
       const hi = Math.floor(b / len) % 2 === 1;
-      const target = hi ? 5 : 0;
+      const target = hi ? Math.round(5 * rng_) : 0;
       semi = target - (g(11) > 0.55 ? 1.5 * t * t : 0); // vorbeifahrend: wird tiefer
       const fr = mtof(p.root + 12 + semi);
       s = (o.saw.next(fr) * 0.6 + o.sq.next(fr, 0.3) * 0.4);
@@ -451,14 +552,14 @@ function siren(p, g, r) {
       s *= 0.6 + 0.4 * Math.min(1, t * 6) * (g(11) > 0.55 ? 1 - 0.5 * t : 1);
       dly = beat * 0.75; fb = 0.25; mix = 0.2;
     } else if (p.style === 2) { // Luftalarm: zwei Sirenen, langsam hoch und runter
-      const cycles = Math.max(1, Math.round(p.len * lerp(0.5, 1.5, g(13))));
+      const cycles = Math.max(1, Math.round(p.len * lerp(0.5, 1.5, g(13)) * spd));
       const u = 0.5 - 0.5 * Math.cos(TAU * t * cycles);
-      const range = lerp(9, 19, g(14));
+      const range = lerp(9, 19, g(14)) * rng_;
       const f1 = mtof(p.root + range * u), fr2 = f1 * lerp(1.01, 1.04, g(15));
       s = o.saw.next(f1) * 0.5 + o.saw2.next(fr2) * 0.5 + o.sq2.next(f1 * 2, 0.5) * 0.15;
       s = f.run(s, lerp(1200, 4500, p.bright) * (0.5 + 0.5 * u), 1.1) * (0.4 + 0.6 * u);
     } else { // Alarm (Yelp): schnelle Sweeps nach oben
-      const rate = pick([2, 4, 3], g(16)), ph = (b * rate) % 1, range = lerp(7, 16, g(17));
+      const rate = pick([2, 4, 3], g(16)) * spd, ph = (b * rate) % 1, range = lerp(7, 16, g(17)) * rng_;
       semi = range * Math.pow(ph, 0.6);
       s = f.run(o.sq.next(base * 2 * Math.pow(2, semi / 12), 0.5), tone, 1);
     }
@@ -478,12 +579,13 @@ const WHISTLE_RHYTHMS = [
 function whistle(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N), step = beatLen(p.bpm) / 4;
   let f0 = mtof(p.root + 48); while (f0 < 2300) f0 *= 2; while (f0 > 3800) f0 /= 2;
-  const trR = lerp(18, 42, g(1)), depth = p.style === 0 ? lerp(0.75, 0.95, g(2)) : lerp(0.45, 0.8, g(2));
+  const tc = cg(p.c.trill, g(1)), trR = lerp(10, 50, tc), depth = p.style === 0 ? lerp(0.6, 0.97, tc) : lerp(0.25, 0.85, tc);
   const two = g(5) > 0.55, det = lerp(1.03, 1.08, g(6));
   const notes = [];
   for (let bar = 0; bar < p.len; bar++) {
     if (p.style === 2) { // Wild: zufällige Stöße
-      for (let k = 0; k < 16;) { const l = 1 + Math.floor(r() * 4); if (r() > 0.35) notes.push([bar * 16 + k, l]); k += l + Math.floor(r() * 2); }
+      const dn = cg(p.c.dens, g(8));
+      for (let k = 0; k < 16;) { const l = 1 + Math.floor(r() * 4); if (r() < lerp(0.3, 0.95, dn)) notes.push([bar * 16 + k, l]); k += l + Math.floor(r() * lerp(3, 1, dn)); }
     } else for (const [s, l] of WHISTLE_RHYTHMS[p.style]) notes.push([bar * 16 + s, l]);
   }
   const bp1 = new SVF(), bp2 = new SVF();
@@ -588,7 +690,7 @@ function roll(p, g, r) {
     for (let t = pos; t < end - 1; t += step) times.push([Math.round(t), Math.round(step)]);
     pos = end;
   }
-  const rise = lerp(3, 19, g(2)) * (kind === 'kick' ? 0.6 : 1);
+  const rise = lerp(0, 24, cg(p.c.rise, g(2))) * (kind === 'kick' ? 0.6 : 1);
   times.forEach(([at, step]) => {
     const t = at / N;
     const vel = lerp(0.25, 1, Math.pow(t, lerp(0.6, 1.4, g(3))));
@@ -629,13 +731,14 @@ function metalHit(out, at, n, set, f0, dec, p, r, vel = 1) {
 function metal(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N), step = beatLen(p.bpm) / 4;
   const f0 = mtof(p.root + 12) * lerp(0.75, 1.5, g(1));
-  if (p.style === 0) metalHit(out, 0, N, g(2) > 0.5 ? 2 : 0, f0, lerp(0.8, 2.6, g(3)), p, r);
+  const ring = expi(0.25, 3, cg(p.c.ring, g(3)));
+  if (p.style === 0) metalHit(out, 0, N, g(2) > 0.5 ? 2 : 0, f0, 1.4 * ring, p, r);
   else if (p.style === 1) { // Rohr: ein paar Schläge auf Stangen
     const rh = pick([[[0, 1], [6, 0.7], [12, 0.8]], [[0, 1], [3, 0.6], [8, 0.9]], [[0, 1], [10, 0.8]]], g(4));
-    for (let bar = 0; bar < p.len; bar++) for (const [s, v] of rh) metalHit(out, (bar * 16 + s) * step, RATE * 1.5, 1, f0 * (s ? lerp(0.8, 1.25, r()) : 1), lerp(0.5, 1.5, g(3)), p, r, v);
+    for (let bar = 0; bar < p.len; bar++) for (const [s, v] of rh) metalHit(out, (bar * 16 + s) * step, RATE * 1.5, 1, f0 * (s ? lerp(0.8, 1.25, r()) : 1), 0.8 * ring, p, r, v);
   } else { // Fabrik: Maschinentakt aus mehreren Gegenständen + Dampf
-    const objs = [0, 1, 2].map((k) => ({ set: k, f: f0 * [0.5, 1, 1.7][k] * lerp(0.9, 1.1, r()), d: [0.25, 0.15, 0.35][k] }));
-    const pat = Array.from({ length: 16 }, (_, k) => (k % 4 === 0 ? 0 : r() < lerp(0.25, 0.55, g(5)) ? 1 + Math.floor(r() * 2) : -1));
+    const objs = [0, 1, 2].map((k) => ({ set: k, f: f0 * [0.5, 1, 1.7][k] * lerp(0.9, 1.1, r()), d: [0.25, 0.15, 0.35][k] * ring }));
+    const pat = Array.from({ length: 16 }, (_, k) => (k % 4 === 0 ? 0 : r() < lerp(0.1, 0.8, cg(p.c.dens, g(5))) ? 1 + Math.floor(r() * 2) : -1));
     const steam = Array.from({ length: 16 }, (_, k) => k % 4 === 2 && r() < 0.7);
     const hs = new SVF();
     for (let bar = 0; bar < p.len; bar++) for (let k = 0; k < 16; k++) {
@@ -716,8 +819,10 @@ function radio(p, g, r) {
       bp2.run(r() * 2 - 1, 2000, 0.5); out[i] += bp2.bp * 0.08;
     }
   }
-  for (let i = 0; i < N; i++) { // Funk-Klang: Bandpass 300–3000 Hz, Zerre
-    hp.run(sat(out[i] * (1.5 + p.drive * 3), 0.4 + p.drive * 0.5), 300, 0.7);
+  const nzA = lerp(0, 0.7, cg(p.c.noise, g(16))), nb = new SVF();
+  for (let i = 0; i < N; i++) { // Funk-Klang: Rauschen drunter, Bandpass 300–3000 Hz, Zerre
+    nb.run(r() * 2 - 1, 1500, 0.5);
+    hp.run(sat((out[i] + nb.bp * nzA) * (1.5 + p.drive * 3), 0.4 + p.drive * 0.5), 300, 0.7);
     out[i] = lp.run(hp.hp, 3200, 0.8) * edge(i, N);
   }
   return tail(out, p, { dly: step * 3, fb: 0.3, mix: p.style === 3 && g(15) > 0.4 ? 0.4 : 0, verb: 0.5 });
@@ -727,11 +832,11 @@ function radio(p, g, r) {
 function shred(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), step = beat / 4;
   if (p.style === 0) { // Rückkopplung: Anlage fängt an zu pfeifen
-    const f1 = lerp(700, 3200, g(1)), f2 = f1 * pick([1.5, 1.33, 0.75, 2.02], g(2)), o1 = new Sine(), o2 = new Sine();
+    const ch = cg(p.c.chaos, g(9)), f1 = lerp(700, 3200, g(1)), f2 = f1 * pick([1.5, 1.33, 0.75, 2.02], g(2)), o1 = new Sine(), o2 = new Sine();
     const join = lerp(0.3, 0.7, g(3)), bp = new SVF();
     for (let i = 0; i < N; i++) {
       const t = i / N, s0 = i / RATE;
-      const wob = 1 + 0.004 * Math.sin(TAU * s0 * lerp(3, 7, g(4)));
+      const wob = 1 + lerp(0.001, 0.03, ch) * Math.sin(TAU * s0 * lerp(3, 7, g(4))) + (r() - 0.5) * 0.01 * ch;
       let s = o1.next(f1 * wob) * Math.pow(t, 1.3) + (t > join ? o2.next(f2 * wob) * Math.pow((t - join) / (1 - join), 1.5) * 0.8 : 0);
       bp.run(r() * 2 - 1, f1, 2); s += bp.bp * 0.15 * (1 - t);
       out[i] = sat(s * (1 + 6 * t * (0.5 + p.drive)), 0.5 + 0.5 * t);
@@ -747,7 +852,7 @@ function shred(p, g, r) {
       const end = Math.round(pos + frac * N), L = Math.round((beat * 4) / div);
       for (let i = Math.round(pos); i < end; i++) {
         const u = (i - pos) % L;
-        const sp = 1 + ((i / N) * lerp(0, 1, g(5))); // Tonhöhe steigt
+        const sp = 1 + ((i / N) * lerp(0, 1.5, cg(p.c.chaos, g(5)))); // Tonhöhe steigt
         out[i] = src[Math.min(srcN - 1, Math.floor(u * sp))] * Math.min(1, u / 30, (L - u) / 30);
       }
       pos = end;
@@ -755,7 +860,7 @@ function shred(p, g, r) {
     const bits = lerp(10, 4, p.drive);
     for (let i = 0; i < N; i++) { const q = Math.pow(2, bits - (i / N) * 3); out[i] = Math.round(out[i] * q) / q; }
   } else { // Bit-Krach: zerhackte, heruntergerechnete Rausch- und Tonstöße
-    const pat = Array.from({ length: 16 }, (_, k) => (k === 0 || r() < lerp(0.3, 0.7, g(6)) ? 1 + Math.floor(r() * 3) : 0));
+    const pat = Array.from({ length: 16 }, (_, k) => (k === 0 || r() < lerp(0.15, 0.9, cg(p.c.chaos, g(6))) ? 1 + Math.floor(r() * 3) : 0));
     for (let bar = 0; bar < p.len; bar++) for (let k = 0; k < 16; k++) {
       if (!pat[k]) continue;
       const a0 = Math.round((bar * 16 + k) * step), n = Math.round(step * pat[k] * 0.9);
@@ -778,10 +883,10 @@ function laser(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
   const step = beatLen(p.bpm) / 4;
   if (p.style === 3) { // Computer: 8-Bit-Blips mit schnellem Arpeggio (Heimcomputer-Sound)
-    const chord = pick([[0, 3, 7], [0, 7, 12], [0, 3, 10], [0, 5, 7]], g(12));
+    const chord = p.mel < 0.3 ? [0, 0, 12] : pick([[0, 3, 7], [0, 7, 12], [0, 3, 10], [0, 5, 7]], g(12));
     const div = g(13) > 0.5 ? 2 : 1, st = step / div, sq = new Square();
     for (let k = 0; k < p.len * 16 * div; k++) {
-      if (k > 0 && r() < lerp(0.15, 0.5, g(14))) continue;
+      if (k > 0 && r() > lerp(0.2, 0.95, cg(p.c.dens, g(14)))) continue;
       const a0 = Math.round(k * st), n = Math.min(N - a0, Math.round(st * lerp(0.4, 0.9, g(15))));
       const base = p.root + 12 + 12 * Math.floor(r() * 3) + chord[Math.floor(r() * 3)];
       const arp = r() < lerp(0.2, 0.7, g(16));
@@ -797,13 +902,13 @@ function laser(p, g, r) {
   if (p.style === 2) for (let b = 0; b < p.len; b++) shots.push([b * 16 * step, 16 * step]); // Dive
   else {
     const every = p.style === 1 ? 1 : 2; // Salve 1/16, Pew 1/8
-    for (let k = 0; k < p.len * 16; k += every) if (k === 0 || r() > lerp(0, 0.35, g(1))) shots.push([k * step, every * step]);
+    for (let k = 0; k < p.len * 16; k += every) if (k === 0 || r() < lerp(0.25, 1, cg(p.c.dens, g(1)))) shots.push([k * step, every * step]);
   }
   const hi = lerp(1800, 7000, p.bright * 0.6 + g(2) * 0.4), lo = lerp(60, 300, g(3));
   const wave = g(4), fmRatio = lerp(0.5, 3, g(5)), fmIdx = g(6) > 0.5 ? lerp(0.5, 4, g(7)) : 0;
   const dl = new Delay(step * (g(8) > 0.5 ? 3 : 2), lerp(0.25, 0.55, g(9)), 4000), rv = new Reverb(0.83, 0.3);
   for (const [at, len] of shots) {
-    const a0 = Math.round(at), dur = p.style === 2 ? len : Math.min(len * 1.6, RATE * lerp(0.08, 0.3, g(10)));
+    const a0 = Math.round(at), dur = p.style === 2 ? len : Math.min(len * 1.6, RATE * lerp(0.08, 0.3, g(10)) * expi(2.5, 0.4, cg(p.c.speed, g(13))));
     const o = new Sine(), sq = new Square(), mod = new Sine();
     for (let i = 0; i < dur && a0 + i < N; i++) {
       const u = i / dur;
@@ -828,7 +933,7 @@ function screech(p, g, r) {
     let target = p.root + 24 + g(2) * 12, cur = target;
     const jumpEvery = Math.round(beatLen(p.bpm) / [1, 2, 4][Math.floor(g(3) * 3)]);
     for (let i = 0; i < N; i++) {
-      if (i % jumpEvery === 0) target = p.root + 24 + Math.floor(r() * lerp(7, 24, g(4))) * (r() > 0.5 ? 1 : -0.5);
+      if (i % jumpEvery === 0) target = p.root + 24 + Math.floor(r() * lerp(1, 24, cg(p.c.jump, g(4)))) * (r() > 0.5 ? 1 : -0.5);
       cur += (target - cur) * lerp(0.0008, 0.006, g(5));
       const fr = mtof(cur + Math.sin((TAU * i * lerp(5, 13, g(6))) / RATE) * lerp(0.2, 1.2, g(7)));
       const idx = lerp(1, 6, g(8)) * (0.6 + 0.4 * Math.sin((TAU * i * 0.7) / RATE));
@@ -876,7 +981,7 @@ function riser(p, g, r) {
     return tail(out, p, { verb: 0.8 });
   }
   const out = new Float32Array(N);
-  const curve = lerp(1.4, 3.2, g(1));
+  const curve = lerp(1, 4.5, cg(p.c.curve, g(1)));
   const fN = new SVF(), hp = new SVF();
   const rv = new Reverb(lerp(0.8, 0.93, g(7)), 0.25);
   const q = lerp(0.9, 5, g(10)) * (0.6 + p.bright * 0.8);
@@ -908,7 +1013,7 @@ function downlifter(p, g, r) {
     for (let i = 0; i < N; i++) { const t = i / N; m[i] = p.root + 12 - drop * Math.pow(t, 0.6); a[i] = Math.min(1, i / (RATE * 0.01)) * Math.pow(1 - t, 1.5); }
     return tail(hooverRun(p, g, r, m, a), p, { verb: 0.9 });
   }
-  const curve = lerp(0.35, 0.8, g(1));
+  const curve = lerp(0.25, 1.3, cg(p.c.curve, g(1)));
   const fN = new SVF(), fS = new SVF(), o = new Square();
   const rv = new Reverb(lerp(0.82, 0.94, g(3)), 0.3);
   const top = p.root + lerp(12, 24, g(5)), drop = lerp(24, 40, g(6));
@@ -933,11 +1038,7 @@ function downlifter(p, g, r) {
 function tekkLoop(p, g, r) {
   const N = barsLen(1, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), step = beat / 4;
   for (let b = 0; b < 4; b++) kickHit(out, b * beat, beat * 0.9, g(22) > 0.5 ? 0 : 3, p, g, r, 1.1);
-  const saw = new Saw(), lp = new SVF();
-  for (let b = 0; b < 4; b++) {
-    const a0 = Math.round(b * beat + beat / 2), n = Math.round(beat * 0.45);
-    for (let i = 0; i < n; i++) { const s0 = i / RATE; out[a0 + i] += lp.run(saw.next(mtof(p.root - 24)), expi(2500, 200, Math.min(1, s0 / 0.12)), 1.5) * 0.6 * Math.min(1, i / 40, (n - i) / 80); }
-  }
+  for (let b = 0; b < 4; b++) brrNote(out, b * beat + beat / 2, beat * 0.45, p, g, r, { dec: 0.12, rough: 0.6, body: 0.3, vel: 0.9 });
   const hh = new SVF();
   for (let k = 0; k < 16; k++) {
     const a0 = Math.round(k * step), n = Math.round(step * 0.8), v = k % 2 ? 0.25 : 0.12;
@@ -990,12 +1091,12 @@ function tape(p, g, r) {
     let sp = 1, s;
     const u = i < from ? 0 : (i - from) / Math.max(1, N - from);
     if (p.style === 1) { // Spinback: Platte wird zurückgerissen
-      sp = i < from ? 1 : -lerp(2, 4, g(3)) * Math.pow(1 - u, 1.6);
+      sp = i < from ? 1 : -lerp(1.5, 5, cg(p.c.speed, g(3))) * Math.pow(1 - u, 1.6);
       pos += sp;
       s = read(src, pos) * (i < from ? 1 : Math.pow(1 - u, 0.8));
       s = lp.run(s, i < from ? 16000 : 3000 + 10000 * (1 - u), 0.7);
     } else { // Tape-Stopp / Strom weg
-      sp = i < from ? 1 : Math.pow(1 - u, lerp(1, 2.2, g(4)));
+      sp = i < from ? 1 : Math.pow(1 - u, lerp(0.5, 3.5, cg(p.c.speed, g(4))));
       pos += sp;
       s = read(src, pos) * Math.min(1, sp * 4);
       if (p.style === 2) { // Strom weg: Generator stirbt – Brummen, Filter zu, Zerre
@@ -1011,7 +1112,7 @@ function impact(p, g, r) {
   const N = Math.round(p.len * RATE), out = new Float32Array(N);
   const style = p.style; // 0 Boom, 1 Explosion, 2 Metall
   const f0 = lerp(90, 180, g(1)), fEnd = lerp(28, 45, g(2)), drop = lerp(5, 14, g(3));
-  const subDec = lerp(0.6, 2.2, g(4)) * (p.len / 3);
+  const subDec = lerp(0.6, 2.2, g(4)) * (p.len / 3), subA = lerp(0.2, 1.8, cg(p.c.sub, g(10))), olp = new SVF();
   const body = new SVF(), click = new SVF(), sub = new Sine();
   const mt = [1, 1.47, 2.09, 2.56, 3.31, 4.12].map((k) => ({ o: new Sine(r()), f: k * lerp(180, 420, g(5)), d: lerp(0.4, 1.6, r()) }));
   const lvMetal = style === 2 ? 0.5 : g(6) > 0.8 ? 0.15 : 0;
@@ -1021,14 +1122,14 @@ function impact(p, g, r) {
   for (let i = 0; i < N; i++) {
     const s0 = i / RATE;
     const f = fEnd + (f0 - fEnd) * Math.exp(-s0 * drop);
-    let s = sub.next(f) * Math.exp(-s0 / subDec) * 0.9;
+    let s = sub.next(f) * Math.exp(-s0 / subDec) * 0.9 * subA;
     const nz = style === 1 ? pink() * 3 : r() * 2 - 1;
     body.run(nz, expi(lerp(3000, 12000, p.bright), 120, clamp(s0 / (noiseDec * 1.5), 0, 1)), 0.8);
     s += body.lp * Math.exp(-s0 / noiseDec) * (style === 1 ? 1.1 : 0.6);
     click.run(r() * 2 - 1, 2500, 0.7);
     s += click.hp * Math.exp(-s0 / 0.006) * 0.8;
     if (lvMetal) { let m = 0; for (const x of mt) m += x.o.next(x.f) * Math.exp(-s0 / x.d); s += m * lvMetal * 0.25; }
-    s = sat(s * (1 + p.drive * 3), 0.2 + p.drive * 0.8);
+    s = olp.run(tubeSat(s * (1 + p.drive * 3), 0.3 + p.drive * 0.7), lerp(2500, 14000, p.bright), 0.6);
     const fade = i > N - RATE * 0.05 ? (N - i) / (RATE * 0.05) : 1;
     out[i] = (s + rv.run(s) * p.space * 1.4) * fade;
   }
@@ -1039,7 +1140,7 @@ function sweep(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
   const f = new SVF(), pink = pinkNoise(r), rv = new Reverb(0.86, 0.3);
   const fl = new Float32Array(Math.round(RATE * 0.012)); let fi = 0;
-  const flAmt = g(1) > 0.4 ? lerp(0.3, 0.7, g(2)) : 0, q = lerp(0.8, 4, g(3));
+  const flAmt = g(1) > 0.4 ? lerp(0.3, 0.7, g(2)) : 0, q = expi(0.6, 8, cg(p.c.q, g(3)));
   const lo = 100, hi = lerp(8000, 16000, p.bright);
   for (let i = 0; i < N; i++) {
     const t = i / N;
@@ -1086,15 +1187,15 @@ function revcrash(p, g, r) {
 
 function subdrop(p, g, r) {
   const N = Math.round(p.len * RATE), out = new Float32Array(N);
-  const o = new Sine(), f0 = lerp(110, 220, g(1)), f1 = lerp(26, 42, g(2)), k = lerp(1.5, 4, g(3));
+  const o = new Sine(), f0 = lerp(110, 220, g(1)), f1 = lerp(26, 42, g(2)) * expi(1.6, 0.8, cg(p.c.drop, g(5))), k = lerp(1.5, 4, g(3));
   const lp = new SVF();
   void r;
   for (let i = 0; i < N; i++) {
     const t = i / N;
     const fr = expi(f0, f1, 1 - Math.pow(1 - t, k));
     let s = o.next(fr) * Math.min(1, i / (RATE * 0.003)) * Math.pow(1 - t, lerp(0.3, 1, g(4)));
-    s = sat(s * (1 + p.drive * 3), p.drive * 0.8);
-    out[i] = lp.run(s, lerp(400, 3000, p.bright), 0.7);
+    s = tubeSat(s * (1 + p.drive * 3), 0.2 + p.drive * 0.8);
+    out[i] = lp.run(s, lerp(250, 1500, p.bright), 0.7);
   }
   return out;
 }
@@ -1154,47 +1255,132 @@ function applyEra(x, era, g, r) {
   }
 }
 
+// ---------------------------------------------------------------- Nachbearbeitung (globale Regler)
+/**
+ * Läuft nach jedem Effekt: Geräusch (Ton → Rauschen), Röhre (warm sättigen + leicht zusammendrücken),
+ * Druck (unten anheben + verdichten), Zerhacken (Gate im Takt), Ausklang (kürzen), Rückwärts.
+ */
+function post(x, p, g, r) {
+  const N = x.length;
+  let pk = 0;
+  for (let i = 0; i < N; i++) { const v = Math.abs(x[i]); if (v > pk) pk = v; }
+  if (!(pk > 1e-6)) return;
+  const k = 1 / pk;
+  for (let i = 0; i < N; i++) x[i] *= k;
+  if (p.noise > 0.01) { // Ringmodulation mit tiefem Rauschen: Töne zerfasern zu Rauschbändern, die Hüllkurve bleibt
+    const f = new SVF(), a = p.noise, fc = lerp(250, 1400, a);
+    for (let i = 0; i < N; i++) { f.run(r() * 2 - 1, fc, 0.6); x[i] = x[i] * (1 - a) + x[i] * f.lp * 7 * a; }
+  }
+  if (p.tube > 0.01) { // Röhre: weich, asymmetrisch, mit „Durchhängen“ bei lauten Stellen
+    const lp = new SVF(), a = p.tube;
+    let env = 0;
+    for (let i = 0; i < N; i++) {
+      const e = Math.abs(x[i]); env += (e - env) * (e > env ? 0.003 : 0.0002);
+      x[i] = lp.run(tubeSat((x[i] * (0.3 + a * 1.1)) / (1 + env * Math.max(0, a - 0.5) * 2), a * 0.6), lerp(18000, 7000, a), 0.6); // erst ab der Hälfte „hängt“ sie durch
+    }
+  }
+  if (p.press > 0.01) { // Druck: Tiefen anheben, dann verdichten
+    const lp = new SVF(), a = p.press;
+    let env = 0;
+    for (let i = 0; i < N; i++) {
+      const y = x[i] + lp.run(x[i], 110, 0.7) * a * 2.5, e = Math.abs(y);
+      env += (e - env) * (e > env ? 0.01 : 0.0004);
+      x[i] = y / (1 + a * 1.6 * env);
+    }
+  }
+  if (p.gate) { // Zerhacken im Takt: 1/8, 1/16, 1/32 oder Zufallsmuster
+    const beat = beatLen(p.bpm), st = beat / [0, 2, 4, 8, 4][p.gate], duty = lerp(0.35, 0.7, g(27));
+    const pat = p.gate === 4 ? Array.from({ length: 16 }, (_, j) => j % 4 === 0 || r() < 0.55) : null;
+    let gg = 1;
+    for (let i = 0; i < N; i++) {
+      const kk = Math.floor(i / st), on = (i / st) % 1 < duty && (!pat || pat[kk % 16]);
+      gg += ((on ? 1 : 0) - gg) * 0.02;
+      x[i] *= gg;
+    }
+  }
+  if (p.decay < 0.99) { // Ausklang: kürzer machen
+    const tau = N * expi(0.02, 1.2, p.decay);
+    for (let i = 0; i < N; i++) x[i] *= Math.exp(-i / tau);
+  }
+  if (p.rev) x.reverse();
+}
+
 // ---------------------------------------------------------------- Katalog
 export const FX_CATS = [
   { id: 'rave', label: 'Rave-Klassiker' },
-  { id: 'drums', label: 'Kick & Rolls' },
+  { id: 'drums', label: 'Kick, Bass & Rolls' },
   { id: 'krach', label: 'Krach & Maschinen' },
   { id: 'trans', label: 'Übergänge' },
 ];
+// ctl: eigene Regler pro Typ [Schlüssel, links, rechts, Standard]
+const C = {
+  dens: ['dens', 'Spärlich', 'Dicht', 0.5], speed: ['speed', 'Langsam', 'Schnell', 0.5], decay: ['decay', 'Kurz', 'Lang', 0.5],
+  curve: ['curve', 'Früh', 'Spät', 0.5],
+};
 export const FX_TYPES = [
-  { id: 'acid', cat: 'rave', label: 'Acid', short: 'Acid', desc: 'TB-303 durch den Verzerrer – das Herz der Free-Party-Szene', mode: 'bars', lens: [1, 2, 4, 8], len: 1, styles: ['Acid-Linie', 'Squelch', 'Acid-Riser', 'Acid-Schrei'], loop: [0, 3], tonal: true, hardEnd: [2], fn: acid },
-  { id: 'hoover', cat: 'rave', label: 'Hoover', short: 'Hoover', desc: 'Der schwammige „Mentasm“-Sound aus den frühen Rave-Jahren', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Stab', 'Sturzflug', 'Riff', 'Halten'], loop: [2], tonal: true, fn: hoover },
-  { id: 'stab', cat: 'rave', label: 'Rave-Stab', short: 'Stab', desc: 'Moll-Akkord, Orgel oder Orchester-Hit mit Echo im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Moll-Stab', 'Orgel', 'Orchester-Hit', 'Salve'], tonal: true, fn: stab },
-  { id: 'siren', cat: 'rave', label: 'Sirene', short: 'Sirene', desc: 'Dub-Sirene vom Soundsystem, Martinshorn, Luftalarm, Alarm', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Dub-Sirene', 'Martinshorn', 'Luftalarm', 'Alarm'], tonal: true, fn: siren },
-  { id: 'whistle', cat: 'rave', label: 'Triller­pfeife', short: 'Pfeife', desc: 'Wie auf jedem Teknival – mit rasselnder Kugel', mode: 'bars', lens: [1, 2], len: 1, styles: ['Trillern', 'Im Takt', 'Wild', 'Signal'], tonal: true, fn: whistle },
+  { id: 'acid', cat: 'rave', label: 'Acid', short: 'Acid', desc: 'TB-303 durch den Verzerrer – das Herz der Free-Party-Szene', mode: 'bars', lens: [1, 2, 4, 8], len: 1, styles: ['Acid-Linie', 'Squelch', 'Acid-Riser', 'Acid-Schrei'], loop: [0, 3], tonal: true, hardEnd: [2], fn: acid,
+    ctl: [['res', 'Weich', 'Quietschig', 0.6], ['slide', 'Gehackt', 'Gleitend', 0.4], ['env', 'Zu', 'Zwitschernd', 0.5]] },
+  { id: 'hoover', cat: 'rave', label: 'Hoover', short: 'Hoover', desc: 'Der schwammige „Mentasm“-Sound aus den frühen Rave-Jahren', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Stab', 'Sturzflug', 'Riff', 'Halten'], loop: [2], tonal: true, fn: hoover,
+    ctl: [['det', 'Schmal', 'Breit', 0.5], ['bend', 'Gerade', 'Jault', 0.5]] },
+  { id: 'stab', cat: 'rave', label: 'Rave-Stab', short: 'Stab', desc: 'Moll-Akkord, Orgel oder Orchester-Hit mit Echo im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Moll-Stab', 'Orgel', 'Orchester-Hit', 'Salve'], tonal: true, fn: stab,
+    ctl: [C.decay, C.dens] },
+  { id: 'siren', cat: 'rave', label: 'Sirene', short: 'Sirene', desc: 'Dub-Sirene vom Soundsystem, Martinshorn, Luftalarm, Alarm', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Dub-Sirene', 'Martinshorn', 'Luftalarm', 'Alarm'], tonal: true, fn: siren,
+    ctl: [C.speed, ['range', 'Eng', 'Weit', 0.5]] },
+  { id: 'whistle', cat: 'rave', label: 'Triller­pfeife', short: 'Pfeife', desc: 'Wie auf jedem Teknival – mit rasselnder Kugel', mode: 'bars', lens: [1, 2], len: 1, styles: ['Trillern', 'Im Takt', 'Wild', 'Signal'], tonal: true, fn: whistle,
+    ctl: [['trill', 'Ruhig', 'Rasselt', 0.5], C.dens] },
   { id: 'horn', cat: 'rave', label: 'Air Horn', short: 'Horn', desc: 'Tröte im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Da-da-daaa', 'Da-dadada', 'Daa-daa-daaa', 'Stakkato', 'Maschinengewehr', 'Lang'], tonal: true, fn: horn },
-  { id: 'kick', cat: 'drums', label: 'Tekk-Kick', short: 'Kick', desc: 'Kurze, verzerrte Bassdrum – gestimmt auf den Grundton', mode: 'sec', lens: [0.2, 0.3, 0.5, 0.8], len: 0.3, styles: ['Tok', 'Bumm', 'Schredder', 'Pappe'], tonal: true, fn: kick },
-  { id: 'roll', cat: 'drums', label: 'Roll', short: 'Roll', desc: 'Snare-, Clap- oder Kick-Roll, wird immer schneller', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Snare', 'Clap', 'Kick'], hardEnd: [0, 1, 2], fn: roll },
-  { id: 'metal', cat: 'krach', label: 'Metall', short: 'Metall', desc: 'Schläge in der Fabrikhalle – Platte, Rohr, Maschinentakt', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Schlag', 'Rohr', 'Fabrik'], loop: [2], tonal: true, fn: metal },
-  { id: 'radio', cat: 'krach', label: 'Funk & Radio', short: 'Funk', desc: 'Kurzwelle, Funkgerät, Modem-Daten, Morse im Takt', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Kurzwelle', 'Funkgerät', 'Daten', 'Morse'], fn: radio },
-  { id: 'shred', cat: 'krach', label: 'Schredder', short: 'Schred', desc: 'Rückkopplung, Stotter-Build-up, Bit-Krach', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Rückkopplung', 'Stotter', 'Bit-Krach'], hardEnd: [0, 1], fn: shred },
-  { id: 'laser', cat: 'krach', label: 'Laser & Computer', short: 'Laser', desc: 'Pew-Pew, Salven, Sturzflug, 8-Bit-Blips', mode: 'bars', lens: [1, 2], len: 1, styles: ['Pew', 'Salve', 'Sturzflug', 'Computer'], tonal: true, fn: laser },
-  { id: 'screech', cat: 'krach', label: 'Screech', short: 'Screech', desc: 'Höllisches Quietschen oder dreckiger Reese', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Höllisch', 'Reese'], tonal: true, fn: screech },
-  { id: 'riser', cat: 'trans', label: 'Riser', short: 'Riser', desc: 'Baut Spannung auf bis zum Drop', mode: 'bars', lens: [1, 2, 4, 8], len: 4, styles: ['Rauschen', 'Sirene', 'Acid', 'Snare + Rauschen'], tonal: true, hardEnd: [0, 1, 2, 3], fn: riser },
-  { id: 'down', cat: 'trans', label: 'Downlifter', short: 'Down', desc: 'Fällt nach dem Drop runter', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Rauschen', 'Sirene runter', 'Hoover-Absturz'], tonal: true, fn: downlifter },
-  { id: 'tape', cat: 'trans', label: 'Platten-Stopp', short: 'Stopp', desc: 'Tape-Stopp, Spinback, Strom weg, Scratch', mode: 'bars', lens: [1, 2], len: 1, styles: ['Tape-Stopp', 'Spinback', 'Strom weg', 'Scratch'], tonal: true, fn: tape },
-  { id: 'impact', cat: 'trans', label: 'Impact', short: 'Impact', desc: 'Einschlag mit Sub-Boom für den Drop', mode: 'sec', lens: [1.5, 3, 5], len: 3, styles: ['Boom', 'Explosion', 'Metall'], fn: impact },
+  { id: 'bass', cat: 'drums', label: 'Tekk-Bass', short: 'Bass', desc: 'Brrr statt Ton: tief, zerhackt, durch die Röhre – Druck ohne hohe Spitzen', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Brrr', 'Rollbass', 'Offbeat', 'Rumble', 'Drone'], loop: [0, 1, 2, 3, 4], tonal: true, fn: bass,
+    ctl: [['rough', 'Glatt', 'Brrr', 0.65], ['body', 'Tief', 'Knurrig', 0.45], ['kick', 'Ohne Kick', 'Kick laut', 0.5], C.decay] },
+  { id: 'kick', cat: 'drums', label: 'Tekk-Kick', short: 'Kick', desc: 'Kurze Bassdrum durch die Röhre – gestimmt auf den Grundton', mode: 'sec', lens: [0.2, 0.3, 0.5, 0.8], len: 0.3, styles: ['Tok', 'Bumm', 'Schredder', 'Pappe', 'Druck', 'Rumpel'], tonal: true, fn: kick,
+    ctl: [['click', 'Weich', 'Knack', 0.35], ['decay', 'Kurz', 'Lang', 0.5], ['rough', 'Glatt', 'Brrr', 0.6]] },
+  { id: 'roll', cat: 'drums', label: 'Roll', short: 'Roll', desc: 'Snare-, Clap- oder Kick-Roll, wird immer schneller', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Snare', 'Clap', 'Kick'], hardEnd: [0, 1, 2], fn: roll,
+    ctl: [['rise', 'Gleich', 'Steigt', 0.5]] },
+  { id: 'metal', cat: 'krach', label: 'Metall', short: 'Metall', desc: 'Schläge in der Fabrikhalle – Platte, Rohr, Maschinentakt', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Schlag', 'Rohr', 'Fabrik'], loop: [2], tonal: true, fn: metal,
+    ctl: [['ring', 'Dumpf', 'Klingt lang', 0.5], C.dens] },
+  { id: 'radio', cat: 'krach', label: 'Funk & Radio', short: 'Funk', desc: 'Kurzwelle, Funkgerät, Modem-Daten, Morse im Takt', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Kurzwelle', 'Funkgerät', 'Daten', 'Morse'], fn: radio,
+    ctl: [['noise', 'Klar', 'Verrauscht', 0.3]] },
+  { id: 'shred', cat: 'krach', label: 'Schredder', short: 'Schred', desc: 'Rückkopplung, Stotter-Build-up, Bit-Krach', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Rückkopplung', 'Stotter', 'Bit-Krach'], hardEnd: [0, 1], fn: shred,
+    ctl: [['chaos', 'Ordentlich', 'Chaos', 0.5]] },
+  { id: 'laser', cat: 'krach', label: 'Laser & Computer', short: 'Laser', desc: 'Pew-Pew, Salven, Sturzflug, 8-Bit-Blips', mode: 'bars', lens: [1, 2], len: 1, styles: ['Pew', 'Salve', 'Sturzflug', 'Computer'], tonal: true, fn: laser,
+    ctl: [C.speed, C.dens] },
+  { id: 'screech', cat: 'krach', label: 'Screech', short: 'Screech', desc: 'Höllisches Quietschen oder dreckiger Reese', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Höllisch', 'Reese'], tonal: true, fn: screech,
+    ctl: [['jump', 'Ruhig', 'Springt', 0.5]] },
+  { id: 'riser', cat: 'trans', label: 'Riser', short: 'Riser', desc: 'Baut Spannung auf bis zum Drop', mode: 'bars', lens: [1, 2, 4, 8], len: 4, styles: ['Rauschen', 'Sirene', 'Acid', 'Snare + Rauschen'], tonal: true, hardEnd: [0, 1, 2, 3], fn: riser,
+    ctl: [C.curve] },
+  { id: 'down', cat: 'trans', label: 'Downlifter', short: 'Down', desc: 'Fällt nach dem Drop runter', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Rauschen', 'Sirene runter', 'Hoover-Absturz'], tonal: true, fn: downlifter,
+    ctl: [C.curve] },
+  { id: 'tape', cat: 'trans', label: 'Platten-Stopp', short: 'Stopp', desc: 'Tape-Stopp, Spinback, Strom weg, Scratch', mode: 'bars', lens: [1, 2], len: 1, styles: ['Tape-Stopp', 'Spinback', 'Strom weg', 'Scratch'], tonal: true, fn: tape,
+    ctl: [C.speed] },
+  { id: 'impact', cat: 'trans', label: 'Impact', short: 'Impact', desc: 'Einschlag mit Sub-Boom für den Drop', mode: 'sec', lens: [1.5, 3, 5], len: 3, styles: ['Boom', 'Explosion', 'Metall'], fn: impact,
+    ctl: [['sub', 'Wenig Sub', 'Viel Sub', 0.5]] },
   { id: 'revcrash', cat: 'trans', label: 'Reverse-Crash', short: 'RevCrash', desc: 'Rückwärts-Becken, endet genau auf der Eins', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Crash'], hardEnd: [0], fn: revcrash },
-  { id: 'subdrop', cat: 'trans', label: 'Sub-Drop', short: 'SubDrop', desc: 'Tiefer Bass, der nach unten fällt', mode: 'sec', lens: [1, 2, 3], len: 2, styles: ['Sub'], fn: subdrop },
-  { id: 'sweep', cat: 'trans', label: 'Noise-Sweep', short: 'Sweep', desc: 'Whoosh hoch, runter oder hin und zurück', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Hoch', 'Runter', 'Hin & zurück'], fn: sweep },
+  { id: 'subdrop', cat: 'trans', label: 'Sub-Drop', short: 'SubDrop', desc: 'Tiefer Bass, der nach unten fällt', mode: 'sec', lens: [1, 2, 3], len: 2, styles: ['Sub'], fn: subdrop,
+    ctl: [['drop', 'Flach', 'Tief', 0.5]] },
+  { id: 'sweep', cat: 'trans', label: 'Noise-Sweep', short: 'Sweep', desc: 'Whoosh hoch, runter oder hin und zurück', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Hoch', 'Runter', 'Hin & zurück'], fn: sweep,
+    ctl: [['q', 'Breit', 'Pfeift', 0.4]] },
 ];
 export const fxType = (id) => FX_TYPES.find((t) => t.id === id) || FX_TYPES[0];
 
+/** Globale Regler (für alle Typen) mit Standardwerten */
+export const GLOBALS = {
+  pitch: 0, mel: 0.3, noise: 0, tube: 0.35, press: 0.4, echo: 0.5, decay: 1, gate: 0, rev: false,
+};
+export const GATES = ['Aus', '1/8', '1/16', '1/32', 'Zufall'];
+
 /** Szene-Kit: von jedem wichtigen Typ eine Variante ([Typ, Art]; −1 = Zufall) */
-export const KIT = [['acid', 0], ['acid', 3], ['hoover', 0], ['stab', 0], ['siren', 0], ['siren', 1], ['whistle', 1], ['horn', -1],
-  ['kick', 0], ['roll', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['riser', -1], ['tape', 0], ['revcrash', 0]];
+export const KIT = [['bass', 1], ['bass', 0], ['kick', 0], ['kick', 4], ['acid', 0], ['hoover', 0], ['stab', 0], ['siren', 0], ['whistle', 1], ['horn', -1],
+  ['roll', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['riser', -1], ['tape', 2], ['revcrash', 0], ['impact', 0]];
 
 /** Grundton (MIDI) aus Notenname der Oktave 3 – Effekte legen ihre Lage selbst fest */
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'];
 
+/** Eigene Regler eines Typs mit Standardwerten auffüllen */
+export const ctlDefaults = (T) => Object.fromEntries((T.ctl || []).map(([k, , , d]) => [k, d]));
+
 /**
  * Rezept rendern → Float32Array (Mono, 48 kHz, Spitze −1 dB).
- * recipe = { type, genes, params: { bpm, len, key (0–11), bright, drive, space, style (−1 = Zufall), era (0–4) } }
+ * recipe = { type, genes, params: { bpm, len, key (0–11), bright, drive, space, style (−1 = Zufall), era (0–4),
+ *            pitch, mel, noise, tube, press, echo, decay, gate, rev, c: { eigene Regler des Typs } } }
  */
 export function render(recipe) {
   const T = fxType(recipe.type);
@@ -1202,20 +1388,30 @@ export function render(recipe) {
   const g = (i) => genes[i % genes.length];
   const pr = recipe.params || {};
   const style = styleOf(recipe);
+  const num = (v, d, a = 0, b = 1) => clamp(Number.isFinite(+v) && v !== null && v !== '' ? +v : d, a, b);
+  const c = ctlDefaults(T);
+  for (const k of Object.keys(c)) c[k] = num(pr.c?.[k], c[k]);
   const p = {
     bpm: clamp(pr.bpm || 150, 60, 250),
     len: T.lens.includes(pr.len) ? pr.len : T.len,
-    root: 48 + (((pr.key ?? 9) % 12) + 12) % 12, // C3…H3
-    bright: clamp(pr.bright ?? 0.5, 0, 1),
-    drive: clamp(pr.drive ?? 0.4, 0, 1),
-    space: clamp(pr.space ?? 0.3, 0, 1),
-    style,
+    root: 48 + (((pr.key ?? 9) % 12) + 12) % 12 + Math.round(num(pr.pitch, 0, -12, 12)), // C3…H3, ± Tonhöhe
+    bright: num(pr.bright, 0.5),
+    drive: num(pr.drive, 0.4),
+    space: num(pr.space, 0.3),
+    mel: num(pr.mel, GLOBALS.mel),
+    echo: num(pr.echo, GLOBALS.echo),
+    echoMul: pick([1, 1, 2 / 3, 4 / 3, 2], g(28)), // Echo-Zeit variiert pro Variante
+    sizeJ: lerp(-0.06, 0.05, g(29)),
+    noise: num(pr.noise, GLOBALS.noise), tube: num(pr.tube, GLOBALS.tube), press: num(pr.press, GLOBALS.press),
+    decay: num(pr.decay, GLOBALS.decay), gate: Math.round(num(pr.gate, 0, 0, GATES.length - 1)), rev: !!pr.rev,
+    style, c,
   };
   const seed = Math.floor(genes.reduce((a, x, i) => a + x * (i + 1) * 7919, 0) * 1000) >>> 0;
   const r = rng(seed);
   const out = T.fn(p, g, r);
+  post(out, p, g, r);
   applyEra(out, clamp(Math.round(pr.era ?? 0), 0, ERAS.length - 1), g, r);
-  finish(out, (T.hardEnd || []).includes(style));
+  finish(out, p.rev || (T.hardEnd || []).includes(style));
   return out;
 }
 /** Welche Art kam bei „Zufall“ heraus? (für den Namen) */
@@ -1224,21 +1420,22 @@ export function styleOf(recipe) {
   return s >= 0 && s < T.styles.length ? s : Math.floor(recipe.genes[0] * T.styles.length) % T.styles.length;
 }
 /** Soll die Variante auf dem Electribe als Loop laufen? */
-export const loopsByDefault = (recipe) => (fxType(recipe.type).loop || []).includes(styleOf(recipe));
+export const loopsByDefault = (recipe) => !recipe.params?.rev && (fxType(recipe.type).loop || []).includes(styleOf(recipe));
 
-/** Gleichanteil raus, auf −1 dB normalisieren, Klicks an den Enden vermeiden */
+/** Gleichanteil raus, Klicks an den Enden vermeiden, auf −1 dB normalisieren */
 function finish(x, hardEnd) {
   let prev = 0, y = 0;
   const a = Math.exp((-TAU * 20) / RATE);
-  for (let i = 0; i < x.length; i++) { const v = x[i]; y = a * (y + v - prev); prev = v; x[i] = Number.isFinite(y) ? y : 0; }
+  const fi = Math.min(x.length, Math.round(RATE * 0.002)), fo = Math.min(x.length, Math.round(RATE * (hardEnd ? 0.003 : 0.01)));
+  for (let i = 0; i < x.length; i++) {
+    const v = x[i]; y = a * (y + v - prev); prev = v;
+    let w = Number.isFinite(y) ? y : 0;
+    if (i < fi) w *= i / fi;
+    if (i >= x.length - fo) w *= (x.length - 1 - i) / fo;
+    x[i] = w;
+  }
   let peak = 0;
   for (let i = 0; i < x.length; i++) { const v = Math.abs(x[i]); if (v > peak) peak = v; }
   const k = peak > 1e-6 ? 0.891 / peak : 0;
-  const fi = Math.min(x.length, Math.round(RATE * 0.002)), fo = Math.min(x.length, Math.round(RATE * (hardEnd ? 0.003 : 0.01)));
-  for (let i = 0; i < x.length; i++) {
-    let v = x[i] * k;
-    if (i < fi) v *= i / fi;
-    if (i >= x.length - fo) v *= (x.length - 1 - i) / fo;
-    x[i] = v;
-  }
+  for (let i = 0; i < x.length; i++) x[i] *= k;
 }
