@@ -48,7 +48,7 @@ LEKTIONEN          Neues Pattern · Top Kick · Bass · Snare · Hi Hat · Melo 
 | `glide` | `titel?`, `ohne?`, `mit?`, `text?` | Zwei Noten: Ton springt (ohne Glide) oder gleitet (mit Glide) |
 | `anzeige` | `titel?`, `items: [['Chain Mode', 'On']]`, `text?` | Display-Anzeige(n) der Electribe |
 | `kette` | `titel?`, `items: [{ name, text? }]`, `zurueck?`, `text?` | Abfolge mit Pfeilen (z. B. Chain Mode, Resampling). `zurueck: true` = Kreislauf-Symbol am Ende |
-| `ueberlappung` | `titel?`, `items: [{ name, mono?, text? }]` | Ein Ton zweimal ausgelöst: übereinander (Poly) oder der erste abgeschnitten (`mono: true`) |
+| `ueberlappung` | `titel?`, `toene?: ['A3', 'E4']`, `items: [{ name, mono?, text? }]` | Ein Ton zweimal ausgelöst: übereinander (Poly) oder der erste abgeschnitten (`mono: true`) |
 | `zahlen` | `items: [{ wert, label }]` | Große Kennzahlen |
 | `tipp` / `warnung` / `fakt` | `titel?`, `text` | Farbige Hinweis-Kästen |
 | `bild` | `src`, `text?` | Eigenes Bild (z. B. `icons/handbuch/kick.jpg`); ohne `src` ein Platzhalter |

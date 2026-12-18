@@ -445,7 +445,7 @@ function overlapHtml(b) {
   const lane = (it) => {
     const cut = !!it.mono;
     return `<div class="hb-ovl${cut ? ' mono' : ''}"><div class="hb-loophead"><b>${esc(it.name)}</b><span>${cut ? ic('scissors') : ic('layers')}${esc(it.text || '')}</span></div>
-      <div class="hb-ovltrack"><i class="t1" style="width:${cut ? 36 : 72}%"><span>1</span></i>${cut ? '<i class="cut" style="left:36%"></i>' : ''}<i class="t2" style="left:36%;width:64%"><span>2</span></i></div></div>`;
+      <div class="hb-ovltrack"><i class="t1" style="width:${cut ? 36 : 72}%"><span>${esc(b.toene?.[0] ?? '1')}</span></i>${cut ? '<i class="cut" style="left:36%"></i>' : ''}<i class="t2" style="left:36%;width:54%"><span>${esc(b.toene?.[1] ?? '2')}</span></i></div></div>`;
   };
   return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('layers')}${esc(b.titel)}</div>` : ''}
     <div class="hb-loops">${(b.items || []).map(lane).join('')}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;

@@ -19,7 +19,7 @@
 //   glide     { titel, ohne?, mit?, text }       Ton springt / gleitet zwischen zwei Noten
 //   anzeige   { titel?, items:[['Chain Mode','On']], text }   Display-Anzeige(n)
 //   kette     { titel, items:[{ name, text }], zurueck, text }  Abfolge mit Pfeilen
-//   ueberlappung { titel, items:[{ name, mono, text }] }  zweimal ausgelöst: übereinander (Poly) oder abgeschnitten (Mono)
+//   ueberlappung { titel, toene, items:[{ name, mono, text }] }  zweimal ausgelöst: übereinander (Poly) oder abgeschnitten (Mono)
 //   schritte  { titel, items:[ "Text" | { text, tasten:[…], anzeige:['Length','4'] } ] }  Anleitung, optional Tasten/Display
 //   tasten    { titel, folge:[ "PLAY", ["SHIFT","PART"], … ] }           Tastenfolge (Array = gleichzeitig drücken)
 //   zahlen    { items:[{ wert, label }] }        Große Kennzahlen
@@ -53,6 +53,11 @@ const P = {
 // Klang der Hörbeispiele (Synth im Browser, keine echten Electribe-Sounds)
 const KICK = { start: 300, ende: 90, pitch: 0.02, decay: 0.05, drive: 0.5, klick: 0.8 };
 const BASS = { note: 'E1', laenge: 0.15, cutoff: 110, reso: 0.7, drive: 0.3, decay: 0.6, welle: 'sinus', fall: 4 };
+
+// Mono/Poly: langer Ton und ein höherer, der später dazukommt
+const MELO = { cutoff: 2600, decay: 2, detune: 10 };
+const MELO_LANG = { sound: 'lead', noten: 'A3 - - - - - - - - - - - . . . .', params: MELO };
+const MELO_HOCH = { sound: 'lead', noten: '. . . . E4 - - - - - - - - - . .', params: MELO };
 
 const SP = {
   kick: { name: 'Top Kick', sound: 'kick', steps: P.kick, params: KICK },
@@ -501,18 +506,19 @@ export const LEKTIONEN = [
           { t: 'text', text: 'Ist ein Part auf Poly eingestellt, kann dieser nach doppeltem Abspielen übereinander laufen, bis er ausgeklungen ist. Ist er auf Mono eingestellt, schneidet ein weiteres Spielen des Tons den ersten komplett ab und spielt dann zu Ende. Das ist praktisch, wenn die Hardtekk Kick sich nach mehrfachem Auslösen nicht überlappen, sondern immer nur „einzeln“ spielen soll.' },
           {
             t: 'ueberlappung',
-            titel: 'Kick zweimal ausgelöst',
+            titel: 'Langer Melo-Ton, dann ein höherer Ton darüber',
+            toene: ['A3', 'E4'],
             items: [
-              { name: 'Poly', text: 'laufen übereinander, bis ausgeklungen' },
-              { name: 'Mono', mono: true, text: 'der erste wird abgeschnitten' },
+              { name: 'Poly', text: 'beide klingen zusammen' },
+              { name: 'Mono', mono: true, text: 'der zweite schneidet den ersten ab' },
             ],
           },
           {
             t: 'sound',
             titel: 'Anhören',
             varianten: [
-              { name: 'Poly', sound: 'kick', spuren: [{ sound: 'kick', steps: '■□■□ □□□□ □□□□ □□□□', params: { ...KICK, decay: 0.3 } }], text: 'läuft übereinander' },
-              { name: 'Mono', sound: 'kick', spuren: [{ sound: 'kick', steps: '■□■□ □□□□ □□□□ □□□□', params: { ...KICK, decay: 0.3 }, mono: true }], text: 'erster wird abgeschnitten' },
+              { name: 'Poly', sound: 'lead', bpm: 120, spuren: [MELO_LANG, MELO_HOCH], text: 'erster Ton klingt weiter' },
+              { name: 'Mono', sound: 'lead', bpm: 120, spuren: [{ ...MELO_LANG, noten: 'A3 - - - . . . . . . . . . . . .' }, MELO_HOCH], text: 'erster Ton wird abgeschnitten' },
             ],
           },
         ],
