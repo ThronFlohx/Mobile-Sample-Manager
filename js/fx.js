@@ -1,0 +1,408 @@
+// fx.js — Tab „FX“: Hardtekk-Effekte generieren (Riser, Roll, Impact, Air Horn, Sirene …).
+// Art wählen, Charakter einstellen, „Würfeln“ → 6 Varianten. Regler wirken live auf alle Varianten (gleiche
+// Gene, neue Einstellungen). „Mehr davon“ züchtet aus einer Variante 6 ähnliche. Behaltene Varianten werden als
+// Rezept gespeichert (wenige Bytes) und bei Bedarf neu berechnet. Alles offline, auf dem Gerät.
+import * as E from './e2s.js';
+import * as O from './ops.js';
+import * as P from './pitch.js';
+import { FX_TYPES, fxType, render, randomGenes, mutateGenes, styleOf, NOTE_NAMES, RATE } from './fxsynth.js';
+import { floatChannelsToInt16, encodeWav } from './dsp.js';
+import { audioCtx, stopSample } from './audio.js';
+import { lib } from './state.js';
+import { addSampleObjects } from './library.js';
+import { saveFile } from './store.js';
+import { $, $$, esc, toast, modal, alertDialog, ic, switchRow } from './ui.js';
+
+const KEY = 'msm.fx', KEEP_KEY = 'msm.fx.keep', BATCH = 6;
+const DEF = { type: 'riser', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, styles: {}, lens: {}, n: 1 };
+let S = load(KEY, DEF);
+S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens } };
+let keep = load(KEEP_KEY, []);
+let results = []; // { id, recipe, pcm, peaks, name }
+let switchTab = () => {};
+let playing = null; // { id, src, t0, dur }
+let rerenderTimer = 0, renderGen = 0;
+
+function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
+function saveS() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ignore */ } }
+function saveKeep() { try { localStorage.setItem(KEEP_KEY, JSON.stringify(keep.map(({ id, name, recipe }) => ({ id, name, recipe })))); } catch (e) { /* ignore */ } }
+
+const T = () => fxType(S.type);
+const curStyle = () => S.styles[S.type] ?? -1; // −1 = Zufall
+const curLen = () => (T().lens.includes(S.lens[S.type]) ? S.lens[S.type] : T().len);
+const params = () => ({ bpm: S.bpm, len: curLen(), key: S.key, bright: S.bright, drive: S.drive, space: S.space, style: curStyle() });
+const lenTxt = (t, v) => (t.mode === 'bars' ? `${v} ${v === 1 ? 'Takt' : 'Takte'}` : `${String(v).replace('.', ',')} s`);
+const lenShort = (t, v) => (t.mode === 'bars' ? `${v}T` : `${String(v).replace('.', ',')}s`);
+const fmtS = (n) => (n / RATE).toFixed(n / RATE < 10 ? 2 : 1).replace('.', ',') + ' s';
+
+// ---------------------------------------------------------------- Rendern (im Worker, sonst direkt)
+let worker = null, wid = 0;
+const pending = new Map();
+function getWorker() {
+  if (worker === false) return null;
+  if (!worker) {
+    try {
+      worker = new Worker(new URL('./fx-worker.js', import.meta.url), { type: 'module' });
+      worker.onmessage = (e) => { const p = pending.get(e.data.id); if (p) { pending.delete(e.data.id); p.res(e.data.pcm); } };
+      worker.onerror = () => { worker = false; for (const p of pending.values()) p.res(render(p.recipe)); pending.clear(); };
+    } catch (e) { worker = false; return null; }
+  }
+  return worker;
+}
+function renderAsync(recipe) {
+  const w = getWorker();
+  if (!w) return new Promise((res) => setTimeout(() => res(render(recipe)), 0));
+  return new Promise((res) => { const id = ++wid; pending.set(id, { res, recipe }); w.postMessage({ id, recipe }); });
+}
+
+function peaksOf(pcm, w = 300) {
+  const out = new Float32Array(w * 2), step = pcm.length / w;
+  for (let x = 0; x < w; x++) {
+    let mn = 0, mx = 0;
+    for (let i = Math.floor(x * step), e = Math.min(pcm.length, Math.floor((x + 1) * step)); i < e; i++) { const v = pcm[i]; if (v < mn) mn = v; if (v > mx) mx = v; }
+    out[2 * x] = mn; out[2 * x + 1] = mx;
+  }
+  return out;
+}
+function nameFor(recipe) {
+  const t = fxType(recipe.type), n = S.n++;
+  saveS();
+  return E.sanitizeName(`${t.short} ${lenShort(t, recipe.params.len)} ${n}`);
+}
+
+// ---------------------------------------------------------------- Aufbau
+export function initFx(opts) {
+  switchTab = opts.switchTab || switchTab;
+  const el = $('#tab-fx');
+  el.innerHTML = `
+    <div class="fx-hero">
+      <div class="fx-hero-ic">${ic('bolt')}</div>
+      <div><b>Hardtekk-FX auf Knopfdruck</b><span>Typ wählen, würfeln, das Beste behalten – alles im Takt und direkt in die .all</span></div>
+    </div>
+    <div class="fx-types" id="fxTypes"></div>
+    <p class="fx-desc" id="fxDesc"></p>
+    <div class="group fx-set" id="fxSet"></div>
+    <button class="btn primary large fx-roll" id="fxRoll">${ic('sparkle')}<span>Würfeln</span></button>
+    <div id="fxResults"></div>
+    <div id="fxKeep"></div>`;
+  el.addEventListener('click', onClick);
+  el.addEventListener('input', onInput);
+  el.addEventListener('change', onInput);
+  renderControls();
+  renderKeep();
+}
+export function onFxShown() { drawAll(); }
+export function onFxHidden() { stopPlay(); }
+
+function renderControls() {
+  const t = T();
+  $('#fxTypes').innerHTML = FX_TYPES.map((x) => `<button class="fx-type${x.id === S.type ? ' on' : ''}" data-type="${x.id}">${esc(x.label)}</button>`).join('');
+  $('#fxDesc').textContent = t.desc;
+  const st = curStyle(), len = curLen();
+  const tonal = !['revcrash', 'impact', 'sweep', 'roll'].includes(t.id);
+  $('#fxSet').innerHTML = `
+    ${t.styles.length > 1 ? `<div class="cell col"><span class="cell-label">Art</span>
+      <div class="fx-chips">${[[-1, 'Zufall'], ...t.styles.map((s, i) => [i, s])].map(([i, s]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(s)}</button>`).join('')}</div></div>` : ''}
+    <div class="cell col"><span class="cell-label">Länge${t.mode === 'bars' ? ` <small>bei ${fmtBpm(S.bpm)} BPM = ${fmtS(Math.round(((len * 240) / S.bpm) * RATE))}</small>` : ''}</span>
+      <div class="seg seg-full">${t.lens.map((v) => `<button data-len="${v}" class="${v === len ? 'on' : ''}">${lenTxt(t, v)}</button>`).join('')}</div></div>
+    <div class="cell"><span class="cell-label">Tempo</span>
+      <div class="stepper sm"><button data-bpmstep="-1" aria-label="Langsamer">−</button><input type="number" id="fxBpm" inputmode="decimal" step="1" min="60" max="250" value="${S.bpm}" aria-label="Tempo"><button data-bpmstep="1" aria-label="Schneller">+</button></div></div>
+    <div class="cell"><span class="cell-label">Grundton${tonal ? '' : ' <small>hier ohne Einfluss</small>'}</span>
+      <select id="fxKey">${NOTE_NAMES.map((n, i) => `<option value="${i}"${i === S.key ? ' selected' : ''}>${n}</option>`).join('')}</select></div>
+    ${slider('bright', 'Dunkel', 'Hell')}
+    ${slider('drive', 'Sauber', 'Brutal')}
+    ${slider('space', 'Trocken', 'Hall')}`;
+}
+const fmtBpm = (v) => String(Math.round(v * 10) / 10).replace('.', ',');
+const slider = (k, a, b) => `<div class="cell fx-slider"><span>${a}</span><input type="range" min="0" max="1" step="0.01" data-p="${k}" value="${S[k]}" aria-label="${a} bis ${b}"><span>${b}</span></div>`;
+
+// ---------------------------------------------------------------- Ereignisse
+async function onClick(e) {
+  const b = e.target.closest('button, [data-act]');
+  if (!b) return;
+  if (b.dataset.type) { S.type = b.dataset.type; saveS(); stopPlay(); renderControls(); return; }
+  if (b.dataset.style != null) { S.styles[S.type] = +b.dataset.style; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.len) { S.lens[S.type] = +b.dataset.len; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.bpmstep) { setBpm(S.bpm + +b.dataset.bpmstep); return; }
+  if (b.id === 'fxRoll') return roll();
+  const card = b.closest('.fx-card');
+  const item = card && (results.find((r) => r.id === card.dataset.id) || keep.find((r) => r.id === card.dataset.id));
+  if (!item) return;
+  switch (b.dataset.act) {
+    case 'play': return playing?.id === item.id ? stopPlay() : play(item);
+    case 'keep': return toggleKeep(item);
+    case 'more': return breed(item);
+    case 'toall': return toAll(item);
+    case 'menu': return itemMenu(item);
+  }
+}
+function onInput(e) {
+  const t = e.target;
+  if (t.dataset.p) { S[t.dataset.p] = +t.value; saveS(); scheduleRerender(); return; }
+  if (t.id === 'fxKey' && e.type === 'change') { S.key = +t.value; saveS(); scheduleRerender(); return; }
+  if (t.id === 'fxBpm' && e.type === 'change') setBpm(parseFloat(String(t.value).replace(',', '.')));
+}
+function setBpm(v) {
+  if (!(v >= 60 && v <= 250)) { $('#fxBpm').value = S.bpm; return; }
+  S.bpm = Math.round(v * 10) / 10; saveS(); renderControls(); scheduleRerender();
+}
+
+// ---------------------------------------------------------------- Würfeln, Live-Regler, Züchten
+async function roll() {
+  stopPlay();
+  const p = params();
+  const batch = Array.from({ length: BATCH }, () => ({ type: S.type, genes: randomGenes(), params: { ...p } }));
+  await showBatch(batch, `${T().label}${p.style >= 0 ? ' · ' + T().styles[p.style] : ''}`);
+}
+async function breed(item) {
+  stopPlay();
+  const p = { ...item.recipe.params };
+  const batch = Array.from({ length: BATCH }, (_, i) => ({ type: item.recipe.type, genes: mutateGenes(item.recipe.genes, 0.06 + i * 0.03), params: p }));
+  await showBatch(batch, `Mehr wie „${item.name}“`, item);
+  toast('6 ähnliche Varianten – je weiter unten, desto mutiger', 2600);
+}
+async function showBatch(recipes, title, parent = null) {
+  const gen = ++renderGen;
+  results = recipes.map((recipe, i) => ({ id: 'r' + Date.now().toString(36) + i, recipe, pcm: null, peaks: null, name: '' }));
+  results.forEach((r) => { r.name = nameFor(r.recipe); });
+  results.title = title; results.parent = parent;
+  renderResults();
+  $('#fxResults').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  for (const r of results) {
+    const pcm = await renderAsync(r.recipe);
+    if (gen !== renderGen) return;
+    r.pcm = pcm; r.peaks = peaksOf(pcm);
+    updateCard(r);
+  }
+}
+/** Regler geändert: aktuelle Varianten mit gleichen Genen neu berechnen (wie ein Synth-Preset) */
+function scheduleRerender() {
+  clearTimeout(rerenderTimer);
+  if (!results.length) return;
+  rerenderTimer = setTimeout(async () => {
+    const gen = ++renderGen, p = params();
+    stopPlay();
+    for (const r of results) {
+      if (r.recipe.type !== S.type) continue;
+      // gezüchtete Varianten behalten die Art ihres Vorbilds, gewürfelte folgen der Auswahl
+      r.recipe = { ...r.recipe, params: { ...p, style: results.parent ? r.recipe.params.style : p.style } };
+      r.pcm = null; updateCard(r);
+    }
+    for (const r of results) {
+      if (r.pcm) continue;
+      const pcm = await renderAsync(r.recipe);
+      if (gen !== renderGen) return;
+      r.pcm = pcm; r.peaks = peaksOf(pcm); updateCard(r);
+    }
+  }, 280);
+}
+
+// ---------------------------------------------------------------- Karten
+function cardHtml(r, kept) {
+  const t = fxType(r.recipe.type), p = r.recipe.params;
+  const isKept = keep.some((k) => k.id === r.id || (k.recipe.genes.join() === r.recipe.genes.join() && k.recipe.type === r.recipe.type));
+  const meta = r.pcm ? `${lenTxt(t, p.len)} · ${t.styles[styleOf(r.recipe)]}${t.mode === 'bars' ? ` · ${fmtBpm(p.bpm)} BPM` : ''} · ${fmtS(r.pcm.length)}` : 'wird berechnet …';
+  return `<div class="fx-card${playing?.id === r.id ? ' playing' : ''}" data-id="${r.id}">
+    <div class="fx-card-top">
+      <button class="round-btn fx-play" data-act="play" aria-label="Abspielen"${r.pcm ? '' : ' disabled'}>${ic(playing?.id === r.id ? 'stop' : 'play')}</button>
+      <div class="fx-card-t"><b>${esc(r.name)}</b><small>${meta}</small></div>
+      <button class="lq fx-heart${isKept ? ' on' : ''}" data-act="keep" aria-label="Behalten">${ic('heart')}</button>
+      <button class="lq" data-act="menu" aria-label="Mehr">${ic('more')}</button>
+    </div>
+    <canvas class="fx-wave" data-act="play"></canvas>
+    <div class="fx-card-actions">
+      <button class="btn small" data-act="more"${r.pcm ? '' : ' disabled'}>${ic('layers')}Mehr davon</button>
+      <button class="btn small primary" data-act="toall"${r.pcm ? '' : ' disabled'}>${ic('arrow-in')}In .all</button>
+    </div>
+  </div>`;
+}
+function renderResults() {
+  const box = $('#fxResults');
+  if (!results.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="group-head"><div class="group-title">${esc(results.title || 'Varianten')}</div></div>
+    <div class="fx-list">${results.map((r) => cardHtml(r)).join('')}</div>
+    <p class="list-hint">Regler oben ändern alle Varianten live · ♥ behält sie (auch nach dem Schließen) · „Mehr davon“ züchtet Ähnliche</p>`;
+  drawAll();
+}
+function renderKeep() {
+  const box = $('#fxKeep');
+  if (!keep.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="group-head"><div class="group-title">Behalten (${keep.length})</div>
+      <div class="group-head-actions"><button class="btn small plain" id="fxKeepAll">${ic('arrow-in')}Alle in .all</button></div></div>
+    <div class="fx-list">${keep.map((r) => cardHtml(r, true)).join('')}</div>`;
+  $('#fxKeepAll').onclick = () => toAllMany(keep);
+  drawAll();
+  // Behaltene Varianten bei Bedarf (im Hintergrund) neu berechnen
+  (async () => {
+    for (const k of keep) {
+      if (k.pcm) continue;
+      k.pcm = await renderAsync(k.recipe); k.peaks = peaksOf(k.pcm);
+      updateCard(k);
+    }
+  })();
+}
+function updateCard(r) {
+  for (const el of $$(`.fx-card[data-id="${r.id}"]`)) {
+    const tmp = document.createElement('div');
+    tmp.innerHTML = cardHtml(r);
+    el.replaceWith(tmp.firstElementChild);
+  }
+  drawAll();
+}
+function drawAll() {
+  for (const cv of $$('#tab-fx canvas.fx-wave')) {
+    const id = cv.closest('.fx-card').dataset.id;
+    const r = results.find((x) => x.id === id) || keep.find((x) => x.id === id);
+    drawWave(cv, r);
+  }
+}
+function drawWave(cv, r, prog = -1) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1), w = Math.max(10, Math.round(cv.clientWidth * dpr)), h = Math.max(10, Math.round(cv.clientHeight * dpr));
+  if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
+  const g = cv.getContext('2d');
+  g.clearRect(0, 0, w, h);
+  if (!r?.peaks) {
+    g.fillStyle = 'rgba(255,255,255,0.06)';
+    g.fillRect(0, h / 2 - 1, w, 2);
+    return;
+  }
+  const n = r.peaks.length / 2, mid = h / 2;
+  // Taktstriche bei taktgenauen Effekten
+  const t = fxType(r.recipe.type);
+  if (t.mode === 'bars') {
+    g.fillStyle = 'rgba(255,255,255,0.08)';
+    const beats = r.recipe.params.len * 4;
+    for (let b = 1; b < beats; b++) g.fillRect(Math.round((b / beats) * w), b % 4 ? h * 0.35 : 0, 1, b % 4 ? h * 0.3 : h);
+  }
+  for (let x = 0; x < w; x++) {
+    const i = Math.min(n - 1, Math.floor((x / w) * n));
+    const mn = r.peaks[2 * i], mx = r.peaks[2 * i + 1];
+    g.fillStyle = prog >= 0 && x / w <= prog ? '#ffd60a' : '#bf8cff';
+    g.fillRect(x, mid - mx * mid * 0.95, 1, Math.max(1, (mx - mn) * mid * 0.95));
+  }
+}
+
+// ---------------------------------------------------------------- Abspielen
+function play(r) {
+  stopPlay(); stopSample();
+  if (!r.pcm) return;
+  const c = audioCtx(), buf = c.createBuffer(1, r.pcm.length, RATE);
+  buf.getChannelData(0).set(r.pcm);
+  const src = c.createBufferSource();
+  src.buffer = buf; src.connect(c.destination);
+  playing = { id: r.id, src, t0: c.currentTime, dur: buf.duration };
+  src.onended = () => { if (playing?.src === src) stopPlay(); };
+  src.start();
+  for (const el of $$(`.fx-card[data-id="${r.id}"]`)) { el.classList.add('playing'); $('.fx-play', el).innerHTML = ic('stop'); }
+  const tick = () => {
+    if (!playing || playing.src !== src) return;
+    const prog = (c.currentTime - playing.t0) / playing.dur;
+    for (const cv of $$(`.fx-card[data-id="${r.id}"] canvas.fx-wave`)) drawWave(cv, r, prog);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function stopPlay() {
+  if (!playing) return;
+  const p = playing; playing = null;
+  try { p.src.onended = null; p.src.stop(); } catch (e) { /* ignore */ }
+  for (const el of $$(`.fx-card[data-id="${p.id}"]`)) { el.classList.remove('playing'); const b = $('.fx-play', el); if (b) b.innerHTML = ic('play'); }
+  drawAll();
+}
+
+// ---------------------------------------------------------------- Behalten
+function toggleKeep(r) {
+  const same = (k) => k.id === r.id || (k.recipe.type === r.recipe.type && k.recipe.genes.join() === r.recipe.genes.join() && JSON.stringify(k.recipe.params) === JSON.stringify(r.recipe.params));
+  const i = keep.findIndex(same);
+  if (i >= 0) { keep.splice(i, 1); toast('Nicht mehr behalten'); }
+  else {
+    keep.unshift({ id: 'k' + Date.now().toString(36), name: r.name, recipe: JSON.parse(JSON.stringify(r.recipe)), pcm: r.pcm, peaks: r.peaks });
+    if (keep.length > 60) keep.length = 60;
+    toast('Behalten ♥ – unten in „Behalten“', 2000);
+  }
+  saveKeep();
+  renderKeep();
+  for (const x of results) updateCard(x);
+}
+
+async function itemMenu(r) {
+  const inKeep = keep.includes(r);
+  const res = await modal({
+    title: r.name,
+    html: `<div class="radio-list">
+      <label data-v="rename">${ic('pencil')}<span>Umbenennen</span></label>
+      <label data-v="wav">${ic('download')}<span>Als WAV speichern<small>Mono · 48 kHz · 16 Bit</small></span></label>
+      <label data-v="hub">${ic('hub')}<span>Im Sample Hub teilen</span></label>
+      ${inKeep ? `<label data-v="del" style="color:var(--red)">${ic('trash')}<span>Aus „Behalten“ entfernen</span></label>` : ''}
+    </div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }],
+    onOpen: (b, close) => { $$('[data-v]', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
+  });
+  if (res === 'rename') {
+    const name = await modal({
+      title: 'Umbenennen', html: `<div class="form-row"><input type="text" id="fxName" maxlength="16" value="${esc(r.name)}" autocomplete="off"></div>`,
+      buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, { label: 'OK', cls: 'primary', value: (b) => $('#fxName', b).value }],
+    });
+    if (name && E.sanitizeName(name)) { r.name = E.sanitizeName(name); if (inKeep) saveKeep(); updateCard(r); }
+  } else if (res === 'wav') {
+    await saveFile(encodeWav([r.pcm], RATE), `${r.name.replace(/[^\w\- ]+/g, '').trim() || 'FX'}.wav`, 'audio/wav');
+  } else if (res === 'hub') {
+    (await import('./hub.js')).shareToHub([makeSample(r, r.name, 501, { cat: E.CAT.FX })], 'FX-Generator');
+  } else if (res === 'del') {
+    keep = keep.filter((k) => k !== r); saveKeep(); renderKeep(); for (const x of results) updateCard(x);
+  }
+}
+
+// ---------------------------------------------------------------- In die .all
+function makeSample(r, name, osc, { cat = E.CAT.FX, loop = false, gain = false } = {}) {
+  return E.createSample({ pcm: floatChannelsToInt16([r.pcm]), rate: RATE, channels: 1, name, osc, category: cat, loop, plus12db: gain });
+}
+const catOptions = (sel) => E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${c.name}</option>`).join('');
+const newLibWarn = () => (!lib.loaded ? '<div class="warn">Es ist noch keine e2sSample.all geöffnet – es wird eine neue, leere Bibliothek angelegt. Besser vorher im Tab „Bibliothek“ deine Datei öffnen.</div>' : '');
+
+async function toAll(r) { return toAllMany([r]); }
+async function toAllMany(list) {
+  for (const r of list) if (!r.pcm) { r.pcm = await renderAsync(r.recipe); r.peaks = peaksOf(r.pcm); }
+  const startDef = O.firstFreeSlot(lib.samples) ?? 501;
+  const need = list.reduce((a, r) => a + r.pcm.length * 2, 0);
+  const opts = await modal({
+    title: list.length > 1 ? `${list.length} FX in die .all` : 'In e2sSample.all übernehmen',
+    html: `${newLibWarn()}
+      ${list.length === 1 ? `<div class="form-row"><label>Name</label><input type="text" id="fxaName" maxlength="16" value="${esc(list[0].name)}" autocomplete="off"></div>` : ''}
+      <div class="form-row"><label>${list.length > 1 ? 'Ab Slot (nächste freie)' : 'Slot'}</label><input type="number" id="fxaSlot" value="${startDef}" min="19" max="999"></div>
+      <div class="muted small" id="fxaInfo" style="margin:-6px 4px 12px"></div>
+      <div class="form-row"><label>Kategorie</label><select id="fxaCat">${catOptions(E.CAT.FX)}</select></div>
+      <div class="form-row">${switchRow('fxaLoop', 'Als Loop abspielen', false)}</div>
+      <div class="form-row">${switchRow('fxaGain', '+12 dB')}</div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Übernehmen', cls: 'primary',
+      validate: (b) => { if (!E.isUserSlot(+$('#fxaSlot', b).value)) { toast('Slot muss 19–421 oder 501–999 sein'); return false; } return true; },
+      value: (b) => ({ slot: +$('#fxaSlot', b).value, name: $('#fxaName', b)?.value, cat: +$('#fxaCat', b).value, loop: $('#fxaLoop', b).checked, gain: $('#fxaGain', b).checked }),
+    }],
+    onOpen: (b) => {
+      const upd = () => {
+        const v = +$('#fxaSlot', b).value;
+        const slots = list.length > 1 ? O.freeSlots(lib.samples, v || 501, list.length) : [v];
+        const occ = list.length === 1 && lib.samples.find((s) => s.osc === v);
+        const free = P.freeBytes(lib.samples, list.length === 1 ? [v] : []);
+        $('#fxaInfo', b).innerHTML = (!E.isUserSlot(v) ? 'Erlaubt: 19–421 und 501–999' : occ ? `Belegt mit „${esc(occ.name)}“ – wird ersetzt.` : list.length > 1 ? `Slots ${slots[0] ?? '–'}–${slots[slots.length - 1] ?? '–'}` : 'Slot ist frei.')
+          + ` · braucht ${P.fmtSec1(E.bytesToSec(need))}${need > free ? ' – <span style="color:var(--red)">zu wenig Speicher frei!</span>' : ''}`;
+      };
+      $('#fxaSlot', b).oninput = upd; upd();
+    },
+  });
+  if (!opts) return;
+  const slots = list.length > 1 ? O.freeSlots(lib.samples, opts.slot || 501, list.length) : [opts.slot];
+  if (slots.length < list.length) return alertDialog('Nicht genug Platz', 'Ab diesem Slot gibt es nicht genug freie Slots.');
+  const free = P.freeBytes(lib.samples, list.length === 1 ? slots : []);
+  if (need > free) return alertDialog('Zu wenig Speicher', P.tooBigHtml({ need, free, names: list.map((r) => ({ name: r.name, bytes: r.pcm.length * 2 })), esc, hintPitch: false }));
+  if (list.length === 1 && opts.name && E.sanitizeName(opts.name)) list[0].name = E.sanitizeName(opts.name);
+  const samples = list.map((r, i) => makeSample(r, r.name, slots[i], opts));
+  addSampleObjects(samples);
+  const go = await modal({
+    title: 'Übernommen',
+    html: `<p>${samples.length > 1 ? `${samples.length} FX auf Slot ${slots[0]}–${slots[slots.length - 1]}` : `„${esc(samples[0].name)}“ liegt jetzt auf Slot ${slots[0]}`}.</p><p class="small">Am Ende die Bibliothek exportieren, um sie aufs Gerät zu bringen.</p>`,
+    buttons: [{ label: 'Weiter generieren', value: false, cls: 'ghost' }, { label: 'Zur Bibliothek', value: true, cls: 'primary' }],
+  });
+  if (go) switchTab('lib');
+}

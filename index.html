@@ -255,6 +255,7 @@
     </section>
 
     <!-- ============================== INFO ============================== -->
+    <section class="tab" id="tab-fx" aria-label="FX-Generator"></section>
     <section class="tab" id="tab-hub" aria-label="Sample Hub"></section>
     <input type="file" id="fileHub" hidden multiple accept="audio/*,.wav,.wave,.aif,.aiff,.mp3,.m4a,.flac,.ogg">
 
@@ -310,6 +311,19 @@
             <dt>Übernehmen</dt><dd>Direkt in deine .all, als WAV oder in den Sample Hub.</dd>
             <dt>Stems trennen</dt><dd>Erst den Loop zurechtschneiden, dann im Editor auf den lila Knopf <b>Stems trennen</b> direkt unter der Wiedergabe tippen (oder im ⋯-Menü der Spur). Dort lässt sich auch <b>Drums entfernen</b> einschalten. Nur dieser Ausschnitt – plus ein Takt davor und danach – wird per KI in <b>Vocals</b> und <b>Music</b> getrennt, auf Wunsch Music ohne Drums. Beide kommen als synchrone Spuren direkt unter das Original, das abgewählt wird. „Schnell“ braucht etwa die dreifache Länge des Ausschnitts (bei 4 Takten meist unter einer Minute) und ca. 0,8 GB Arbeitsspeicher, „Beste“ etwa die zwölffache und ca. 1,2 GB – das ist eher was für neuere Handys, Tablets und PCs. Auf iPad/iPhone erlaubt Safari Seiten weniger Speicher – dort besser „Schnell“ nehmen. Bricht die App mitten in der Trennung ab (weißer Bildschirm), meldet sie das beim nächsten Start und stellt auf „Schnell“ um. Alles bleibt auf dem Handy; einmalig 26 bzw. 58 MB Download.</dd>
             <dt>Aus anderen Apps</dt><dd>Auf Android: Audio- oder Videodatei in einer anderen App teilen → „Sample Mgr“. Sie öffnet sich direkt im Cutter. Videos (MP4, MOV …) gehen auch über „Audiodateien wählen“ – der Ton wird übernommen.</dd>
+          </dl>
+        </details>
+
+        <details class="acc">
+          <summary><span class="acc-ic"><svg class="i"><use href="#i-bolt"/></svg></span><span class="acc-t"><b>FX-Generator</b><small>Hardtekk-Effekte im Takt erzeugen</small></span></summary>
+          <dl class="kv">
+            <dt>Typen</dt><dd>Riser, Build-up Roll, Impact, Air Horn, Sirene, Screech, Laser, Downlifter, Noise-Sweep, Reverse-Crash und Sub-Drop – jeweils mit eigenen Spielarten (z. B. Horn-Rhythmen wie „Da-da-daaa“).</dd>
+            <dt>Würfeln</dt><dd>Erzeugt 6 Varianten auf einmal. Alles wird direkt auf dem Handy berechnet – ohne Internet, ohne KI-Server, kostenlos.</dd>
+            <dt>Im Takt</dt><dd>Länge in Takten und Tempo einstellen: Riser, Rolls und Sweeps enden genau auf der Eins. Grundton gilt für Hörner, Sirenen, Screeches & Co.</dd>
+            <dt>Regler</dt><dd>Dunkel/Hell, Sauber/Brutal und Trocken/Hall ändern alle Varianten live – der Grundcharakter bleibt erhalten.</dd>
+            <dt>Mehr davon</dt><dd>Züchtet 6 ähnliche Varianten aus einem Favoriten.</dd>
+            <dt>Behalten</dt><dd>♥ merkt sich eine Variante, auch nach dem Schließen der App.</dd>
+            <dt>Übernehmen</dt><dd>„In .all“ (Kategorie FX, Loop aus), über ⋯ als WAV oder in den Sample Hub.</dd>
           </dl>
         </details>
 
@@ -383,6 +397,7 @@
     <span class="tab-ind" aria-hidden="true"></span>
     <button data-tab="lib" class="on"><svg class="i"><use href="#i-library"/></svg>Bibliothek</button>
     <button data-tab="loop"><svg class="i"><use href="#i-scissors"/></svg>Cutter</button>
+    <button data-tab="fx"><svg class="i"><use href="#i-bolt"/></svg>FX</button>
     <button data-tab="hub"><svg class="i"><use href="#i-hub"/></svg>Hub</button>
     <button data-tab="guide"><svg class="i"><use href="#i-book"/></svg>Handbuch</button>
     <button data-tab="info"><svg class="i"><use href="#i-info"/></svg>Info</button>
