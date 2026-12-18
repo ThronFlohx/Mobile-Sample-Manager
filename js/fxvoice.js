@@ -34,7 +34,7 @@ export const SECTIONS = [
     o: [['type', 'Typ', FILTER_TYPES, 0], ['trig', 'Hüllkurve neu', ['Einmal', 'Jeder Takt', '1/4', '1/8', '1/16'], 0]],
     k: [['freq', 'Frequenz', 'Tief', 'Hoch', 0.7], ['res', 'Reso', 'Weich', 'Pfeift', 0.3], ['env', 'Hüllk.', 'Zu', 'Auf', 0.5, 'pm'],
       ['time', 'Zeit', 'Kurz', 'Lang', 0.4], ['follow', 'Folgen', 'Aus', 'Stark', 0]] },
-  { id: 'dreck', label: 'Dreck', short: 'DRK', color: '#ff6b3d', desc: 'Verzerrer und das Gerät von damals',
+  { id: 'dreck', label: 'Dreck', short: 'DRK', color: '#ff6b3d', desc: 'Verzerrer, Röhre und Gerät',
     o: [['kind', 'Art', DRECK_KINDS, 1], ['era', 'Gerät', ERA_NAMES, 0]],
     k: [['drive', 'Drive', 'Wenig', 'Viel', 0.35], ['tone', 'Farbe', 'Dumpf', 'Scharf', 0.5, 'pm'], ['mix', 'Mix', 'Trocken', 'Voll', 1], ['noise', 'Rauschen', 'Ton', 'Rauschen', 0]] },
   { id: 'amp', label: 'Amp', short: 'AMP', color: '#30d158', desc: 'Lautstärke-Verlauf: Ein- und Ausblenden, Zerhacken im Takt, Richtung',
@@ -121,7 +121,7 @@ export function randomVoice(R = Math.random, keepSrc = null) {
 // ---------------------------------------------------------------- Klangfarben (Voreinstellungen für alles außer der Quelle)
 export const PRESETS = [
   { id: 'pur', label: 'Pur', v: {} },
-  { id: 'tape', label: 'Free-Party-Kassette', v: { dreck: { kind: 1, drive: 0.5, era: 2 }, raum: { dub: 0.3, dtime: 1, fb: 0.5 }, out: { press: 0.5 } } },
+  { id: 'tape', label: 'Kassette', v: { dreck: { kind: 1, drive: 0.5, era: 2 }, raum: { dub: 0.3, dtime: 1, fb: 0.5 }, out: { press: 0.5 } } },
   { id: 'acid', label: 'Acid-Tunnel', v: { filter: { type: 5, freq: 0.35, res: 0.75, env: 0.85, time: 0.3, trig: 4 }, dreck: { kind: 2, drive: 0.5 }, raum: { dub: 0.25, dtime: 2 } } },
   { id: 'hall', label: 'Lagerhalle', v: { raum: { verb: 0.85, size: 0.95, pre: 0.3, echo: 0.6 }, out: { bass: 0.62 } } },
   { id: 'phone', label: 'Telefon', v: { filter: { type: 3, freq: 0.62, res: 0.35 }, dreck: { kind: 6, drive: 0.6 }, raum: { verb: 0.1 }, out: { bass: 0.2, treble: 0.62 } } },

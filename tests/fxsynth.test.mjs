@@ -69,11 +69,7 @@ assert.equal(loopsByDefault({ type: 'riser', genes: g, params: { style: 0 } }), 
     assert.ok(d / x.length > 0.005, `Gerät ${ERAS[e].label} ändert etwas`);
   }
 }
-// Kick klingt kurz ab, Acid-Riser wird heller, Tape-Stopp wird langsamer (dunkler) und endet leise
-{
-  const x = render({ type: 'kick', genes: g, params: { len: 0.5, style: 0, drive: 1, space: 0 } }), N = x.length;
-  assert.ok(rms(x, 0, N * 0.2) > rms(x, N * 0.7, N) * 4, 'Kick klingt ab');
-}
+// Acid-Riser wird heller, Tape-Stopp wird langsamer (dunkler) und endet leise
 {
   const x = render({ type: 'acid', genes: g, params: { len: 4, style: 2, era: 0 } }), N = x.length;
   assert.ok(centroid(x, N * 0.8, N) > centroid(x, 0, N * 0.2) * 1.3, 'Acid-Riser wird heller');
@@ -82,26 +78,13 @@ assert.equal(loopsByDefault({ type: 'riser', genes: g, params: { style: 0 } }), 
   const x = render({ type: 'tape', genes: g, params: { len: 2, style: 0, era: 0 } }), N = x.length;
   assert.ok(rms(x, N * 0.95, N) < rms(x, 0, N * 0.25) * 0.5, 'Tape-Stopp endet leise');
 }
-// Bass: Druck unten, keine hohen Spitzen (Energie über 1,5 kHz klein), dafür „brrr“
+// Eigene Regler wirken: Metall „Klingen“ 0 vs 1 unterscheidet sich
 {
-  const hiShare = (x) => { // grob: Anteil der Energie nach Hochpass ~1,5 kHz (Differenz zweiter Ordnung)
-    let a = 0, b = 0;
-    for (let i = 2; i < x.length; i++) { const d = x[i] - 2 * x[i - 1] + x[i - 2]; a += d * d; b += x[i] * x[i]; }
-    return 10 * Math.log10(a / b);
-  };
-  for (let st = 0; st < 5; st++) {
-    const x = render({ type: 'bass', genes: randomGenes(7 + st), params: { len: 1, style: st, c: { kick: 0 } } });
-    assert.ok(hiShare(x) < -40, `Bass/${st}: zu viele Höhen (${hiShare(x).toFixed(1)} dB)`);
-  }
-  const acidHi = hiShare(render({ type: 'acid', genes: g, params: { len: 1 } }));
-  assert.ok(acidHi > -40, 'Vergleich: Acid hat Höhen');
-}
-// Eigene Regler wirken: Bass-„Brrr“ 0 vs 1 unterscheidet sich, Melodie 0 → Acid-Linie fast nur ein Ton
-{
-  const a = render({ type: 'bass', genes: g, params: { len: 1, style: 4, c: { rough: 0 } } });
-  const b = render({ type: 'bass', genes: g, params: { len: 1, style: 4, c: { rough: 1 } } });
+  const a = render({ type: 'metal', genes: g, params: { len: 1, style: 0, c: { ring: 0 } } });
+  const b = render({ type: 'metal', genes: g, params: { len: 1, style: 0, c: { ring: 1 } } });
   let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]);
-  assert.ok(d / a.length > 0.05, 'Rauheit ändert den Bass');
+  assert.ok(d / a.length > 0.01, 'Klingen ändert das Metall');
+  assert.ok(!FX_TYPES.some((t) => t.id === 'kick' || t.id === 'bass') && !FX_CATS.some((c) => c.id === 'drums'), 'Kick & Bass sind raus (Kick-Builder)');
   const rv = render({ type: 'riser', genes: g, params: { len: 2, style: 0, rev: true } }), N = rv.length;
   assert.ok(rms(rv, 0, N * 0.2) > rms(rv, N * 0.8, N), 'Rückwärts dreht den Riser um');
 }

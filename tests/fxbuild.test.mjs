@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import * as B from '../js/fxbuild.js';
 import { RATE, render, FX_TYPES } from '../js/fxsynth.js';
+import { voiceOf } from '../js/fxvoice.js';
 
 const rms = (x, a = 0, b = x.length) => { a = Math.floor(a); b = Math.floor(b); let s = 0; for (let i = a; i < b; i++) s += x[i] * x[i]; return Math.sqrt(s / Math.max(1, b - a)); };
 const ok = (x, what) => {
@@ -11,6 +12,11 @@ const ok = (x, what) => {
 };
 const cache = new Map();
 const tpl = (id) => B.TEMPLATES.find((t) => t.id === id);
+// Kurzer Schlag (Impact mit kurzem Ausklang, ohne Hall) für Muster-Tests – Kick & Bass gibt es im FX-Tab nicht mehr
+const hitV = () => { const v = voiceOf({}); v.amp.dec = 0; v.raum.verb = 0; v.raum.echo = 0; return v; };
+const hit = (p, over = {}) => B.newLayer('impact', p, { style: 0, len: 1.5, mode: 'pat', v: hitV(), ...over });
+/** 1 Takt: Acid + Schläge im 4/4 (Ersatz für die alte Vorlage „Mit Kick & Bass“) */
+const base1 = () => { const p = B.newProject({ bpm: 150, key: 9, bars: 1 }); p.layers = [B.newLayer('acid', p, { style: 0, len: 1, vol: 0.7 }), hit(p, { steps: B.PATTERNS[0].steps, vol: 0.85 })]; return p; };
 const seq = (seed) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 
 // Alle Vorlagen: richtige Länge, sauber, Spitze −1 dB, Lanes je Spur
@@ -24,7 +30,7 @@ for (const T of B.TEMPLATES) {
 }
 // Jedes Modul in jeder Ende-Art, mit Extremwerten
 for (const d of B.MODS) for (const end of [0, 1, 2]) for (const ext of [0, 1]) {
-  const p = tpl('base').make({});
+  const p = base1();
   p.end = end;
   const m = B.newMod(d.id);
   if (ext) { for (const [k] of d.p || []) m.v[k] = ext; for (const [k, o] of d.o || []) m.o[k] = o.length - 1; }
@@ -39,16 +45,16 @@ for (let i = 0; i < 6; i++) {
   assert.ok(p.layers.length >= 2 && p.layers.length <= B.MAX_LAYERS);
   ok(B.renderProject(p, cache).pcm, 'Zufall');
 }
-const junk = B.sanitizeProject({ bpm: 'x', bars: 3, end: 9, layers: [{ type: 'gibtsnicht', genes: [] }, { type: 'kick', genes: Array(32).fill(0.5), steps: [1, 2], mode: 'quatsch' }], chain: [{ fx: 'nix' }, { fx: 'echo', v: { mix: 'a' } }] });
+const junk = B.sanitizeProject({ bpm: 'x', bars: 3, end: 9, layers: [{ type: 'gibtsnicht', genes: [] }, { type: 'kick', genes: Array(32).fill(0.5) }, { type: 'metal', genes: Array(32).fill(0.5), steps: [1, 2], mode: 'quatsch' }], chain: [{ fx: 'nix' }, { fx: 'echo', v: { mix: 'a' } }] });
 assert.equal(junk.bpm, 150); assert.equal(junk.bars, 1); assert.equal(junk.end, 2);
-assert.equal(junk.layers.length, 1); assert.equal(junk.layers[0].steps.length, 16); assert.equal(junk.layers[0].mode, 'pat');
+assert.equal(junk.layers.length, 1); assert.equal(junk.layers[0].steps.length, 16); assert.equal(junk.layers[0].type, 'metal'); assert.equal(junk.layers[0].mode, 'loop');
 assert.deepEqual(junk.chain.map((m) => m.fx), ['echo']);
 ok(B.renderProject(junk, cache).pcm, 'repariert');
 
 // Muster: Schläge sitzen genau auf den gesetzten 16teln
 {
   const p = B.newProject({ bpm: 150, bars: 1, end: 1, chain: [] });
-  p.layers = [B.newLayer('kick', p, { style: 0, len: 0.2, mode: 'pat', steps: [2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0] })];
+  p.layers = [hit(p, { steps: [2, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0] })];
   const { pcm } = B.renderProject(p, cache), step = pcm.length / 16, w = Math.round(RATE * 0.02);
   assert.ok(rms(pcm, 0, w) > 0.1 && rms(pcm, 8 * step, 8 * step + w) > 0.1, 'Schläge auf 1 und 3');
   assert.ok(rms(pcm, 4 * step - w, 4 * step + w) < rms(pcm, 0, w) * 0.2, 'nichts auf 2');
@@ -69,7 +75,7 @@ ok(B.renderProject(junk, cache).pcm, 'repariert');
 }
 // Stumm/Solo
 {
-  const p = tpl('base').make({});
+  const p = base1();
   p.layers.forEach((l) => { l.mute = true; });
   assert.ok(rms(B.renderProject(p, cache).pcm) < 1e-6, 'alles stumm = still');
   p.layers[0].solo = true;
@@ -78,13 +84,13 @@ ok(B.renderProject(junk, cache).pcm, 'repariert');
 // Zerhacker: geschlossene Schritte sind leise
 {
   const p = B.newProject({ bpm: 150, bars: 1, end: 1, chain: [B.newMod('gate', { steps: [1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0, 0, 0, 0], v: { depth: 1, len: 1, smooth: 0 } })] });
-  p.layers = [B.newLayer('bass', p, { style: 4, len: 1 })];
+  p.layers = [B.newLayer('drone', p, { style: 0, len: 1 })];
   const { pcm } = B.renderProject(p, cache), q = pcm.length / 4;
   assert.ok(rms(pcm, q * 1.2, q * 1.9) < rms(pcm, q * 0.2, q * 0.9) * 0.1, 'Zerhacker schließt');
 }
 // Tape-Stopp und Hüllkurve: Ende leise · Rückwärts dreht · Loop ohne Fades nahtlos
 {
-  const base = () => { const p = B.newProject({ bpm: 150, bars: 2, end: 1, chain: [] }); p.layers = [B.newLayer('bass', p, { style: 4, len: 2 })]; return p; };
+  const base = () => { const p = B.newProject({ bpm: 150, bars: 2, end: 1, chain: [] }); p.layers = [B.newLayer('drone', p, { style: 0, len: 2 })]; return p; };
   const p = base(); p.chain = [B.newMod('stop', { o: { area: 2 } })];
   const x = B.renderProject(p, cache).pcm, N = x.length;
   assert.ok(rms(x, N * 0.97, N) < rms(x, 0, N * 0.3) * 0.3, 'Tape-Stopp endet leise');
@@ -124,7 +130,7 @@ for (const T of FX_TYPES) {
 // Ratsche, Chance, Swing
 {
   const p = B.newProject({ bpm: 150, bars: 1, end: 1, chain: [] });
-  p.layers = [B.newLayer('kick', p, { style: 0, len: 0.2, mode: 'pat', genes: Array.from({ length: 32 }, (_, i) => (i * 0.137) % 1), steps: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })];
+  p.layers = [hit(p, { genes: Array.from({ length: 32 }, (_, i) => (i * 0.137) % 1), steps: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })];
   const x = B.renderProject(p, cache).pcm, step = x.length / 16, w = Math.round(RATE * 0.012);
   p.layers[0].steps = [2, ...Array(15).fill(0)];
   const one = B.renderProject(p, cache).pcm;
@@ -158,7 +164,7 @@ for (const T of FX_TYPES) {
 }
 // Jedes Modul verändert den Klang (gegenüber ohne Kette), Gruppen vollständig
 {
-  const base = () => { const p = B.newProject({ bpm: 150, bars: 2, end: 1, chain: [] }); p.layers = [B.newLayer('acid', p, { style: 0, len: 2 }), B.newLayer('kick', p, { mode: 'pat', steps: B.PATTERNS[0].steps })]; return p; };
+  const base = () => { const p = B.newProject({ bpm: 150, bars: 2, end: 1, chain: [] }); p.layers = [B.newLayer('acid', p, { style: 0, len: 2 }), hit(p, { steps: B.PATTERNS[0].steps })]; return p; };
   const dry = B.renderProject(base(), cache).pcm;
   for (const d of B.MODS) {
     assert.ok(B.MOD_GROUPS.some(([g]) => g === d.g), `${d.id}: Gruppe`);

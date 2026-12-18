@@ -12,7 +12,7 @@ import { voiceOf, randomSection, sectionDefaults } from './fxvoice.js';
 export const MAX_LAYERS = 6, STEPS = 16, BARS = [1, 2, 4, 8], MAX_MODS = 16;
 export const ENDS = ['Loop', 'Einmal', 'Mit Nachklang'];
 export const MODES = [['once', 'Einmal'], ['loop', 'Schleife'], ['pat', 'Muster']];
-export const CAT_COLORS = { rave: '#ff9f0a', drums: '#ff375f', krach: '#64d2ff', trans: '#bf8cff', atmo: '#30d158' };
+export const CAT_COLORS = { rave: '#ff9f0a', krach: '#64d2ff', trans: '#bf8cff', atmo: '#30d158' };
 
 const TAU = Math.PI * 2;
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -49,7 +49,7 @@ export const MODS = [
   { id: 'fuzz', g: 'dreck', label: 'Fuzz', desc: 'Harte Verzerrung bis zur Rechteckwelle', p: [['amt', 'Wenig', 'Viel', 0.5], ['tone', 'Dumpf', 'Scharf', 0.5]] },
   { id: 'fold', g: 'dreck', label: 'Wavefolder', desc: 'Faltet die Welle – metallische Obertöne', p: [['amt', 'Wenig', 'Viel', 0.4], ['sym', 'Symm.', 'Schief', 0.5]] },
   { id: 'crush', g: 'dreck', label: 'Bitcrusher', desc: 'Weniger Bits, weniger Abtastrate', p: [['bits', 'Fein', 'Grob', 0.5], ['rate', 'Fein', 'Grob', 0.3]] },
-  { id: 'era', g: 'dreck', label: 'Gerät', desc: 'Der Dreck von damals', o: [['era', ['Akai 12-Bit', 'Kassette', 'Platte', 'Anlage am Limit'], 0]] },
+  { id: 'era', g: 'dreck', label: 'Gerät', desc: 'Sampler, Kassette, Platte oder Anlage am Limit', o: [['era', ['Akai 12-Bit', 'Kassette', 'Platte', 'Anlage am Limit'], 0]] },
   { id: 'lofi', g: 'dreck', label: 'Lo-Fi-Box', desc: 'Durchs Telefon, Megafon, Radio oder Funkgerät', o: [['kind', ['Telefon', 'Megafon', 'Radio', 'Funkgerät'], 1]], p: [['amt', 'Wenig', 'Viel', 0.8]] },
   { id: 'ring', g: 'dreck', label: 'Ringmodulator', desc: 'Multipliziert mit einem Sinus – Glocken, Roboter, Dalek', o: [['mode', ['Fest', 'Im Ton', 'Wandert'], 1]], p: [['freq', 'Tief', 'Hoch', 0.5], ['mix', 'Wenig', 'Voll', 0.6]] },
   { id: 'noise', g: 'dreck', label: 'Rauschen', desc: 'Töne zerfasern zu Rauschen', p: [['amt', 'Wenig', 'Viel', 0.4]] },
@@ -115,7 +115,6 @@ export function randomizeMod(m, R = Math.random) {
 // ---------------------------------------------------------------- Spuren
 const lensFor = (T, bars) => (T.mode === 'bars' ? (T.lens.filter((l) => l <= bars).pop() ?? T.lens[0]) : T.len);
 export function defaultMode(T) {
-  if (T.id === 'kick') return 'pat';
   if (T.mode === 'sec' || T.cat === 'trans') return 'once';
   return 'loop';
 }
@@ -128,7 +127,7 @@ export function newLayer(type, proj, over = {}) {
     id: uid(), type: T.id, style, genes, len: T.lens.includes(over.len) ? over.len : T.cat === 'trans' && T.lens.includes(proj.bars) ? proj.bars : lensFor(T, proj.bars),
     c: { ...ctlDefaults(T), ...(over.c || {}) }, v,
     mode: MODES.some(([m]) => m === over.mode) ? over.mode : defaultMode(T), start: over.start || 0,
-    steps: (over.steps?.length === STEPS ? over.steps : T.id === 'kick' ? PATTERNS[0].steps : PATTERNS[6].steps).slice(),
+    steps: (over.steps?.length === STEPS ? over.steps : PATTERNS[6].steps).slice(),
     chance: num(over.chance, 1), swing: num(over.swing, 0),
     choke: over.choke ?? true, vol: over.vol ?? 0.75, filt: over.filt ?? 0.5, rev: !!over.rev, mute: false, solo: false,
   };
@@ -154,7 +153,7 @@ const L = (type, proj, over) => newLayer(type, proj, over);
 /** Klangweg mit Abweichungen vom Standard */
 const V = (o) => { const v = voiceOf({}); for (const k of Object.keys(o)) Object.assign(v[k], o[k]); return v; };
 export const TEMPLATES = [
-  { id: 'alarm', label: 'Free-Party-Alarm', desc: 'Dub-Sirene, Trillerpfeife und Air Horn, wie von Kassette', make: (o) => {
+  { id: 'alarm', label: 'Alarm', desc: 'Dub-Sirene, Trillerpfeife und Air Horn, wie von Kassette', make: (o) => {
     const p = newProject({ ...o, name: 'Alarm', bars: 2 });
     p.layers = [L('siren', p, { style: 0, len: 2, vol: 0.75 }), L('whistle', p, { style: 1, vol: 0.5 }), L('horn', p, { style: 0, vol: 0.55, filt: 0.56 })];
     p.chain = [newMod('echo', { o: { time: 1 }, v: { mix: 0.35 } }), newMod('verb', { v: { mix: 0.25 } }), newMod('era', { o: { era: 1 } })];
@@ -226,18 +225,12 @@ export const TEMPLATES = [
     p.chain = [newMod('shuffle', { v: { amt: 0.35 } }), newMod('grain', { v: { mix: 0.3 } }), newMod('dub', { o: { time: 2 }, v: { mix: 0.3, fb: 0.6 } })];
     return p;
   } },
-  { id: 'base', label: 'Mit Kick & Bass', desc: 'Kick im 4/4 + Rollbass – zum Drüberlegen deiner FX', make: (o) => {
-    const p = newProject({ ...o, name: 'Tekk-Grund', bars: 1 });
-    p.layers = [L('kick', p, { style: 0, mode: 'pat', steps: PATTERNS[0].steps, vol: 0.85 }), L('bass', p, { style: 1, c: { kick: 0 }, vol: 0.8 })];
-    p.chain = [newMod('tube', { v: { amt: 0.45 } }), newMod('press', { v: { amt: 0.5 } })];
-    return p;
-  } },
 ];
-/** Zufälliges Grundgerüst: 2–3 FX-Schichten mit eigenem Klangweg + 2–5 Effekte, nur selten eine Kick drunter */
+/** Zufälliges Grundgerüst: 2–3 FX-Schichten mit eigenem Klangweg + 2–5 Effekte */
 export function randomProject(o = {}, R = Math.random) {
   const pick = (a) => a[Math.floor(R() * a.length)];
   const p = newProject({ ...o, name: 'Zufall', bars: pick([1, 2, 2, 4]) });
-  const pool = FX_TYPES.filter((t) => t.cat !== 'drums').map((t) => t.id);
+  const pool = FX_TYPES.map((t) => t.id);
   const n = R() < 0.5 ? 2 : 3;
   while (p.layers.length < n) {
     const t = pick(pool), T = fxType(t);
@@ -249,7 +242,6 @@ export function randomProject(o = {}, R = Math.random) {
     p.layers.push(L(t, p, { mode, steps: mode === 'pat' ? randomSteps(R) : undefined, vol: Math.round(lerp(0.5, 0.8, R()) * 100) / 100,
       filt: R() < 0.3 ? Math.round(lerp(0.55, 0.68, R()) * 100) / 100 : 0.5, v }));
   }
-  if (R() < 0.2) p.layers.push(L('kick', p, { style: pick([0, 1, 4]), mode: 'pat', steps: PATTERNS[0].steps, vol: 0.7 }));
   const fxPool = ['tube', 'fuzz', 'fold', 'echo', 'dub', 'dub', 'verb', 'verb', 'revverb', 'gate', 'pump', 'era', 'lofi', 'filter', 'filter', 'vowel', 'phaser', 'flanger', 'crush', 'noise', 'comb', 'grain', 'glitch', 'stutter', 'trem'];
   const k = 2 + Math.floor(R() * 4), chain = [];
   while (chain.length < k) {

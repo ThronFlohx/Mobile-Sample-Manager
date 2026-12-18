@@ -17,8 +17,12 @@ function paths(v, bi) {
   const ix = (C + 6 * Math.sin(r)).toFixed(2), iy = (C - 6 * Math.cos(r)).toFixed(2);
   return { val: bi ? arc(0, a) : arc(A0, a), ptr: `M${ix} ${iy}L${px} ${py}` };
 }
+const FMTS = new Map();
+/** Eigenes Anzeigeformat anmelden (z. B. mit Einheit): fn(0…1) → Text */
+export const addKnobFormat = (name, fn) => { FMTS.set(name, fn); };
 /** Anzeige beim Drehen */
 export function knobText(v, fmt) {
+  if (FMTS.has(fmt)) return FMTS.get(fmt)(v);
   const sg = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0');
   if (fmt === 'bi') { const d = Math.round((v - 0.5) * 200); return Math.abs(d) < 4 ? 'aus' : d < 0 ? `TP ${-d}` : `HP ${d}`; }
   if (fmt === 'pm') return sg(Math.round((v - 0.5) * 100));

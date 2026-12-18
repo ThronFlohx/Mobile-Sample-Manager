@@ -1,4 +1,4 @@
-// fx.js — Tab „FX“: Oldschool-Tekk-Effekte. Drei Bereiche:
+// fx.js — Tab „FX“: Effekte für Hardtekk. Drei Bereiche:
 //  · Würfeln   – Sound wählen, einstellen, 6 Varianten würfeln, „Mehr davon“ züchtet Ähnliche
 //  · Baukasten – eigene FX aus Spuren, Step-Mustern und einer frei steckbaren Effektkette bauen (fxbau.js)
 //  · Gemerkt   – behaltene Varianten (♥) und gespeicherte Baukasten-Projekte
@@ -17,7 +17,7 @@ const DEF = { v: 3, mode: 'roll', type: 'siren', cat: '', bpm: 150, key: 9, voic
 let S = load(KEY, DEF);
 S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens }, ctl: { ...S.ctl } };
 if (!['roll', 'bau', 'keep'].includes(S.mode)) S.mode = 'roll';
-if (!(S.v >= 2)) { S.type = 'siren'; S.cat = ''; } // FX zuerst – früher startete der Tab beim Bass
+if (!(S.v >= 2) || !FX_TYPES.some((t) => t.id === S.type)) { S.type = 'siren'; S.cat = ''; } // Kick & Bass sind jetzt im Kick-Builder
 if (!S.voice) { // bis v1.22: flache Regler → Klangweg
   const old = load(KEY, {});
   S.voice = old && 'bright' in old ? voiceOf({ era: 1, ...old }) : { ...defaultVoice(), dreck: { ...defaultVoice().dreck, era: 1 } };
@@ -25,7 +25,7 @@ if (!S.voice) { // bis v1.22: flache Regler → Klangweg
 }
 S.voice = voiceOf({ v: S.voice });
 S.v = 3;
-let keep = load(KEEP_KEY, []);
+let keep = load(KEEP_KEY, []).filter((k) => FX_TYPES.some((t) => t.id === k?.recipe?.type));
 let results = []; // { id, recipe, pcm, peaks, name }
 let switchTab = () => {};
 let rerenderTimer = 0, renderGen = 0, raf = 0;
@@ -129,7 +129,7 @@ function renderControls() {
     </div>`;
   $('#fxRollOpts').innerHTML = `
     <button class="fx-chip${S.wild ? ' on' : ''}" data-wild="1">${ic('sparkle')}Klang mitwürfeln</button>
-    <button class="fx-chip" id="fxKit">${ic('layers')}Szene-Kit (${KIT.length} FX)</button>
+    <button class="fx-chip" id="fxKit">${ic('layers')}FX-Kit (${KIT.length} FX)</button>
     <span>${S.wild ? 'Jede Variante bekommt einen eigenen, zufälligen Klangweg.' : 'Alle 6 Varianten mit deinem Klangweg.'}</span>`;
 }
 /** Kleines Display mit − / + (wie am Gerät) */
@@ -204,12 +204,12 @@ function wildParams(p) {
   v.src = { ...v.src, pitch: p.v.src.pitch, bright: p.v.src.bright, drive: p.v.src.drive };
   return { ...p, c, v };
 }
-/** Szene-Kit: von jedem wichtigen Typ eine Variante, alle mit Tempo, Grundton, Reglern und Gerät von oben */
+/** FX-Kit: von jedem wichtigen Typ eine Variante, alle mit Tempo, Grundton, Reglern und Gerät von oben */
 async function rollKit() {
   stop();
   const batch = KIT.map(([type, style]) => ({ type, genes: randomGenes(), params: { ...params(type), len: fxType(type).len, style } }));
-  await showBatch(batch, `Szene-Kit · ${batch.length} FX`, null, true);
-  toast('Szene-Kit fertig – „Alle in .all“ legt alles auf einmal ab', 2600);
+  await showBatch(batch, `FX-Kit · ${batch.length} FX`, null, true);
+  toast('FX-Kit fertig – „Alle in .all“ legt alles auf einmal ab', 2600);
 }
 async function breed(item) {
   stop();

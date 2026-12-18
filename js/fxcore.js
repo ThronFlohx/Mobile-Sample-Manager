@@ -110,16 +110,16 @@ const newLibWarn = () => (!lib.loaded ? '<div class="warn">Es ist noch keine e2s
  * items: [{ name, pcm, loop }] → Dialog (Slot, Kategorie, Loop, +12 dB) → in die Bibliothek.
  * Gibt bei einem Element den (evtl. geänderten) Namen zurück, sonst true; null bei Abbruch.
  */
-export async function toAllDialog(items, switchTab) {
+export async function toAllDialog(items, switchTab, { cat = E.CAT.FX, what = 'FX', again = 'Weiter bauen' } = {}) {
   const startDef = O.firstFreeSlot(lib.samples) ?? 501;
   const need = items.reduce((a, r) => a + r.pcm.length * 2, 0), one = items.length === 1;
   const opts = await modal({
-    title: one ? 'In e2sSample.all übernehmen' : `${items.length} FX in die .all`,
+    title: one ? 'In e2sSample.all übernehmen' : `${items.length} ${what} in die .all`,
     html: `${newLibWarn()}
       ${one ? `<div class="form-row"><label>Name</label><input type="text" id="fxaName" maxlength="16" value="${esc(items[0].name)}" autocomplete="off"></div>` : ''}
       <div class="form-row"><label>${one ? 'Slot' : 'Ab Slot (nächste freie)'}</label><input type="number" id="fxaSlot" value="${startDef}" min="19" max="999"></div>
       <div class="muted small" id="fxaInfo" style="margin:-6px 4px 12px"></div>
-      <div class="form-row"><label>Kategorie</label><select id="fxaCat">${catOptions(E.CAT.FX)}</select></div>
+      <div class="form-row"><label>Kategorie</label><select id="fxaCat">${catOptions(cat)}</select></div>
       <div class="form-row">${switchRow('fxaLoop', 'Als Loop abspielen', items.every((r) => r.loop))}</div>
       <div class="form-row">${switchRow('fxaGain', '+12 dB')}</div>`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
@@ -146,12 +146,12 @@ export async function toAllDialog(items, switchTab) {
   if (need > free) { await alertDialog('Zu wenig Speicher', P.tooBigHtml({ need, free, names: items.map((r) => ({ name: r.name, bytes: r.pcm.length * 2 })), esc, hintPitch: false })); return null; }
   let name = true;
   if (one && opts.name && E.sanitizeName(opts.name)) name = E.sanitizeName(opts.name);
-  const samples = items.map((r, i) => makeSample(r.pcm, one && name !== true ? name : E.sanitizeName(r.name) || 'FX', slots[i], opts));
+  const samples = items.map((r, i) => makeSample(r.pcm, one && name !== true ? name : E.sanitizeName(r.name) || what, slots[i], opts));
   addSampleObjects(samples);
   const go = await modal({
     title: 'Übernommen',
-    html: `<p>${samples.length > 1 ? `${samples.length} FX auf Slot ${slots[0]}–${slots[slots.length - 1]}` : `„${esc(samples[0].name)}“ liegt jetzt auf Slot ${slots[0]}`}.</p><p class="small">Am Ende die Bibliothek exportieren, um sie aufs Gerät zu bringen.</p>`,
-    buttons: [{ label: 'Weiter bauen', value: false, cls: 'ghost' }, { label: 'Zur Bibliothek', value: true, cls: 'primary' }],
+    html: `<p>${samples.length > 1 ? `${samples.length} ${what} auf Slot ${slots[0]}–${slots[slots.length - 1]}` : `„${esc(samples[0].name)}“ liegt jetzt auf Slot ${slots[0]}`}.</p><p class="small">Am Ende die Bibliothek exportieren, um sie aufs Gerät zu bringen.</p>`,
+    buttons: [{ label: again, value: false, cls: 'ghost' }, { label: 'Zur Bibliothek', value: true, cls: 'primary' }],
   });
   if (go) switchTab('lib');
   return name;

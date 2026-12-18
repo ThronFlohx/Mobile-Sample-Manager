@@ -1,4 +1,4 @@
-// fxsynth.js — Klang-Engine des FX-Generators: Oldschool-Tekk-Effekte wie auf Free Partys und Teknivals
+// fxsynth.js — Klang-Engine des FX-Generators
 // (Acid, Hoover, Rave-Stabs, Sirenen, Trillerpfeife, Metall, Funk, Platten-Stopp …) per Synthese.
 // Reines DSP ohne DOM: läuft im Browser und in Node (Tests). Ausgabe immer Mono · 48 kHz (Electribe-Format).
 //
@@ -209,7 +209,7 @@ const beatLen = (bpm) => (60 / bpm) * RATE;
 /** Tonhöhe der Kick passend zum Grundton (40–75 Hz) */
 function kickHz(p) { let f = mtof(p.root - 36); while (f < 42) f *= 2; while (f > 75) f /= 2; return f; }
 
-// ---------------------------------------------------------------- Kick (kurz, verzerrt – das Herz vom Tekk)
+// ---------------------------------------------------------------- Kurze Kick (für Platten-Stopp, Kurzschluss & Co.)
 // kind: 0 Tok · 1 Bumm · 2 Schredder · 3 Pappe · 4 Druck · 5 Rumpel (mit Brumm-Schwanz)
 // o.click / o.len überschreiben die Regler „Knack“ und „Länge“. Röhre statt Kratz-Verzerrung, obenrum zu → Druck.
 function kickHit(out, at, n, kind, p, g, r, vel = 1, pitch = 0, o = {}) {
@@ -270,57 +270,6 @@ function brrNote(out, at, n, p, g, r, { dec = Infinity, att = 0.003, vel = 1, ro
     const y = tubeSat(x * lerp(1.5, 4, p.drive), tb);
     out[at + i] += lp2.run(lp.run(y, cut, 0.75), cut, 0.6) * chop * vel;
   }
-}
-
-function bass(p, g, r) {
-  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), step = beat / 4;
-  const c = p.c, rough = cg(c.rough, g(1)), body = cg(c.body, g(2)), kAmt = c.kick ?? 0.5, decC = cg(c.decay, g(10));
-  const duckLen = lerp(0.2, 0.45, g(6));
-  const duck = (i) => Math.min(1, Math.pow(((i % beat) / beat) / duckLen, 1.5)); // auf der Eins weg, dann zurück
-  const kicks = () => {
-    if (kAmt < 0.02) return;
-    const kind = pick([0, 3, 5], g(7));
-    for (let b = 0; b < p.len * 4; b++) kickHit(out, b * beat, beat * 0.95, kind, p, g, r, kAmt * 1.4, 0, { click: lerp(0.1, 0.45, g(8)), len: 0.4 });
-  };
-  const st = p.style;
-  if (st === 0) { // Brrr: durchgehendes Brummen, auf der Eins weggeduckt (Platz für die Kick)
-    brrNote(out, 0, N, p, g, r, { rough, body, duck, att: 0.005 });
-    kicks();
-  } else if (st === 1) { // Rollbass: Kick + 16tel Bass – bumm-brrr-brrr-brrr
-    const pat = pick([[1, 2, 3], [1, 2, 3], [2, 3], [1, 3]], g(9));
-    for (let b = 0; b < p.len * 4; b++) for (const k of pat) {
-      brrNote(out, b * beat + k * step, step * 1.05, p, g, r, { rough, body, dec: (step / RATE) * lerp(0.4, 1.6, decC), att: 0.002, vel: k === pat[0] ? 1 : lerp(0.7, 1, g(11)) });
-    }
-    kicks();
-  } else if (st === 2) { // Offbeat: bumm – BRRR
-    for (let b = 0; b < p.len * 4; b++) brrNote(out, b * beat + beat / 2, beat / 2, p, g, r, { rough, body, dec: (beat / 2 / RATE) * lerp(0.35, 1.6, decC), att: 0.004 });
-    kicks();
-  } else if (st === 3) { // Rumble: Kick durch einen riesigen Raum, unten abgeschnitten, durch die Röhre, weggeduckt
-    const dry = new Float32Array(N);
-    for (let b = 0; b < p.len * 4; b++) kickHit(dry, b * beat, beat * 0.95, 0, p, g, r, 1, 0, { click: 0.15, len: 0.4 });
-    const rv = new Reverb(lerp(0.9, 0.95, g(12)), 0.6), lp = new SVF(), lp2 = new SVF(), hp = new SVF();
-    for (let i = 0; i < N; i++) rv.run(dry[i]); // Raum vorfüllen → der Loop ist von Anfang an voll
-    const cut = expi(90, 500, body), tb = lerp(0.6, 1.1, p.drive);
-    for (let i = 0; i < N; i++) {
-      const w = tubeSat(lp.run(rv.run(dry[i]) * 6, cut, 0.8) * lerp(2, 6, rough), tb);
-      hp.run(lp2.run(w, cut * 1.6, 0.7), 30);
-      out[i] = hp.hp * duck(i) + dry[i] * kAmt * 1.2;
-    }
-  } else { // Druck-Drone: lange, dreckige Fläche ganz unten (für Breaks)
-    brrNote(out, 0, N, p, g, r, { rough, body, att: 0.05 });
-  }
-  return out;
-}
-
-function kick(p, g, r) {
-  const N = Math.round(p.len * RATE), out = new Float32Array(N);
-  kickHit(out, 0, N, p.style, p, g, r);
-  if (p.style === 5) { // Rumpel: Kick mit brummendem Schwanz
-    const at = RATE * 0.05;
-    brrNote(out, at, N - at, p, g, r, { dec: lerp(0.12, 0.6, p.c.decay ?? 0.5), att: 0.02, vel: 0.9, rough: cg(p.c.rough, g(1)), body: 0.3 });
-  }
-  if (p.space > 0.05) tail(out, p, { verb: 0.35, size: lerp(0.7, 0.85, g(27)), damp: 0.5 });
-  return out;
 }
 
 // ---------------------------------------------------------------- Acid (TB-303 durch den Verzerrer)
@@ -570,7 +519,7 @@ function siren(p, g, r) {
   return tail(out, p, { dly: dly || beat * 0.75, fb, mix, tone: 2800, verb: 0.8 });
 }
 
-// ---------------------------------------------------------------- Trillerpfeife (Teknival!)
+// ---------------------------------------------------------------- Trillerpfeife
 const WHISTLE_RHYTHMS = [
   [[0, 12], [12, 4]], // Trillern
   [[0, 2], [4, 2], [8, 6]], // Im Takt: tüt – tüt – tüüüt
@@ -656,7 +605,6 @@ function horn(p, g, r) {
 // ---------------------------------------------------------------- Rolls
 /** Schlag-Synthese für Rolls */
 function hit(kind, out, at, len, pitch, vel, p, g, r) {
-  if (kind === 'kick') return kickHit(out, at, len, 0, p, g, r, vel * 1.2, pitch);
   const n = Math.min(len, out.length - at);
   if (n <= 0) return;
   const f = new SVF(), sn = new Sine(r()), sn2 = new Sine(r());
@@ -679,11 +627,11 @@ function hit(kind, out, at, len, pitch, vel, p, g, r) {
 }
 function roll(p, g, r) {
   const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
-  const kind = ['snare', 'clap', 'kick'][p.style];
+  const kind = ['snare', 'clap'][p.style] || 'snare';
   const beat = beatLen(p.bpm);
   // Raster: 1/4 → 1/8 → 1/16 → 1/32 (bei kurzen Rolls ohne Viertel)
   const plan = p.len >= 4 ? [[0.5, 1], [0.25, 2], [0.125, 4], [0.125, 8]] : p.len >= 2 ? [[0.5, 2], [0.25, 4], [0.25, 8]] : [[0.5, 4], [0.5, 8]];
-  if (g(1) > 0.6 && kind !== 'kick') plan[plan.length - 1][1] = 16; // Buzz am Ende
+  if (g(1) > 0.6) plan[plan.length - 1][1] = 16; // Buzz am Ende
   const times = [];
   let pos = 0;
   for (const [frac, div] of plan) {
@@ -691,16 +639,16 @@ function roll(p, g, r) {
     for (let t = pos; t < end - 1; t += step) times.push([Math.round(t), Math.round(step)]);
     pos = end;
   }
-  const rise = lerp(0, 24, cg(p.c.rise, g(2))) * (kind === 'kick' ? 0.6 : 1);
+  const rise = lerp(0, 24, cg(p.c.rise, g(2)));
   times.forEach(([at, step]) => {
     const t = at / N;
     const vel = lerp(0.25, 1, Math.pow(t, lerp(0.6, 1.4, g(3))));
-    const len = kind === 'kick' ? Math.min(step, Math.round(RATE * 0.35)) : Math.min(Math.round(RATE * 0.35), step * 3);
+    const len = Math.min(Math.round(RATE * 0.35), step * 3);
     hit(kind, out, at, len, rise * Math.pow(t, 1.5), vel, p, g, r);
   });
   // Filter öffnet nach oben, Hall wächst
   const hp = new SVF(), rv = new Reverb(0.86, 0.3);
-  const hpTo = kind === 'kick' ? 80 : lerp(150, 900, g(4));
+  const hpTo = lerp(150, 900, g(4));
   for (let i = 0; i < N; i++) {
     const t = i / N;
     hp.run(out[i], expi(20, hpTo, t), 0.7);
@@ -1644,7 +1592,7 @@ function drone(p, g, r) {
   return tail(out, p, { verb: 1.2, size: 0.94, damp: 0.4 });
 }
 
-// ---------------------------------------------------------------- Gerät: der Dreck von damals
+// ---------------------------------------------------------------- Gerät: Sampler, Kassette, Platte, Anlage
 export const ERAS = [
   { id: 'clean', label: 'Sauber', desc: 'Ohne Bearbeitung' },
   { id: 'akai', label: 'Akai 12-Bit', desc: 'Wie aus dem alten Sampler: weniger Abtastrate, 12 Bit, rau' },
@@ -1705,7 +1653,6 @@ export const FX_CATS = [
   { id: 'krach', label: 'Krach & Maschinen', short: 'Krach' },
   { id: 'trans', label: 'Übergänge', short: 'Übergänge' },
   { id: 'atmo', label: 'Weltraum & Atmo', short: 'Atmo' },
-  { id: 'drums', label: 'Kick, Bass & Rolls', short: 'Kick & Bass' },
 ];
 // ctl: eigene Regler pro Typ [Schlüssel, links, rechts, Standard]
 const C = {
@@ -1713,24 +1660,20 @@ const C = {
   curve: ['curve', 'Früh', 'Spät', 0.5],
 };
 export const FX_TYPES = [
-  { id: 'acid', cat: 'rave', label: 'Acid', short: 'Acid', desc: 'TB-303 durch den Verzerrer – das Herz der Free-Party-Szene', mode: 'bars', lens: [1, 2, 4, 8], len: 1, styles: ['Acid-Linie', 'Squelch', 'Acid-Riser', 'Acid-Schrei'], loop: [0, 3], tonal: true, hardEnd: [2], fn: acid,
+  { id: 'acid', cat: 'rave', label: 'Acid', short: 'Acid', desc: 'TB-303 durch den Verzerrer', mode: 'bars', lens: [1, 2, 4, 8], len: 1, styles: ['Acid-Linie', 'Squelch', 'Acid-Riser', 'Acid-Schrei'], loop: [0, 3], tonal: true, hardEnd: [2], fn: acid,
     ctl: [['res', 'Weich', 'Quietschig', 0.6], ['slide', 'Gehackt', 'Gleitend', 0.4], ['env', 'Zu', 'Zwitschernd', 0.5]] },
-  { id: 'hoover', cat: 'rave', label: 'Hoover', short: 'Hoover', desc: 'Der schwammige „Mentasm“-Sound aus den frühen Rave-Jahren', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Stab', 'Sturzflug', 'Riff', 'Halten'], loop: [2], tonal: true, fn: hoover,
+  { id: 'hoover', cat: 'rave', label: 'Hoover', short: 'Hoover', desc: 'Der schwammige, jaulende Hoover-Sound', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Stab', 'Sturzflug', 'Riff', 'Halten'], loop: [2], tonal: true, fn: hoover,
     ctl: [['det', 'Schmal', 'Breit', 0.5], ['bend', 'Gerade', 'Jault', 0.5]] },
   { id: 'stab', cat: 'rave', label: 'Rave-Stab', short: 'Stab', desc: 'Moll-Akkord, Orgel oder Orchester-Hit mit Echo im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Moll-Stab', 'Orgel', 'Orchester-Hit', 'Salve'], tonal: true, fn: stab,
     ctl: [C.decay, C.dens] },
   { id: 'siren', cat: 'rave', label: 'Sirene', short: 'Sirene', desc: 'Dub-Sirene vom Soundsystem, Martinshorn, Luftalarm, Alarm', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Dub-Sirene', 'Martinshorn', 'Luftalarm', 'Alarm'], tonal: true, fn: siren,
     ctl: [C.speed, ['range', 'Eng', 'Weit', 0.5]] },
-  { id: 'whistle', cat: 'rave', label: 'Triller­pfeife', short: 'Pfeife', desc: 'Wie auf jedem Teknival – mit rasselnder Kugel', mode: 'bars', lens: [1, 2], len: 1, styles: ['Trillern', 'Im Takt', 'Wild', 'Signal'], tonal: true, fn: whistle,
+  { id: 'whistle', cat: 'rave', label: 'Triller­pfeife', short: 'Pfeife', desc: 'Mit rasselnder Kugel – trillernd, im Takt oder wild', mode: 'bars', lens: [1, 2], len: 1, styles: ['Trillern', 'Im Takt', 'Wild', 'Signal'], tonal: true, fn: whistle,
     ctl: [['trill', 'Ruhig', 'Rasselt', 0.5], C.dens] },
   { id: 'horn', cat: 'rave', label: 'Air Horn', short: 'Horn', desc: 'Tröte im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Da-da-daaa', 'Da-dadada', 'Daa-daa-daaa', 'Stakkato', 'Maschinengewehr', 'Lang'], tonal: true, fn: horn },
   { id: 'vox', cat: 'rave', label: 'Rave-Ruf', short: 'Ruf', desc: '„Hey!“, „Oi! Oi! Oi!“, Chor oder Roboter – Stimmen aus Formanten, ganz ohne Aufnahme', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Hey!', 'Oi Oi', 'Aaah-Chor', 'Roboter'], loop: [3], tonal: true, fn: vox,
     ctl: [['form', 'Tief', 'Hell', 0.5], ['rasp', 'Sauber', 'Heiser', 0.4]] },
-  { id: 'bass', cat: 'drums', label: 'Tekk-Bass', short: 'Bass', desc: 'Brrr statt Ton: tief, zerhackt, durch die Röhre – Druck ohne hohe Spitzen', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Brrr', 'Rollbass', 'Offbeat', 'Rumble', 'Drone'], loop: [0, 1, 2, 3, 4], tonal: true, fn: bass,
-    ctl: [['rough', 'Glatt', 'Brrr', 0.65], ['body', 'Tief', 'Knurrig', 0.45], ['kick', 'Ohne Kick', 'Kick laut', 0.5], C.decay] },
-  { id: 'kick', cat: 'drums', label: 'Tekk-Kick', short: 'Kick', desc: 'Kurze Bassdrum durch die Röhre – gestimmt auf den Grundton', mode: 'sec', lens: [0.2, 0.3, 0.5, 0.8], len: 0.3, styles: ['Tok', 'Bumm', 'Schredder', 'Pappe', 'Druck', 'Rumpel'], tonal: true, fn: kick,
-    ctl: [['click', 'Weich', 'Knack', 0.35], ['decay', 'Kurz', 'Lang', 0.5], ['rough', 'Glatt', 'Brrr', 0.6]] },
-  { id: 'roll', cat: 'drums', label: 'Roll', short: 'Roll', desc: 'Snare-, Clap- oder Kick-Roll, wird immer schneller', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Snare', 'Clap', 'Kick'], hardEnd: [0, 1, 2], fn: roll,
+  { id: 'roll', cat: 'trans', label: 'Roll', short: 'Roll', desc: 'Snare- oder Clap-Roll, wird immer schneller', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Snare', 'Clap'], hardEnd: [0, 1], fn: roll,
     ctl: [['rise', 'Gleich', 'Steigt', 0.5]] },
   { id: 'metal', cat: 'krach', label: 'Metall', short: 'Metall', desc: 'Schläge in der Fabrikhalle – Platte, Rohr, Maschinentakt', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Schlag', 'Rohr', 'Fabrik'], loop: [2], tonal: true, fn: metal,
     ctl: [['ring', 'Dumpf', 'Klingt lang', 0.5], C.dens] },
@@ -1774,7 +1717,7 @@ export const FX_TYPES = [
 ];
 export const fxType = (id) => FX_TYPES.find((t) => t.id === id) || FX_TYPES[0];
 
-/** Szene-Kit: von jedem wichtigen FX-Typ eine Variante (ohne Kick und Bass) ([Typ, Art]; −1 = Zufall) */
+/** FX-Kit: von jedem wichtigen FX-Typ eine Variante ([Typ, Art]; −1 = Zufall) */
 export const KIT = [['siren', 0], ['siren', 1], ['horn', -1], ['whistle', 1], ['vox', 0], ['vox', 1], ['acid', 0], ['acid', 3], ['hoover', 0], ['stab', 0], ['laser', 1],
   ['screech', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['heli', 2], ['glitch', 0], ['strom', 0], ['ufo', 0], ['bell', 0], ['riser', -1], ['down', 0], ['jet', 0],
   ['tape', 2], ['revcrash', 0], ['impact', 0]];

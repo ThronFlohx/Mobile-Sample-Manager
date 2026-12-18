@@ -366,7 +366,6 @@ async function layerAction(b, L, e) {
       if (!type || type === L.type) return;
       const n = newLayer(type, proj, { mode: L.mode, start: L.start, steps: L.steps, vol: L.vol, filt: L.filt, choke: L.choke, v: L.v });
       Object.assign(L, { type: n.type, style: n.style, genes: n.genes, len: n.len, c: n.c });
-      if (fxType(type).id === 'kick' && L.mode !== 'pat') { L.mode = 'pat'; if (!L.steps.some(Boolean)) L.steps = PATTERNS[0].steps.slice(); }
       return commit();
     }
     case 'up': if (i > 0) { proj.layers.splice(i - 1, 0, proj.layers.splice(i, 1)[0]); } return commit();
@@ -484,7 +483,7 @@ async function projectMenu() {
   const res = await modal({
     title: proj.name,
     html: `<div class="radio-list">
-      <label data-v="tpl">${ic('grid')}<span>Vorlage laden<small>Fertige FX-Szene zum Weiterbauen</small></span></label>
+      <label data-v="tpl">${ic('grid')}<span>Vorlage laden<small>Fertiges FX-Gerüst zum Weiterbauen</small></span></label>
       <label data-v="random">${ic('sparkle')}<span>Zufälliges Grundgerüst</span></label>
       <label data-v="new">${ic('doc-plus')}<span>Neues leeres Projekt</span></label>
       <label data-v="save">${ic('save')}<span>Speichern<small>Unter „Gemerkt“ – auch nach dem Schließen</small></span></label>
