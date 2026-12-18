@@ -304,7 +304,7 @@ function refreshStemBtn() {
   if (!btn) return;
   const l = activeLane(), busyHere = stemRun?.lane === l || stemQueue.some((j) => j.lane === l);
   btn.disabled = busyHere;
-  btn.querySelector('span').textContent = busyHere ? 'Stems werden getrennt …' : 'Stems trennen';
+  btn.querySelector('.stem-btn-t span').textContent = busyHere ? 'Stems werden getrennt …' : 'Stems trennen';
   btn.querySelector('small').hidden = busyHere;
 }
 
@@ -528,6 +528,8 @@ function editorHtml(l) {
       </div>
     </div>
 
+    ${src.stem ? '' : `<button class="stem-btn" data-act="stems">${ic('layers')}<span class="stem-btn-t"><span>Stems trennen</span><small>Vocals · Music · Drums entfernen</small></span>${ic('chev-r')}</button>`}
+
     <div class="group ed-settings">
       <div class="cell col">
         <div class="row-between"><span class="cell-label">Takte</span><span class="muted small" data-role="parts">${partsTxt(l)}</span></div>
@@ -556,7 +558,6 @@ function editorHtml(l) {
       <button class="btn primary" data-act="toall">${ic('arrow-in')}In e2sSample.all übernehmen</button>
       <button class="btn" data-act="wav">${ic('download')}WAV</button>
       <button class="btn" data-act="next">${ic('copy')}Nächster Abschnitt</button>
-      ${src.stem ? '' : `<button class="btn wide stem-btn" data-act="stems">${ic('layers')}<span>Stems trennen</span><small>Vocals / Music</small></button>`}
     </div>`;
 }
 
