@@ -12,8 +12,8 @@ import { initFx, onFxShown, onFxHidden } from './fx.js';
 import { initKick, onKickShown, onKickHidden } from './kick.js';
 import { initMelo, onMeloShown, onMeloHidden } from './melo.js';
 
-export const APP_VERSION = '1.28.0';
-const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', melo: 'Melo-Builder', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
+export const APP_VERSION = '1.29.0';
+const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', melo: 'Tekk-Komponist', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
 function updateNav() {
@@ -24,7 +24,7 @@ function updateNav() {
   else if (current === 'info') sub.textContent = 'Für den Korg Electribe 2 Sampler';
   else if (current === 'fx') { sub.textContent = 'Effekte würfeln oder im Baukasten bauen'; onFxShown(); }
   else if (current === 'kick') { sub.textContent = 'Top-Kick & Kickbass Schritt für Schritt'; onKickShown(); }
-  else if (current === 'melo') { sub.textContent = 'Melos bauen, wie du sie im Kopf hast'; onMeloShown(); }
+  else if (current === 'melo') { sub.textContent = 'Dein KI-Co-Produzent für Hardtekk'; onMeloShown(); }
   else if (current === 'hub') onHubShown();
   else if (current === 'guide') onHandbuchShown();
   else renderLibrary();
