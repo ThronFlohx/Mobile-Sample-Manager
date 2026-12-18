@@ -7,7 +7,7 @@ const site = process.argv[2] || '_site';
 const sw = fs.readFileSync(path.join(site, 'sw.js'), 'utf8');
 const list = sw.match(/const ASSETS = \[([\s\S]*?)\];/)[1].match(/'([^']+)'/g).map((x) => x.slice(1, -1)).filter((x) => x !== './');
 const extra = [
-  'models/scnet.int8.onnx', 'models/scnet-large.int8.onnx',
+  'models/scnet-t120.int8.onnx', 'models/scnet-large-t96.int8.onnx',
   'js/vendor/ort/ort-wasm-simd-threaded.wasm', 'js/vendor/ort/ort-wasm-simd-threaded.mjs',
 ];
 const missing = [...list, ...extra].filter((f) => !fs.existsSync(path.join(site, f)));

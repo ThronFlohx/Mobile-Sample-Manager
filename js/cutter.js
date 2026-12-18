@@ -179,7 +179,7 @@ function stemOptsHtml() {
     <div class="stem-more"${o.on ? '' : ' hidden'}>
       <div class="cell"><span class="cell-label">Qualität</span><div class="seg" data-st="model">${Object.entries(ST.MODELS).map(([k, v]) => `<button data-v="${k}" class="${o.model === k ? 'on' : ''}">${v.label}</button>`).join('')}</div></div>
       <label class="cell"><span class="cell-label">Drums entfernen<small>Music-Spur ohne Schlagzeug</small></span><input type="checkbox" class="switch" data-st="noDrums"${o.noDrums ? ' checked' : ''}></label>
-      <p class="stem-hint">KI-Trennung direkt auf dem Handy. Dauer bei „${m.label}“: etwa ${m.rtf}× Songlänge – das Original kannst du solange schon schneiden. Einmalig ca. ${ST.ENGINE_MB + m.mb} MB Download.</p>
+      <p class="stem-hint">KI-Trennung direkt auf dem Handy. Dauer bei „${m.label}“: etwa ${m.rtf}× Songlänge, braucht ${m.ram} Arbeitsspeicher${o.model === 'scnet-large' ? ' (eher für neuere Handys, Tablets und PCs)' : ''} – das Original kannst du solange schon schneiden. Einmalig ca. ${ST.ENGINE_MB + m.mb} MB Download.</p>
     </div>`;
 }
 function renderStemOpts() {

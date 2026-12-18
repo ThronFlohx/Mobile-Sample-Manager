@@ -7,20 +7,30 @@
 // (MIT, audiojs) – siehe models/LICENSE-SCNet.txt und README.
 //
 // Eingabe: Stereo 44,1 kHz. Ausgabe: Vocals und Music (= Mix − Vocals, optional auch − Drums), je Mono 44,1 kHz.
+//
+// Speicher: Das Original rechnet mit Stücken von 476 STFT-Frames (11 s) und braucht dafür über 1,3 GB – zu viel
+// für Handys (Chrome-Absturz „Oh nein!“). Die Modelle hier sind auf kürzere Stücke umgebaut (gleiche Gewichte,
+// nur die festen Formen und die vier Fourier-Matrizen über die Zeit neu berechnet): SCNet T = 120 (2,8 s, ~0,4 GB),
+// SCNet-large T = 96 (2,2 s, ~0,8 GB). Qualitätsverlust auf MUSDB18-Ausschnitten ≈ 0,3 dB (SDR).
 import * as ort from './vendor/ort/ort.wasm.min.mjs';
 
 const BASE = new URL('./vendor/ort/', import.meta.url).href;
 ort.env.wasm.wasmPaths = BASE;
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1)) : 1;
+// Wenige Kerne: Handy bleibt bedienbar und wird nicht so heiß (jeder Kern bringt nur wenig mehr Tempo)
+const MOBILE = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const CORES = navigator.hardwareConcurrency || 2;
+ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(MOBILE ? 2 : 4, CORES - 1)) : 1;
 ort.env.logLevel = 'error';
 
 const SOURCES = ['drums', 'bass', 'other', 'vocals'];
-const N_FFT = 4096, HOP = 1024, F = N_FFT / 2 + 1, T = 476, SEG = 485100, PAD = N_FFT / 2;
+const N_FFT = 4096, HOP = 1024, F = N_FFT / 2 + 1, PAD = N_FFT / 2;
 const SCALE = 1 / Math.sqrt(N_FFT); // torch.stft(normalized=True)
+// t: STFT-Frames je Stück (fest im Modell), Stücklänge wie im Original: (t − 1)·hop − 1300 (476 → 485100)
 const MODELS = {
-  scnet: { url: '../models/scnet.int8.onnx', bytes: 12900277 },
-  'scnet-large': { url: '../models/scnet-large.int8.onnx', bytes: 45082486 },
+  scnet: { url: '../models/scnet-t120.int8.onnx', bytes: 11197164, t: 120 },
+  'scnet-large': { url: '../models/scnet-large-t96.int8.onnx', bytes: 43337517, t: 96 },
 };
+const segLen = (t) => (t - 1) * HOP - 1300;
 
 // ---------------------------------------------------------------- FFT (Radix-2, komplex, In-Place)
 const FFT = (() => {
@@ -48,7 +58,7 @@ const FFT = (() => {
 const reflect = (i, n) => { if (n === 1) return 0; const p = 2 * (n - 1); i = ((i % p) + p) % p; return i < n ? i : p - i; };
 
 /** STFT eines Kanals (zentriert, Reflect-Pad, Rechteckfenster) direkt in die Eingabe-Ebenen [F, T] schreiben */
-function stftInto(x, zr, zi) {
+function stftInto(x, zr, zi, T) {
   const len = Math.max(x.length, (T - 1) * HOP); // SCNet.forward füllt auf (T − 1)·hop auf
   const at = (i) => (i < x.length ? x[i] : 0);
   for (let t = 0; t < T; t++) {
@@ -60,7 +70,7 @@ function stftInto(x, zr, zi) {
 }
 
 /** iSTFT der Ebenen [F, T] (Werte schon durch SCALE geteilt) → L Samples */
-function istftFrom(z, offRe, offIm, L) {
+function istftFrom(z, offRe, offIm, L, T) {
   const out = new Float64Array((T - 1) * HOP + N_FFT);
   for (let t = 0; t < T; t++) {
     for (let f = 0; f < F; f++) { FFT.re[f] = z[offRe + f * T + t] / SCALE; FFT.im[f] = z[offIm + f * T + t] / SCALE; }
@@ -83,6 +93,7 @@ function istftFrom(z, offRe, offIm, L) {
 
 // ---------------------------------------------------------------- Modell laden
 const sessions = new Map();
+let GRAPH_OPT = 'disabled';
 let device = null;
 
 // Dateien dauerhaft im Cache „msm-models“ ablegen (übersteht App-Updates); beim ersten Mal mit Fortschritt laden
@@ -114,7 +125,9 @@ async function cachedBytes(url, size, onProgress) {
   if (cache) {
     try {
       const name = url.split('/').pop();
-      for (const k of await cache.keys()) if (k.url !== url && k.url.split('/').pop() === name) await cache.delete(k);
+      // alte Fassungen derselben Datei und nicht mehr benutzte Modelle wegräumen
+      const keep = new Set([WASM.url, ...Object.values(MODELS).map((m) => new URL(m.url, import.meta.url).href)]);
+      for (const k of await cache.keys()) if (k.url !== url && (k.url.split('/').pop() === name || (/\/models\//.test(k.url) && !keep.has(k.url)))) await cache.delete(k);
       await cache.put(url, new Response(buf.slice().buffer, { headers: { 'Content-Type': 'application/octet-stream' } }));
     } catch (e) { /* Speicher voll: nächstes Mal neu laden */ }
   }
@@ -148,7 +161,11 @@ async function session(name, onProgress) {
   if (sessions.has(name)) return sessions.get(name);
   const bytes = await fetchAll(name, onProgress);
   // Nur CPU (WebAssembly, mehrere Kerne): auf allen Handys gleich verlässlich
-  const s = await ort.InferenceSession.create(bytes, { executionProviders: ['wasm'], graphOptimizationLevel: 'all' });
+  // Ohne Graph-Optimierung bleiben die int8-Gewichte klein (sonst werden sie beim Laden zu float32 entpackt),
+  // ohne Arena/Speicherplan wird Zwischenspeicher nach jedem Stück wieder frei
+  const s = await ort.InferenceSession.create(bytes, {
+    executionProviders: ['wasm'], graphOptimizationLevel: GRAPH_OPT, enableCpuMemArena: false, enableMemPattern: false,
+  });
   device = 'wasm';
   sessions.set(name, s);
   return s;
@@ -173,41 +190,42 @@ async function separate({ channels, model = 'scnet', step = 0.5, drums = false }
   for (let i = 0; i < N; i++) { const v = (chs[0][i] + chs[1][i]) / 2 - mean; sq += v * v; }
   const std = Math.sqrt(sq / Math.max(1, N - 1)) + 1e-8;
 
-  const L = SEG, stp = Math.max(1, Math.floor(L * step)), border = L - stp, wide = N > 2 * border;
+  const T = MODELS[model].t, L = segLen(T), stp = Math.max(1, Math.floor(L * step)), border = L - stp, wide = N > 2 * border;
   const M = wide ? N + 2 * border : N;
-  const xs = chs.map((c) => {
-    const o = new Float32Array(M);
-    for (let i = 0; i < M; i++) o[i] = (c[wide ? reflect(i - border, N) : i] - mean) / std;
-    return o;
-  });
+  // normalisierter, an den Rändern gespiegelter Song (ohne Kopie: Index umrechnen)
+  const xAt = (c, i) => (chs[c][wide ? reflect(i - border, N) : i] - mean) / std;
   const fade = Math.floor(L * 0.1);
   const starts = [];
   for (let s = 0; ; s += stp) { starts.push(s); if (s + L >= M) break; }
 
   const want = drums ? [3, 0] : [3]; // vocals (+ drums)
-  const acc = want.map(() => [new Float32Array(M), new Float32Array(M)]);
+  // Ausgabe ist Mono: Kanäle gleich beim Aufsummieren mitteln (spart die Hälfte des Speichers)
+  const acc = want.map(() => new Float32Array(M));
   const wsum = new Float32Array(M);
-  const spec = new Float32Array(2 * C * F * T);
+  const spec = new Float32Array(2 * C * F * T), seg = new Float32Array(L);
   const inName = sess.inputNames[0], outName = sess.outputNames[0];
   const t0 = performance.now();
 
   for (let k = 0; k < starts.length; k++) {
     if (cancelled) throw new Error('abgebrochen');
     const start = starts[k], len = Math.min(L, M - start), refl = len > L / 2;
-    const seg = xs.map((c) => { const s = new Float32Array(L); for (let i = 0; i < L; i++) s[i] = i < len ? c[start + i] : refl ? c[start + reflect(i, len)] : 0; return s; });
-    seg.forEach((x, c) => stftInto(x, spec.subarray(2 * c * F * T, (2 * c + 1) * F * T), spec.subarray((2 * c + 1) * F * T, (2 * c + 2) * F * T)));
+    for (let c = 0; c < C; c++) {
+      const x = seg; // ein Puffer für beide Kanäle reicht (STFT liest ihn sofort)
+      for (let i = 0; i < L; i++) x[i] = i < len ? xAt(c, start + i) : refl ? xAt(c, start + reflect(i, len)) : 0;
+      stftInto(x, spec.subarray(2 * c * F * T, (2 * c + 1) * F * T), spec.subarray((2 * c + 1) * F * T, (2 * c + 2) * F * T), T);
+    }
     const out = await sess.run({ [inName]: new ort.Tensor('float32', spec, [1, 2 * C, F, T]) });
     const z = out[outName].data;
     for (let j = 0; j < want.length; j++) {
       for (let c = 0; c < C; c++) {
         const b = 2 * (want[j] * C + c) * F * T;
-        const y = istftFrom(z, b, b + F * T, L);
-        const a = acc[j][c];
+        const y = istftFrom(z, b, b + F * T, L, T);
+        const a = acc[j];
         for (let i = 0; i < len; i++) {
           let w = 1;
           if (k > 0 && i < fade) w = i / (fade - 1);
           if (k < starts.length - 1 && i >= L - fade) w = Math.min(w, (L - 1 - i) / (fade - 1));
-          a[start + i] += y[i] * w;
+          a[start + i] += (y[i] * w) / C;
           if (j === 0 && c === 0) wsum[start + i] += w;
         }
       }
@@ -222,14 +240,10 @@ async function separate({ channels, model = 'scnet', step = 0.5, drums = false }
   const vocals = new Float32Array(N), music = new Float32Array(N);
   for (let i = 0; i < N; i++) {
     const ws = wsum[i + off] || 1;
-    let v = 0, m = 0;
-    for (let c = 0; c < C; c++) {
-      const vc = (acc[0][c][i + off] / ws) * std;
-      let mc = chs[c][i] - vc;
-      if (drums) mc -= (acc[1][c][i + off] / ws) * std;
-      v += vc; m += mc;
-    }
-    vocals[i] = v / C; music[i] = m / C;
+    const v = (acc[0][i + off] / ws) * std;
+    let m = (chs[0][i] + chs[1][i]) / C - v;
+    if (drums) m -= (acc[1][i + off] / ws) * std;
+    vocals[i] = v; music[i] = m;
   }
   return { vocals, music, seconds: (performance.now() - t0) / 1000 };
 }
@@ -238,6 +252,7 @@ self.onmessage = async (e) => {
   const d = e.data;
   if (d.type === 'cancel') { cancelled = true; return; }
   if (d.type === 'cached') { self.postMessage({ type: 'cached', id: d.id, cached: await isCached(d.model) }); return; }
+  if (d.type === 'opts') { if (d.graphOpt) GRAPH_OPT = d.graphOpt; if (d.threads) ort.env.wasm.numThreads = d.threads; return; } // nur für Tests
   if (d.type !== 'run') return;
   try {
     const r = await separate(d);
