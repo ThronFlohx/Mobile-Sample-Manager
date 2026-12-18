@@ -199,6 +199,30 @@ export async function duplicates() {
   toast(`${del.size} Duplikat${del.size > 1 ? 'e' : ''} gelöscht`);
 }
 
+// ---------------------------------------------------------------- Alle Patterns leeren
+// assets/ClearALL.e2sallpat.gz: 250 Init-Patterns (gzip, 24 KB statt 4 MB), wird bitgenau entpackt
+async function clearPatterns() {
+  const go = await modal({
+    title: 'Alle Patterns leeren',
+    html: `<p>Eine Pattern-Datei mit <b>250 leeren Patterns</b>. Importierst du sie am Electribe, sind alle Patterns auf einmal zurückgesetzt – statt jedes einzeln mit „Initialize Pattern“.</p>
+      <div class="warn">Das überschreibt <b>alle</b> Patterns auf dem Gerät. Vorher deine Patterns auf die SD-Karte exportieren, falls du sie behalten willst.</div>
+      <ol class="small muted steps">
+        <li><b>ClearALL.e2sallpat</b> herunterladen und auf die SD-Karte kopieren.</li>
+        <li>Am Electribe die Patterns von der SD-Karte importieren.</li>
+      </ol>`,
+    buttons: [{ label: 'Abbrechen', value: false, cls: 'ghost' }, { label: 'Herunterladen', value: true, cls: 'primary' }],
+  });
+  if (!go) return;
+  try {
+    const r = await fetch('assets/ClearALL.e2sallpat.gz');
+    if (!r.ok) throw new Error('Datei nicht gefunden (' + r.status + ')');
+    const bytes = new Uint8Array(await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    await saveFile(bytes, 'ClearALL.e2sallpat');
+  } catch (e) {
+    alertDialog('Download fehlgeschlagen', esc(e.message || String(e)));
+  }
+}
+
 // ---------------------------------------------------------------- Menü
 export const MENU_ACTIONS = {
   save: saveAll,
@@ -208,4 +232,5 @@ export const MENU_ACTIONS = {
   dups: duplicates,
   peek: async () => (await import('./peek.js')).openPeek(),
   receive: async () => (await import('./share.js')).receive(),
+  clearpat: clearPatterns,
 };
