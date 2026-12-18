@@ -62,6 +62,36 @@ for (const note of [4, 7, 9, 0, 3]) {
   const b = K.renderBass(d), an = K.analyze(b.pcm);
   assert.ok(Math.abs(an.hz / b.f0 - 1) < 0.03, `Note ${note}: ${an.hz.toFixed(1)} / ${b.f0.toFixed(1)}`);
 }
+// v1.25: Kreischer sitzt harmonisch auf H × Grundton
+{
+  const goertzel = (x, f, a, b) => { let re = 0, im = 0; for (let i = a; i < b; i++) { re += x[i] * Math.cos(2 * Math.PI * f * i / RATE); im += x[i] * Math.sin(2 * Math.PI * f * i / RATE); } return Math.hypot(re, im); };
+  const d = K.applyStyle(K.defaultDesign(), 'kreisch');
+  d.top.screamBend = 0; d.top.screamVib = 0; d.top.screamGrit = 0; d.top.screamH = 3;
+  const r = K.renderKit(d), h = K.SCREAM_H[3] * r.f0, x = r.top, a = Math.round(RATE * 0.03), b = Math.round(RATE * 0.09);
+  const on = goertzel(x, h, a, b), off = Math.max(goertzel(x, h * 1.06, a, b), goertzel(x, h * 0.94, a, b));
+  assert.ok(on > off * 2, `Kreischer auf ${h.toFixed(0)} Hz (${on.toFixed(1)} vs ${off.toFixed(1)})`);
+  // Vorlagen lassen den Kickbass in Ruhe
+  for (const t of K.TOPS) {
+    const n = K.applyTop(d, t.id);
+    assert.deepEqual(n.bass, d.bass, `${t.id}: Bass unverändert`);
+    assert.equal(n.top.xo, d.top.xo, `${t.id}: Übergabe bleibt`);
+  }
+  // Würfeln: immer gültig und sauber
+  let seed = 7; const R = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+  for (let i = 0; i < 12; i++) {
+    const n = K.randomTop(d, R);
+    assert.deepEqual(K.sanitize(n), n, 'gewürfelt = gültig');
+    const t = K.renderTop(n).pcm; let pk = 0; for (const v of t) { assert.ok(Number.isFinite(v)); pk = Math.max(pk, Math.abs(v)); }
+    assert.ok(pk <= 0.967, 'Würfel-Top unter der Decke');
+  }
+  // „Höllisch“ macht schrill, Sub bleibt
+  const q = K.QUESTIONS.find((x) => x.id === 'shrill');
+  const ans = K.defaultAnswers(); ans.shrill = 3;
+  const hd = K.applyAnswers(K.applyStyle(K.defaultDesign(), 'brrr'), ans);
+  assert.ok(q && hd.top.scream > 0.3 && K.CHARS[hd.bass.char].schrill, 'Höllisch → Kreischer + schriller Charakter');
+  assert.ok(K.renderKit(hd).an.bass.sub > 0.4, 'Höllisch: Sub bleibt');
+}
+
 // Tempo: höheres Tempo → kürzerer Kickbass; Länge in 16teln
 {
   const d = K.defaultDesign();

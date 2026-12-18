@@ -76,11 +76,11 @@ Effekte für Hardtekk – roh, dreckig, im Takt. Drei Bereiche: **Würfeln**, **
 
 Eigener Tab für Hardtekk-Kicks: **Top-Kick** (Anschlag) und **Kickbass** werden aufeinander abgestimmt gebaut und einzeln exportiert.
 
-- **Schritt für Schritt:** Tempo & Grundton → Stil → Vorstellung (6 Fragen → Vorschlag) → Top-Kick → Kickbass → Druck-Kette → Abstimmen → Export, mit Rückgängig
-- **10 Stile** als Ausgangspunkt: Hardtekk, Wupper-Kick, Acer-Kick, Oldschool, Brrr-Bass-Kick, Rumpel-Kick, Pappe, Schredder, Schwebe-Bass, Sub-Druck
+- **Schritt für Schritt:** Tempo & Grundton → Stil → Vorstellung (7 Fragen → Vorschlag) → Top-Kick → Kickbass → Druck-Kette → Abstimmen → Export, mit Rückgängig
+- **16 Stile** als Ausgangspunkt – Druck & Bass: Hardtekk, Wupper-Kick, Acer-Kick, Oldschool, Brrr-Bass-Kick, Rumpel-Kick, Pappe, Schredder, Schwebe-Bass, Sub-Druck; Schrill & Höllisch: Höllen-Kick, Kreisch-Kick, Fiep-Kick, Hexenkessel, Schrill-Tok, Piuu-Kick
 - **Abgestimmt:** Kickbass fällt per Pitch-Hüllkurve auf den Grundton (41–82 Hz), der Körper des Tops auf ein Vielfaches davon, phasengleicher Start, Linkwitz-Riley-Übergabe, Länge im 16tel-Raster des Tempos
-- **Top-Kick:** Klick, Tok, gestimmter Körper, Rauschen → Transient → EQ → Verzerrer → Kompressor → Clipper → Limiter
-- **Kickbass:** 8 Charaktere (Rund, Röhre, Brrr, Wupper, Schwebung, Hart, FM-Knurren, Rumpel) → Sättigung → EQ → Kompressor → Verzerrer → Sub-Verstärker (sauberer Sub unter der Verzerrung) → Transient-Platz → Parallel-Druck → Clipper → Limiter; Verzerrer/Clipper 4× überabgetastet, Gain-Reduction-Anzeigen pro Stufe
+- **Top-Kick:** 10 Vorlagen + Würfeln (ändern nur den Top), Mixer und 6 Schicht-Editoren: Klick (4 Arten), Tok (Sprung, Wellenform), Körper (Vielfaches des Grundtons, Wellenform), Rauschen, Kreischer (Oberton 4×–32×, Gleiten, Dreck, Vibrato), Form → Transient → EQ (Pappe/Präsenz mit Frequenz, Luft) → Reso (gestimmt) → Verzerrer mit Mix → zweiter Verzerrer → Kompressor → Clipper → Limiter
+- **Kickbass:** 11 Charaktere (Rund, Röhre, Brrr, Wupper, Schwebung, Hart, FM-Knurren, Rumpel, Kreischen, Fiepen, Hölle – die schrillen auf ganzzahligen Obertönen des Grundtons) → Sättigung → EQ → Kompressor → Reso (gestimmt) → Verzerrer → Sub-Verstärker (sauberer Sub unter der Verzerrung) → Transient-Platz → Parallel-Druck → Clipper → Limiter; Verzerrer/Clipper 4× überabgetastet, Gain-Reduction-Anzeigen pro Stufe
 - **Abstimmen:** Wellenformen übereinander, Spektrum mit Grundton/Übergabe, Messwerte (Spitze, RMS, Crest, Sub-Anteil, gemessener Ton) und Prüfungen (Stimmung, Platz, Sub, Phase)
 - **Export:** Top-Kick, Kickbass, Bass-Note (für Rollbass-Muster), Zusammen, Loop (1 Takt mit Muster) – in die `.all` (Kategorie Kick) oder als WAV; „Meine Kicks“ speichert Einstellungen
 

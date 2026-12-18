@@ -11,7 +11,7 @@ import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 import { initFx, onFxShown, onFxHidden } from './fx.js';
 import { initKick, onKickShown, onKickHidden } from './kick.js';
 
-export const APP_VERSION = '1.24.0';
+export const APP_VERSION = '1.25.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 

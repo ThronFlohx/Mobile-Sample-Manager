@@ -1802,3 +1802,13 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .kb-nav .btn { flex: 1; }
 .kb-nav .btn.primary { flex: 1.6; }
 @media (max-width: 360px) { .kb-styles { grid-template-columns: 1fr; } .kb-notes { grid-template-columns: repeat(4, 1fr); } }
+.kb-grp { display: flex; flex-direction: column; gap: 2px; margin: 14px 4px 8px; font-size: 15px; }
+.kb-grp:first-child { margin-top: 0; }
+.kb-grp small { font-size: 12.5px; font-weight: 500; color: var(--label2); }
+.kb-style.hot b { color: #ff9fbf; }
+.kb-style.hot.on { background: linear-gradient(160deg, rgba(255, 55, 95, 0.32), rgba(191, 90, 242, 0.25)); box-shadow: inset 0 0 0 1.5px rgba(255, 90, 140, 0.8); }
+.kb-dice { margin-top: 10px; }
+.kb-layers { margin: 2px 0 10px; }
+.kb-dot { width: 7px; height: 7px; border-radius: 50%; background: rgba(255, 255, 255, 0.18); display: inline-block; margin-right: 6px; }
+.kb-dot.lit { background: #ff9f0a; box-shadow: 0 0 6px #ff9f0a; }
+.kb-mixer { grid-template-columns: repeat(5, 1fr); }

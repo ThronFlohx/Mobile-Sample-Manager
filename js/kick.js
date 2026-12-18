@@ -91,6 +91,8 @@ function rateText(n) {
     case 'schwebung': return Math.round(lerp(4, 40, n)) + ' ct';
     case 'hart': return '−' + de(n * 3) + ' HT';
     case 'fm': return String(K.FM_RATIOS[Math.min(3, Math.floor(n * 4))]).replace('.', ',') + ' : 1';
+    case 'kreisch': case 'fiep': { const h = K.lageOf(S.d.bass.char, n); return `${h}× ${K.noteOf(f0() * h).name}`; }
+    case 'hoelle': return '1 : ' + K.lageOf(S.d.bass.char, n);
     default: return String(Math.round(n * 100));
   }
 }
@@ -100,6 +102,10 @@ function registerFormats() {
 }
 const chips = (attr, list, cur, cls = '') => `<div class="fx-chips ${cls}">${list.map(([v, l]) => `<button class="fx-chip${v === cur ? ' on' : ''}" ${attr}="${v}">${l}</button>`).join('')}</div>`;
 const mod = (n, title, desc, on, meter, inner) => `<div class="kb-mod${on ? ' on' : ''}"><div class="kb-mod-h"><span class="kb-n">${n}</span><i class="kb-led"></i><div><b>${esc(title)}</b><small>${esc(desc)}</small></div>${meter != null ? `<span class="kb-gr" data-meter="${meter}"></span>` : ''}</div>${inner ? `<div class="fx-knobs">${inner}</div>` : ''}</div>`;
+/** Auswahl für einen Options-Parameter (Pfad) */
+const opt = (path, labels, cls = '') => chips(`data-opt="${path}" data-ov`, labels.map((l, i) => [i, l]), K.getP(S.d, path), cls);
+const hzNote = (hz) => `${de(hz, 0)} Hz · ${K.noteOf(hz).name}`;
+const resoLabels = () => K.RESO_H.map((h) => (h ? `${h}×` : 'Aus'));
 const card = (title, inner, cls = '') => `<div class="kb-card ${cls}">${title ? `<h3>${title}</h3>` : ''}${inner}</div>`;
 
 // ---------------------------------------------------------------- Seiten
@@ -114,8 +120,10 @@ function pageTempo() {
     <div class="kb-row">${kn('fine')}<p class="fx-hint">Der Kickbass wird genau auf diesen Ton gestimmt, der Körper des Tops auf ein Vielfaches davon. Nimm die Tonart deines Tracks. Tiefer drückt mehr, braucht aber eine Anlage, die es kann – F bis A (44–55 Hz) ist ein guter Bereich.</p></div>`);
 }
 function pageStil() {
-  return `<div class="kb-styles">${K.STYLES.map((s) => `<button class="kb-style${s.id === S.d.style ? ' on' : ''}" data-style="${s.id}"><b>${esc(s.label)}</b><small>${esc(s.desc)}</small></button>`).join('')}</div>
-    <p class="fx-hint">Die Stile sind Ausgangspunkte für typische Hardtekk-Kicks: harte, verzerrte Kickbässe mit viel Sub, gebaut für große Anlagen. Danach formst du sie selbst.</p>`;
+  const grp = (g, title, sub) => `<h3 class="kb-grp">${title}<small>${sub}</small></h3><div class="kb-styles">${K.STYLES.filter((s) => s.grp === g).map((s) => `<button class="kb-style${s.id === S.d.style ? ' on' : ''}${g === 'schrill' ? ' hot' : ''}" data-style="${s.id}"><b>${esc(s.label)}</b><small>${esc(s.desc)}</small></button>`).join('')}</div>`;
+  return grp('druck', 'Druck & Bass', 'Bassig, verzerrt, viel Sub')
+    + grp('schrill', 'Schrill & Höllisch', 'Kreischt hoch oben – auf Obertönen des Grundtons, mit sauberem Sub darunter')
+    + `<p class="fx-hint">Die Stile sind Ausgangspunkte. Top-Kick und Kickbass lassen sich danach frei kombinieren – auch eine schrille Top-Kick auf einem runden Kickbass.</p>`;
 }
 function pageIdee() {
   const st = K.STYLES.find((s) => s.id === S.d.style) || K.STYLES[0];
@@ -123,18 +131,33 @@ function pageIdee() {
     + `<button class="btn primary large kb-wide" data-act="answers">${ic('sparkle')}<span>Vorschlag bauen</span></button>
     <p class="fx-hint kb-center">Basis: Stil „${esc(st.label)}“ + deine Antworten. Ersetzt die aktuellen Einstellungen (↶ macht es rückgängig).</p>`;
 }
-function pageTop() {
+const TOP_LAYERS = [['klick', 'Klick', 'click'], ['tok', 'Tok', 'tok'], ['koerper', 'Körper', 'body'], ['rauschen', 'Rauschen', 'noise'], ['kreischer', 'Kreischer', 'scream'], ['form', 'Form', '']];
+function topLayer(id) {
   const T = S.d.top;
-  return `<div class="kb-mods">
-    ${mod('A', 'Klick', 'Kurzer Impuls vorne – sorgt für Durchsetzung', T.click > 0.02, null, kn('top.click') + kn('top.clickTone'))}
-    ${mod('B', 'Tok', 'Gestimmter kurzer Schlag – der „Tok“', T.tok > 0.02, null, kn('top.tok') + kn('top.tokHz') + kn('top.tokLen'))}
-    ${mod('C', 'Körper', `Fällt auf ein Vielfaches des Grundtons – jetzt ${de(f0() * K.HARMS[T.harm], 0)} Hz`, T.body > 0.02, null, kn('top.body') + kn('top.bodyLen'))}
-    <div class="kb-sub">Körper-Stimmung ${chips('data-harm', K.HARMS.map((h, i) => [i, `${h}× · ${de(f0() * h, 0)} Hz`]), T.harm)}</div>
-    ${mod('D', 'Rauschen', 'Luft und Snap obenrum', T.noise > 0.02, null, kn('top.noise') + kn('top.noiseLen'))}
-    ${mod('E', 'Form', 'Gesamtlänge, Anschlag und die Übergabe an den Kickbass', true, null, kn('top.len') + kn('top.trans') + kn('top.xo'))}
-  </div>
+  switch (id) {
+    case 'klick': return mod('A', 'Klick', 'Der erste Millisekunden-Knack – Art, Ton und Länge', T.click > 0.02, null, kn('top.click') + kn('top.clickTone') + kn('top.clickLen'))
+      + `<div class="kb-sub kb-in">Art ${opt('top.clickType', K.CLICK_TYPES)}</div>`;
+    case 'tok': return mod('B', 'Tok', 'Springt von oben auf seine Tonhöhe – der „Tok“', T.tok > 0.02, null, kn('top.tok') + kn('top.tokHz') + kn('top.tokLen') + kn('top.tokSweep'))
+      + `<div class="kb-sub kb-in">Wellenform ${opt('top.tokWave', K.WAVES)}<small>Tok-Ton ${hzNote(T.tokHz)}</small></div>`;
+    case 'koerper': return mod('C', 'Körper', `Fällt auf ein Vielfaches des Grundtons – jetzt ${hzNote(f0() * K.HARMS[T.harm])}`, T.body > 0.02, null, kn('top.body') + kn('top.bodyLen') + kn('top.bodyFall'))
+      + `<div class="kb-sub kb-in">Stimmung ${chips('data-harm', K.HARMS.map((h, i) => [i, `${h}×`]), T.harm)}Wellenform ${opt('top.bodyWave', K.WAVES)}</div>`;
+    case 'rauschen': return mod('D', 'Rauschen', 'Luft, Snap und Zischen obenrum', T.noise > 0.02, null, kn('top.noise') + kn('top.noiseLen') + kn('top.noiseTone'));
+    case 'kreischer': return mod('E', 'Kreischer', `Schriller Ton auf einem Oberton des Grundtons – jetzt ${hzNote(f0() * K.SCREAM_H[T.screamH])}`, T.scream > 0.02, null,
+      kn('top.scream') + kn('top.screamLen') + kn('top.screamBend') + kn('top.screamTime') + kn('top.screamGrit') + kn('top.screamVib'))
+      + `<div class="kb-sub kb-in">Oberton ${chips('data-opt="top.screamH" data-ov', K.SCREAM_H.map((h, i) => [i, `${h}×`]), T.screamH)}<small>Gleiten: + fällt von oben in den Ton („piuu“), − steigt hinein („fiep“). Er endet immer auf dem Oberton – deshalb harmoniert er mit dem Sub.</small></div>`;
+    default: return mod('F', 'Form', 'Gesamtlänge, Hüllkurve, Anschlag und die Übergabe an den Kickbass', true, null, kn('top.len') + kn('top.shape') + kn('top.trans') + kn('top.xo'));
+  }
+}
+function pageTop() {
+  const T = S.d.top, L = S.topLayer || 'klick';
+  return card('Vorlagen', `${chips('data-tops', K.TOPS.map((t) => [t.id, esc(t.label)]), '')}
+      <button class="btn small kb-dice" data-act="topdice">${ic('sparkle')}Top würfeln</button>
+      <p class="fx-hint">Vorlagen und Würfeln ändern nur den Top – der Kickbass und die Übergabe bleiben.</p>`)
+  + card('Mixer', `<div class="fx-knobs kb-mixer">${TOP_LAYERS.filter((l) => l[2]).map(([, label, k]) => kn('top.' + k, { label })).join('')}</div>`)
+  + `<div class="fx-chips kb-layers">${TOP_LAYERS.map(([id, label, k]) => `<button class="fx-chip${id === L ? ' on' : ''}" data-layer="${id}"><i class="kb-dot${k && T[k] > 0.02 ? ' lit' : ''}"></i>${label}</button>`).join('')}</div>
+  <div class="kb-mods">${topLayer(L)}</div>
   <canvas class="kb-spec" id="kbSpecTop" aria-label="Spektrum Top-Kick"></canvas>
-  <p class="fx-hint">Gelb = Top, rot = Kickbass. Die Linie zeigt die Übergabe (${de(T.xo, 0)} Hz): darunter gehört alles dem Bass. Die Verzerrung des Tops stellst du in der Druck-Kette ein.</p>`;
+  <p class="fx-hint">Gelb = Top, rot = Kickbass. Die Linie zeigt die Übergabe (${de(T.xo, 0)} Hz): darunter gehört alles dem Bass. EQ, Reso und Verzerrer des Tops stellst du in der Druck-Kette ein.</p>`;
 }
 function pageBass() {
   const B = S.d.bass, ch = K.CHARS[B.char], step = K.stepLen(S.d.bpm) / K.RATE * 1000, pat = K.PATTERNS[S.d.pattern];
@@ -153,6 +176,8 @@ function pageKette() {
     ${mod(1, 'Sättigung', 'Röhre, sanft – macht dick, bevor es hart wird', B.sat > 0.01, null, kn('bass.sat'))}
     ${mod(2, 'EQ', `Low Cut, Sub-Boost auf ${de(f0(), 0)} Hz, Matsch bei 300 Hz raus, Knurren bei 900 Hz`, true, null, kn('bass.low') + kn('bass.subDb') + kn('bass.mud') + kn('bass.knurr'))}
     ${mod(3, 'Kompressor', 'Holt den Schwanz hoch – mehr Körper', B.comp > 0.01, 'b.comp', kn('bass.comp'))}
+    ${mod('3b', 'Reso (gestimmt)', `Hebt einen Oberton vor dem Verzerrer an – dort kreischt es dann${B.resoH ? ` · ${hzNote(f0() * K.RESO_H[B.resoH])}` : ''}`, B.resoH && B.resoDb > 0.05, null, B.resoH ? kn('bass.resoDb') + kn('bass.resoQ') : '')}
+    <div class="kb-sub kb-in">${opt('bass.resoH', resoLabels())}</div>
     ${mod(4, 'Verzerrer', '4× überabgetastet – kein Aliasing', B.drive > 0.5 && B.mix > 0.01, null, '')}
     <div class="kb-sub kb-in">${chips('data-bdist', K.SHAPES.map((s, i) => [i, s]), B.dist)}<small>${esc(K.SHAPE_DESC[B.dist])}</small><div class="fx-knobs">${kn('bass.drive')}${kn('bass.tone')}${kn('bass.mix')}</div></div>
     ${mod(5, 'Sub-Verstärker', 'Unten ein sauberer Sinus, die Verzerrung nur obenrum – Druck ohne Matsch', B.subOn, null, B.subOn ? kn('bass.subLvl') + kn('bass.subX') : '')}
@@ -164,12 +189,16 @@ function pageKette() {
   </div>`;
   return head + `<div class="kb-mods kb-chain">
     ${mod(1, 'Transient', 'Anschlag hervorheben', T.trans > 0.01, null, kn('top.trans'))}
-    ${mod(2, 'EQ', `Hochpass 24 dB/Okt. bei ${de(T.xo, 0)} Hz, Pappe bei 450 Hz, Präsenz bei 4 kHz`, true, null, kn('top.xo') + kn('top.mid') + kn('top.pres'))}
-    ${mod(3, 'Verzerrer', '4× überabgetastet, danach nochmal Hochpass', T.drive > 0.5, null, '')}
-    <div class="kb-sub kb-in">${chips('data-tdist', K.SHAPES.map((s, i) => [i, s]), T.dist)}<small>${esc(K.SHAPE_DESC[T.dist])}</small><div class="fx-knobs">${kn('top.drive')}${kn('top.tone')}</div></div>
-    ${mod(4, 'Kompressor', 'Schnell – formt den Anschlag', T.comp > 0.01, 't.comp', kn('top.comp'))}
-    ${mod(5, 'Clipper', 'Weiche Kante, 4× überabgetastet', T.clip > 0.05, 't.clip', kn('top.clip'))}
-    ${mod(6, 'Limiter', 'Decke −0,3 dB', true, 't.lim', '')}
+    ${mod(2, 'EQ', `Hochpass 24 dB/Okt. bei ${de(T.xo, 0)} Hz, Pappe, Präsenz und Luft (10 kHz)`, true, null, kn('top.xo') + kn('top.mid') + kn('top.midHz') + kn('top.pres') + kn('top.presHz') + kn('top.air'))}
+    ${mod(3, 'Reso (gestimmt)', `Spitze auf einem Oberton vor dem Verzerrer${T.resoH ? ` · ${hzNote(f0() * K.RESO_H[T.resoH])}` : ''}`, T.resoH && T.resoDb > 0.05, null, T.resoH ? kn('top.resoDb') + kn('top.resoQ') : '')}
+    <div class="kb-sub kb-in">${opt('top.resoH', resoLabels())}</div>
+    ${mod(4, 'Verzerrer', '4× überabgetastet, danach nochmal Hochpass', T.drive > 0.5, null, '')}
+    <div class="kb-sub kb-in">${chips('data-tdist', K.SHAPES.map((s, i) => [i, s]), T.dist)}<small>${esc(K.SHAPE_DESC[T.dist])}</small><div class="fx-knobs">${kn('top.drive')}${kn('top.tone')}${kn('top.mix')}</div></div>
+    ${mod(5, 'Zweiter Verzerrer', 'Noch eine Stufe obendrauf – für höllische Tops', T.drive2 > 0.05, null, '')}
+    <div class="kb-sub kb-in">${opt('top.dist2', K.SHAPES)}<div class="fx-knobs">${kn('top.drive2')}</div></div>
+    ${mod(6, 'Kompressor', 'Schnell – formt den Anschlag', T.comp > 0.01, 't.comp', kn('top.comp'))}
+    ${mod(7, 'Clipper', 'Weiche Kante, 4× überabgetastet', T.clip > 0.05, 't.clip', kn('top.clip'))}
+    ${mod(8, 'Limiter', 'Decke −0,3 dB', true, 't.lim', '')}
   </div>`;
 }
 function pageMix() {
@@ -324,6 +353,12 @@ export function checks(r, d) {
   for (let i = 0; i < n && i < r.top.length && i < r.bass.length; i++) { xy += r.top[i] * r.bass[i]; xx += r.top[i] ** 2; yy += r.bass[i] ** 2; }
   const cor = xy / Math.sqrt(xx * yy + 1e-12);
   out.push(cor > -0.25 ? ['ok', 'Top und Kickbass arbeiten im Anschlag zusammen'] : ['warn', 'Top und Kickbass löschen sich im Anschlag teilweise aus – Versatz 1–3 ms probieren']);
+  const T = d.top, B = d.bass, parts = [];
+  if (T.scream > 0.02) parts.push(`Kreischer ${K.SCREAM_H[T.screamH]}× (${K.noteOf(tf0 * K.SCREAM_H[T.screamH]).name})`);
+  if (K.CHARS[B.char].schrill) parts.push(`${K.CHARS[B.char].label} ${K.lageOf(B.char, B.rate)}${ch === 'hoelle' ? ':1' : '×'}`);
+  if (B.resoH && B.resoDb > 0.05) parts.push(`Bass-Reso ${K.RESO_H[B.resoH]}×`);
+  if (T.resoH && T.resoDb > 0.05) parts.push(`Top-Reso ${K.RESO_H[T.resoH]}×`);
+  if (parts.length) out.push(['ok', `Schrilles sitzt auf Obertönen von ${K.noteOf(tf0).name}: ${parts.join(', ')} – harmoniert mit dem Sub`]);
   if (a.bass.crest < 4) out.push(['info', `Kickbass sehr dicht (Crest ${de(a.bass.crest, 1)} dB) – maximal laut, kaum Dynamik`]);
   else if (a.bass.crest > 9) out.push(['info', `Kickbass hat noch Luft (Crest ${de(a.bass.crest, 1)} dB) – Clipper oder Parallel-Druck hoch für mehr Dichte`]);
   if (d.top.xo > d.bass.subX * 2.2) out.push(['info', 'Lücke zwischen Sub-Grenze und Übergabe – Kickbass-Mitten füllen sie (Knurren, Drive)']);
@@ -373,6 +408,9 @@ async function onClick(e) {
   if (d.style) { S.d = K.applyStyle(D, d.style); toast(`Stil „${K.STYLES.find((s) => s.id === d.style).label}“ geladen`, 1300); return commit(); }
   if (d.q) { S.ans[d.q] = +d.a; save(); for (const x of $$(`[data-q="${d.q}"]`)) x.classList.toggle('on', x === b); return; }
   if (d.harm != null) { D.top.harm = +d.harm; return commit(); }
+  if (d.opt) { K.setP(D, d.opt, +d.ov); return commit(); }
+  if (d.tops) { S.d = K.applyTop(D, d.tops); toast(`Top „${K.TOPS.find((t) => t.id === d.tops).label}“`, 1000); return commit(); }
+  if (d.layer) { S.topLayer = d.layer; save(); return view(); }
   if (d.char != null) { D.bass.char = +d.char; return commit(); }
   if (d.len) { D.bass.len16 = +d.len; return commit(); }
   if (d.pat != null) { D.pattern = +d.pat; return commit(); }
@@ -395,6 +433,7 @@ async function onClick(e) {
   }
   switch (d.act) {
     case 'undo': return doUndo();
+    case 'topdice': S.d = K.randomTop(D); return commit();
     case 'answers': S.d = K.applyAnswers(K.applyStyle(D, D.style), S.ans); toast('Vorschlag gebaut – jetzt den Top formen', 1600); commit(false); return go(3);
     case 'kit': return toAll(['top', 'bass', 'note']);
     case 'keep': {

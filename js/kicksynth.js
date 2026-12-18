@@ -205,10 +205,23 @@ export const CHARS = [
   { id: 'hart', label: 'Hart', desc: 'Fast eckig, tonal – harter Tok-Schwanz', k: ['Kante', 'Absacken'] },
   { id: 'fm', label: 'FM-Knurren', desc: 'Frequenzmodulation – kratzig, metallisch-dreckig', k: ['Index', 'Verhältnis'] },
   { id: 'rumpel', label: 'Rumpel', desc: 'Kick durch den Raum, verzerrt – dumpfes Rumpeln', k: ['Rumpeln', 'Raum'] },
+  { id: 'kreisch', label: 'Kreischen', desc: 'Kreischende Obertöne hoch oben, fest auf dem Grundton – sauberer Sub drunter', k: ['Kreischen', 'Lage'], schrill: true },
+  { id: 'fiep', label: 'Fiepen', desc: 'Hoher, pfeifender Ton auf einem Oberton – fiept über dem Sub', k: ['Fiepen', 'Lage'], schrill: true },
+  { id: 'hoelle', label: 'Hölle', desc: 'FM mit ganzzahligem Verhältnis – höllisch kreischend, trotzdem harmonisch', k: ['Hölle', 'Biss'], schrill: true },
 ];
+/** Obertöne für Kreischen/Fiepen (ganzzahlig → harmonisch zum Grundton) */
+export const KREISCH_H = [3, 4, 6, 8, 12, 16];
+export const FIEP_H = [8, 12, 16, 24, 32];
+export const HOELLE_M = [2, 3, 5, 7];
+export const CLICK_TYPES = ['Impuls', 'Rauschen', 'Holz', 'Metall'];
+export const WAVES = ['Sinus', 'Dreieck', 'Rechteck', 'Säge'];
+export const SCREAM_H = [4, 6, 8, 12, 16, 24, 32];
+export const RESO_H = [0, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+/** Index → Oberton-Nummer für die Lage eines Charakters */
+export const lageOf = (char, rate) => (CHARS[char]?.id === 'fiep' ? FIEP_H[Math.min(4, Math.floor(rate * 5))] : CHARS[char]?.id === 'hoelle' ? HOELLE_M[Math.min(3, Math.floor(rate * 4))] : KREISCH_H[Math.min(5, Math.floor(rate * 6))]);
 export const WUPPER_DIVS = [['1/8', 2], ['1/8T', 3], ['1/16', 4], ['1/16T', 6], ['1/32', 8]];
 export const FM_RATIOS = [0.5, 1, 1.5, 2];
-export const HARMS = [1, 2, 3, 4];
+export const HARMS = [1, 2, 3, 4, 6, 8];
 export const PATTERNS = [
   { id: 'kick', label: 'Nur Kick', notes: [], desc: 'Kickbass allein auf jedem Viertel' },
   { id: 'roll', label: 'Rollbass', notes: [1, 2, 3], desc: 'Bumm-brr-brr-brr: drei Bass-16tel nach jeder Kick' },
@@ -227,21 +240,39 @@ export const SPEC = Object.fromEntries([
   ['bal', 'Balance', -12, 12, 0, 'dB'],
   // Top-Kick
   ['top.click', 'Klick', 0, 1, 0.55, '%'],
-  ['top.clickTone', 'Klick-Ton', 1500, 10000, 4200, 'Hz', 1],
+  ['top.clickTone', 'Klick-Ton', 800, 12000, 4200, 'Hz', 1],
+  ['top.clickLen', 'Klick-Länge', 0.3, 8, 1.1, 'ms', 1],
   ['top.tok', 'Tok', 0, 1, 0.6, '%'],
-  ['top.tokHz', 'Tok-Ton', 110, 420, 190, 'Hz', 1],
-  ['top.tokLen', 'Tok-Länge', 6, 70, 22, 'ms', 1],
+  ['top.tokHz', 'Tok-Ton', 90, 900, 190, 'Hz', 1],
+  ['top.tokLen', 'Tok-Länge', 4, 120, 22, 'ms', 1],
+  ['top.tokSweep', 'Tok-Sprung', 0, 48, 31, 'st'],
   ['top.body', 'Körper', 0, 1, 0.7, '%'],
-  ['top.bodyLen', 'Körper-Länge', 15, 160, 45, 'ms', 1],
+  ['top.bodyLen', 'Körper-Länge', 10, 250, 45, 'ms', 1],
+  ['top.bodyFall', 'Körper-Fall', 2, 60, 9, 'ms', 1],
   ['top.noise', 'Rauschen', 0, 1, 0.15, '%'],
-  ['top.noiseLen', 'Rausch-Länge', 4, 80, 14, 'ms', 1],
-  ['top.len', 'Länge', 50, 320, 140, 'ms', 1],
+  ['top.noiseLen', 'Rausch-Länge', 3, 150, 14, 'ms', 1],
+  ['top.noiseTone', 'Rausch-Farbe', 400, 12000, 2500, 'Hz', 1],
+  ['top.scream', 'Kreischer', 0, 1, 0, '%'],
+  ['top.screamLen', 'Kreisch-Länge', 10, 320, 90, 'ms', 1],
+  ['top.screamBend', 'Gleiten', -24, 24, 0, 'sst'],
+  ['top.screamTime', 'Gleit-Zeit', 3, 250, 40, 'ms', 1],
+  ['top.screamGrit', 'Biss', 0, 1, 0.4, '%'],
+  ['top.screamVib', 'Vibrato', 0, 1, 0, '%'],
+  ['top.len', 'Länge', 40, 400, 140, 'ms', 1],
+  ['top.shape', 'Halten', 0, 1, 1, '%'],
   ['top.trans', 'Transient', 0, 1, 0.4, '%'],
   ['top.xo', 'Übergabe', 60, 260, 110, 'Hz', 1],
   ['top.mid', 'Pappe', -9, 9, 2, 'dB'],
+  ['top.midHz', 'Pappe-Ton', 200, 1500, 450, 'Hz', 1],
   ['top.pres', 'Präsenz', -6, 10, 3, 'dB'],
+  ['top.presHz', 'Präsenz-Ton', 1500, 9000, 4000, 'Hz', 1],
+  ['top.air', 'Luft', -6, 9, 0, 'dB'],
+  ['top.resoDb', 'Reso', 0, 18, 0, 'dB'],
+  ['top.resoQ', 'Reso-Güte', 1, 16, 6, 'q', 1],
   ['top.drive', 'Drive', 0, 30, 12, 'dB'],
   ['top.tone', 'Farbe', 2000, 16000, 9000, 'Hz', 1],
+  ['top.mix', 'Mix', 0, 1, 1, '%'],
+  ['top.drive2', 'Drive 2', 0, 30, 0, 'dB'],
   ['top.comp', 'Kompressor', 0, 1, 0.4, '%'],
   ['top.clip', 'Clipper', 0, 12, 3, 'dB'],
   // Kickbass: Klangerzeuger
@@ -257,6 +288,8 @@ export const SPEC = Object.fromEntries([
   ['bass.mud', 'Matsch', -12, 4, -3, 'dB'],
   ['bass.knurr', 'Knurren', -6, 10, 3, 'dB'],
   ['bass.comp', 'Kompressor', 0, 1, 0.45, '%'],
+  ['bass.resoDb', 'Reso', 0, 18, 0, 'dB'],
+  ['bass.resoQ', 'Reso-Güte', 1, 16, 6, 'q', 1],
   ['bass.drive', 'Drive', 0, 36, 18, 'dB'],
   ['bass.tone', 'Farbe', 600, 12000, 4500, 'Hz', 1],
   ['bass.mix', 'Mix', 0, 1, 1, '%'],
@@ -274,7 +307,7 @@ export const SPEC = Object.fromEntries([
 export const toNorm = (s, x) => clamp(s.log ? Math.log(x / s.min) / Math.log(s.max / s.min) : (x - s.min) / (s.max - s.min), 0, 1);
 export function fromNorm(s, n) {
   const x = s.log ? s.min * Math.pow(s.max / s.min, n) : s.min + (s.max - s.min) * n;
-  return s.unit === '%' ? Math.round(x * 100) / 100 : s.unit === 'Hz' || s.unit === 'bpm' || s.unit === 'ct' || s.unit === 'st' ? Math.round(x) : Math.round(x * 10) / 10;
+  return s.unit === '%' ? Math.round(x * 100) / 100 : ['Hz', 'bpm', 'ct', 'st', 'sst'].includes(s.unit) ? Math.round(x) : Math.round(x * 10) / 10;
 }
 /** Anzeige mit Einheit */
 export function fmtVal(s, x) {
@@ -284,6 +317,8 @@ export function fmtVal(s, x) {
     case 'ms': return c(x < 10 ? x.toFixed(1) : Math.round(x)) + ' ms';
     case 'dB': return (x > 0 ? '+' : x < 0 ? '−' : '') + c(Math.abs(x).toFixed(Math.abs(x) < 10 ? 1 : 0)) + ' dB';
     case 'st': return '+' + Math.round(x) + ' HT';
+    case 'sst': return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x)) + ' HT';
+    case 'q': return 'Q ' + c(x.toFixed(1));
     case 'ct': return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(Math.round(x)) + ' ct';
     case 'bpm': return Math.round(x) + '';
     default: return Math.round(x * 100) + '';
@@ -295,11 +330,15 @@ export { get as getP, put as setP };
 
 /** Standard-Design (Hardtekk-Standard) */
 export function defaultDesign() {
-  const d = { v: 1, name: 'Meine Kick', style: 'hardtekk', note: 7, pattern: 1, top: { harm: 1, dist: 1 }, bass: { char: 1, dist: 2, len16: 4, noteLen: 1, subOn: true } };
+  const d = { v: 1, name: 'Meine Kick', style: 'hardtekk', note: 7, pattern: 1,
+    top: { harm: 1, dist: 1, clickType: 0, tokWave: 0, bodyWave: 0, screamH: 4, resoH: 0, dist2: 2 },
+    bass: { char: 1, dist: 2, len16: 4, noteLen: 1, subOn: true, resoH: 0 } };
   for (const s of Object.values(SPEC)) put(d, s.path, s.def);
   return d;
 }
-const OPT = { 'top.harm': HARMS.length, 'top.dist': SHAPES.length, 'bass.char': CHARS.length, 'bass.dist': SHAPES.length, note: 12, pattern: PATTERNS.length };
+const OPT = { 'top.harm': HARMS.length, 'top.dist': SHAPES.length, 'top.clickType': CLICK_TYPES.length, 'top.tokWave': WAVES.length, 'top.bodyWave': WAVES.length,
+  'top.screamH': SCREAM_H.length, 'top.resoH': RESO_H.length, 'top.dist2': SHAPES.length, 'bass.char': CHARS.length, 'bass.dist': SHAPES.length, 'bass.resoH': RESO_H.length,
+  note: 12, pattern: PATTERNS.length };
 /** Design prüfen und auffüllen (aus localStorage, Stilen, alten Versionen) */
 export function sanitize(src = {}) {
   const d = defaultDesign();
@@ -314,7 +353,7 @@ export function sanitize(src = {}) {
 }
 
 // ---------------------------------------------------------------- Stile (Ausgangspunkte, frei interpretiert)
-const S = (id, label, desc, top, bass, more = {}) => ({ id, label, desc, top, bass, ...more });
+const S = (id, label, desc, top, bass, more = {}) => ({ id, label, desc, top, bass, grp: 'druck', ...more });
 export const STYLES = [
   S('hardtekk', 'Hardtekk', 'Der Allrounder: knackiger Top, verzerrter Röhren-Kickbass, rollt mit dem Bass', {}, {}),
   S('wupper', 'Wupper-Kick', 'Der Schwanz wummert im 16tel-Raster – lang, pumpend, hypnotisch',
@@ -338,7 +377,67 @@ export const STYLES = [
     {}, { char: 4, rate: 0.5, depth: 0.6, len16: 4, shape: 0.9, dist: 1, drive: 16, tone: 3500 }, { pattern: 3 }),
   S('subdruck', 'Sub-Druck', 'Für große Anlagen: langer, sauberer Sub, Verzerrung nur obenrum',
     { click: 0.5, xo: 120 }, { char: 0, depth: 0.2, pStart: 28, pTime: 26, len16: 6, shape: 0.85, subLvl: 3, subX: 110, subDb: 4, dist: 1, drive: 12, tone: 2500, mud: -4, par: 0.4 }, { pattern: 0 }),
+  // Schrill: kreischend hoch oben, alles auf ganzzahligen Obertönen des Grundtons, sauberer Sub darunter
+  S('hoelle', 'Höllen-Kick', 'Kreischender Schwanz hoch oben, gestimmt auf den 8. Oberton – darunter ein fetter, sauberer Sub',
+    { click: 0.8, clickTone: 7000, clickLen: 0.8, tok: 0.6, tokHz: 300, scream: 0.7, screamH: 4, screamLen: 120, screamGrit: 0.6, len: 160, trans: 0.7, pres: 7, presHz: 5000, air: 4, dist: 2, drive: 20, dist2: 3, drive2: 10, resoH: 7, resoDb: 8, xo: 130 },
+    { char: 8, depth: 0.85, rate: 0.55, pStart: 36, pTime: 16, len16: 4, shape: 0.85, resoH: 7, resoDb: 12, resoQ: 8, dist: 2, drive: 30, tone: 11000, knurr: 6, mud: -6, subLvl: 4, subX: 120, subDb: 3, duck: 0.5, clip: 6, par: 0.45 },
+    { grp: 'schrill', pattern: 0 }),
+  S('kreisch', 'Kreisch-Kick', 'Kurz, schrill, steigt ins Kreischen hinein – auf dem 12. Oberton',
+    { click: 0.7, clickTone: 8000, tok: 0.5, tokHz: 360, scream: 0.85, screamH: 3, screamLen: 90, screamBend: -12, screamTime: 25, screamGrit: 0.7, len: 120, trans: 0.6, pres: 6, air: 3, dist: 2, drive: 18, dist2: 2, drive2: 8 },
+    { char: 8, depth: 1, rate: 0.75, pStart: 40, pTime: 12, len16: 3, shape: 0.9, resoH: 6, resoDb: 10, resoQ: 10, dist: 2, drive: 32, tone: 12000, knurr: 4, mud: -6, subLvl: 5, subX: 115, subDb: 3, duck: 0.45, clip: 7, par: 0.4 },
+    { grp: 'schrill', pattern: 0 }),
+  S('fiep', 'Fiep-Kick', 'Ein hoher Pfeifton fiept über dem Sub – mit leichtem Vibrato',
+    { click: 0.6, clickTone: 9000, tok: 0.5, tokHz: 280, scream: 0.7, screamH: 5, screamLen: 180, screamBend: -5, screamTime: 30, screamGrit: 0.1, screamVib: 0.45, len: 210, pres: 4, air: 5, drive: 12 },
+    { char: 9, depth: 0.75, rate: 0.5, pStart: 34, pTime: 18, len16: 4, shape: 0.85, resoH: 7, resoDb: 9, resoQ: 12, dist: 1, drive: 24, tone: 12000, knurr: 3, mud: -5, subLvl: 4, subX: 110, subDb: 3, clip: 5, par: 0.35 },
+    { grp: 'schrill', pattern: 0 }),
+  S('hexe', 'Hexenkessel', 'FM-Hölle mit ganzzahligem Verhältnis, durch den Falter – brutal, aber im Ton',
+    { click: 0.75, clickType: 3, clickTone: 4200, clickLen: 3, tok: 0.6, tokWave: 3, tokHz: 320, scream: 0.5, screamH: 4, screamGrit: 0.9, dist: 3, drive: 16, dist2: 4, drive2: 8 },
+    { char: 10, depth: 0.8, rate: 0.6, pStart: 38, pTime: 14, len16: 4, shape: 0.85, resoH: 6, resoDb: 8, resoQ: 6, dist: 3, drive: 26, tone: 10000, knurr: 5, mud: -5, subLvl: 4, subX: 115, subDb: 3, clip: 7, par: 0.5 },
+    { grp: 'schrill', pattern: 0 }),
+  S('schrilltok', 'Schrill-Tok', 'Peitschender, sehr hoher Tok vorne, kurzer runder Kickbass – der Top macht den Lärm',
+    { click: 0.9, clickTone: 9000, clickLen: 0.5, tok: 0.9, tokHz: 520, tokLen: 40, tokWave: 1, tokSweep: 24, body: 0.5, harm: 3, scream: 0.6, screamH: 5, screamLen: 70, trans: 0.8, pres: 8, presHz: 6000, air: 6, dist: 2, drive: 22, clip: 5, xo: 140 },
+    { char: 0, depth: 0.3, pStart: 28, pTime: 10, len16: 2, shape: 0.6, dist: 1, drive: 14, tone: 3000, subLvl: 3, subX: 110, subDb: 4, mud: -4, par: 0.35 },
+    { grp: 'schrill', pattern: 2 }),
+  S('piuu', 'Piuu-Kick', 'Der Kreischer fällt von oben in den Ton – „piuu“, wie ein Laser auf die Eins',
+    { click: 0.6, tok: 0.5, tokHz: 260, scream: 0.8, screamH: 3, screamLen: 170, screamBend: 24, screamTime: 70, screamGrit: 0.5, len: 200, trans: 0.5, pres: 5, air: 3, dist: 2, drive: 16, resoH: 6, resoDb: 6 },
+    { char: 8, depth: 0.6, rate: 0.4, pStart: 36, pTime: 20, len16: 4, shape: 0.85, resoH: 6, resoDb: 8, resoQ: 8, dist: 1, drive: 26, tone: 9000, knurr: 4, mud: -5, subLvl: 4, subX: 115, subDb: 3, clip: 5, par: 0.4 },
+    { grp: 'schrill', pattern: 0 }),
 ];
+/** Top-Vorlagen: nur der Top, unabhängig vom Kickbass (Übergabe bleibt) */
+export const TOPS = [
+  { id: 'std', label: 'Standard', top: {} },
+  { id: 'knack', label: 'Knack', top: { click: 0.85, clickTone: 6000, clickLen: 0.6, tok: 0.4, body: 0.5, bodyLen: 30, noise: 0.2, len: 100, trans: 0.6 } },
+  { id: 'tok', label: 'Tok', top: { click: 0.3, tok: 0.9, tokHz: 260, tokLen: 30, tokWave: 1, body: 0.6 } },
+  { id: 'holz', label: 'Holz', top: { click: 0.8, clickType: 2, clickTone: 1800, clickLen: 3, tok: 0.5, tokHz: 220 } },
+  { id: 'metall', label: 'Metall', top: { click: 0.7, clickType: 3, clickTone: 3200, clickLen: 4, noise: 0.3, noiseTone: 6000, pres: 5 } },
+  { id: 'peitsche', label: 'Peitsche', top: { click: 0.9, noise: 0.5, noiseLen: 30, noiseTone: 4000, trans: 0.8, pres: 7, air: 4 } },
+  { id: 'saege', label: 'Säge', top: { tok: 0.8, tokHz: 330, tokWave: 3, body: 0.6, bodyWave: 2, dist: 3, drive: 16 } },
+  { id: 'kreischer', label: 'Kreischer', top: { click: 0.6, tok: 0.5, len: 150, scream: 0.8, screamH: 4, screamLen: 110, screamGrit: 0.5, resoH: 7, resoDb: 9 } },
+  { id: 'piuu', label: 'Piuu', top: { click: 0.5, scream: 0.8, screamH: 3, screamLen: 160, screamBend: 24, screamTime: 80, len: 190 } },
+  { id: 'fiep', label: 'Fiep', top: { click: 0.5, scream: 0.7, screamH: 5, screamLen: 180, screamBend: -7, screamTime: 30, screamGrit: 0.1, screamVib: 0.5, len: 200 } },
+];
+/** Top-Vorlage auf ein Design legen (Kickbass und Übergabe bleiben) */
+export function applyTop(d, id) {
+  const t = TOPS.find((x) => x.id === id) || TOPS[0], n = defaultDesign().top;
+  const out = JSON.parse(JSON.stringify(d));
+  out.top = { ...n, ...t.top, xo: d.top.xo };
+  return sanitize(out);
+}
+/** Top würfeln – in musikalischen Grenzen, Obertöne bleiben ganzzahlig */
+export function randomTop(d, R = Math.random) {
+  const out = JSON.parse(JSON.stringify(d)), T = out.top, pick = (a) => a[Math.floor(R() * a.length)];
+  const set = (k, lo, hi, curve = 1) => { const s = SPEC['top.' + k]; T[k] = fromNorm(s, Math.pow(lo + (hi - lo) * R(), curve)); };
+  set('click', 0.2, 1); set('clickTone', 0.2, 0.95); set('clickLen', 0.05, 0.6);
+  set('tok', 0.2, 1); set('tokHz', 0.1, 0.75); set('tokLen', 0.2, 0.7); set('tokSweep', 0.3, 0.9);
+  set('body', 0.2, 1); set('bodyLen', 0.2, 0.6); set('bodyFall', 0.2, 0.7);
+  set('noise', 0, 0.5); set('noiseLen', 0.1, 0.6); set('noiseTone', 0.3, 0.9);
+  T.scream = R() < 0.45 ? Math.round(R() * 90) / 100 : 0;
+  set('screamLen', 0.3, 0.8); set('screamBend', 0.2, 0.8); set('screamTime', 0.2, 0.8); set('screamGrit', 0, 1); T.screamVib = R() < 0.3 ? Math.round(R() * 60) / 100 : 0;
+  set('trans', 0.2, 0.8); set('shape', 0.4, 1); set('len', 0.25, 0.7);
+  T.clickType = Math.floor(R() * CLICK_TYPES.length); T.tokWave = pick([0, 0, 1, 2, 3]); T.bodyWave = pick([0, 0, 0, 1, 2]);
+  T.harm = pick([1, 1, 2, 3]); T.screamH = Math.floor(R() * SCREAM_H.length);
+  return sanitize(out);
+}
 /** Stil auf ein Design legen – Tempo, Grundton und Name bleiben */
 export function applyStyle(d, id) {
   const st = STYLES.find((s) => s.id === id) || STYLES[0];
@@ -356,6 +455,7 @@ export const QUESTIONS = [
   { id: 'deep', q: 'Wie soll er unten klingen?', a: ['Tief & rund', 'Ausgewogen', 'Knurrig'], def: 1 },
   { id: 'rough', q: 'Sauber oder dreckig?', a: ['Sauber', 'Etwas Dreck', 'Brrr', 'Kaputt'], def: 1 },
   { id: 'click', q: 'Wie viel Klick vorne?', a: ['Kaum', 'Dezent', 'Knackig', 'Peitschend'], def: 2 },
+  { id: 'shrill', q: 'Wie schrill obenrum?', a: ['Wie der Stil', 'Etwas', 'Schrill', 'Höllisch'], def: 0 },
   { id: 'rig', q: 'Wo läuft das?', a: ['Kopfhörer', 'Club', 'Große Anlage'], def: 2 },
 ];
 export const defaultAnswers = () => Object.fromEntries(QUESTIONS.map((q) => [q.id, q.def]));
@@ -380,6 +480,14 @@ export function applyAnswers(d0, ans) {
   // Klick
   T.click = [0.12, 0.35, 0.6, 0.85][a.click]; T.trans = [0.1, 0.3, 0.5, 0.8][a.click]; add(T, 'pres', [-3, 0, 2, 5][a.click]);
   T.clickTone *= [0.7, 0.9, 1, 1.3][a.click];
+  // Schrill: Kreischer im Top, gestimmte Resonanz vor dem Verzerrer, Sub bleibt kräftig
+  if (a.shrill >= 1) {
+    T.scream = Math.max(T.scream, [0, 0.35, 0.65, 0.9][a.shrill]); T.resoH = T.resoH || 7; T.resoDb = Math.max(T.resoDb, [0, 4, 7, 10][a.shrill]);
+    B.resoH = B.resoH || [0, 7, 6, 6][a.shrill]; B.resoDb = Math.max(B.resoDb, [0, 5, 9, 13][a.shrill]); B.resoQ = Math.max(B.resoQ, 7);
+    add(T, 'pres', [0, 1, 3, 5][a.shrill]); add(T, 'air', [0, 1, 3, 5][a.shrill]); B.tone = Math.max(B.tone, [0, 6000, 9000, 11000][a.shrill]);
+    add(B, 'subLvl', [0, 1, 2, 3][a.shrill]); add(B, 'mud', -2);
+    if (a.shrill === 3) { if (!CHARS[B.char].schrill) { B.char = 8; B.depth = 0.85; B.rate = 0.55; } T.drive2 = Math.max(T.drive2, 10); add(B, 'drive', 6); }
+  }
   // Anlage
   if (a.rig === 0) { add(B, 'knurr', 2); add(B, 'subLvl', -1); B.low = Math.max(B.low, 30); }
   if (a.rig === 2) { add(B, 'subLvl', 1.5); B.low = 26; B.subX = Math.max(B.subX, 100); B.duck += 0.1; }
@@ -387,24 +495,59 @@ export function applyAnswers(d0, ans) {
 }
 
 // ---------------------------------------------------------------- Top-Kick
+/** Wellenform additiv (bandbegrenzt): 0 Sinus · 1 Dreieck · 2 Rechteck · 3 Säge */
+function wave(ph, kind, f) {
+  if (!kind) return Math.sin(TAU * ph);
+  const K = Math.max(1, Math.min(15, Math.floor(18000 / Math.max(1, f))));
+  let y = 0;
+  if (kind === 3) { for (let k = 1; k <= K; k++) y += Math.sin(TAU * k * ph) / k; return y * 0.6; }
+  for (let k = 1; k <= K; k += 2) y += kind === 1 ? ((((k - 1) / 2) % 2 ? -1 : 1) * Math.sin(TAU * k * ph)) / (k * k) : Math.sin(TAU * k * ph) / k;
+  return kind === 1 ? y * 0.81 : y * 0.95;
+}
+const METAL = [1, 1.483, 2.137, 2.79, 3.61];
 function topCore(d) {
   const T = d.top, f0 = f0Of(d.note, d.fine), N = Math.round((T.len / 1000) * RATE), out = new Float32Array(N);
-  const r = rng(1234 + d.note), bp = new BQ('bp', T.clickTone, 1.1), hpN = new BQ('hp', 2500, 0.7), hpN2 = new BQ('hp', 2500, 0.7);
-  const bodyEnd = f0 * HARMS[T.harm], bodyStart = Math.max(bodyEnd * 5, 500);
-  const tokLen = T.tokLen / 1000, bodyLen = T.bodyLen / 1000, noiseLen = T.noiseLen / 1000;
-  let pt = 0, pb = 0;
+  const r = rng(1234 + d.note), bp = new BQ('bp', T.clickTone, T.clickType === 2 ? 9 : 1.1), hpN = new BQ('hp', T.noiseTone, 0.7), hpN2 = new BQ('hp', T.noiseTone, 0.7);
+  const bodyEnd = f0 * HARMS[T.harm], bodyStart = Math.max(bodyEnd * 5, 500), bodyFall = T.bodyFall / 1000;
+  const tokLen = T.tokLen / 1000, bodyLen = T.bodyLen / 1000, noiseLen = T.noiseLen / 1000, cl = T.clickLen / 1000, tokJ = Math.pow(2, T.tokSweep / 12) - 1;
+  const scH = f0 * SCREAM_H[T.screamH], scL = T.screamLen / 1000, scB = Math.pow(2, T.screamBend / 12) - 1, scT = T.screamTime / 1000;
+  const mph = METAL.map(() => 0);
+  const hold = (N / RATE) * lerp(0.05, 1, T.shape), kexp = lerp(2.2, 1, T.shape);
+  let pt = 0, pb = 0, ps = 0;
   for (let i = 0; i < N; i++) {
     const t = i / RATE;
-    // Klick: kurzer Impuls + Rauschstoß durch einen Bandpass
-    const c = bp.run((i < 2 ? 6 : 0) + (r() * 2 - 1) * Math.exp(-t / 0.0011)) * T.click * 2.6;
-    // Tok: Sinus, rast in 3 ms von oben auf seine Tonhöhe
-    pt += (T.tokHz * (1 + 5 * Math.exp(-t / 0.003))) / RATE;
-    const tok = Math.sin(TAU * pt) * Math.exp(-t / tokLen) * T.tok;
-    // Körper: auf ein Vielfaches des Grundtons gestimmt, startet phasengleich mit dem Kickbass
-    pb += (bodyEnd + (bodyStart - bodyEnd) * Math.exp(-t / 0.009)) / RATE;
-    const body = Math.sin(TAU * pb) * (t < 0.004 ? 1 : Math.exp(-(t - 0.004) / bodyLen)) * T.body;
+    // A Klick
+    let c = 0;
+    if (T.click > 0.001) {
+      const e = Math.exp(-t / cl);
+      if (T.clickType === 0) c = bp.run((i < 2 ? 6 : 0) + (r() * 2 - 1) * e) * 2.6;
+      else if (T.clickType === 1) c = bp.run((r() * 2 - 1) * e * 1.4) * 2.8;
+      else if (T.clickType === 2) c = bp.run((i < 2 ? 8 : 0) + (r() * 2 - 1) * Math.exp(-t / 0.0004)) * 3 * Math.exp(-t / (cl * 3));
+      else { for (let k = 0; k < METAL.length; k++) { mph[k] += (T.clickTone * 0.5 * METAL[k]) / RATE; c += Math.sin(TAU * mph[k]) / (k + 1); } c *= Math.exp(-t / (cl * 4)) * 0.9; }
+      c *= T.click;
+    }
+    // B Tok: springt von oben auf seine Tonhöhe
+    const ft = T.tokHz * (1 + tokJ * Math.exp(-t / 0.003));
+    pt += ft / RATE; if (pt >= 1) pt -= 1;
+    const tok = T.tok > 0.001 ? wave(pt, T.tokWave, ft) * Math.exp(-t / tokLen) * T.tok : 0;
+    // C Körper: fällt auf ein Vielfaches des Grundtons, phasengleich mit dem Kickbass
+    const fb = bodyEnd + (bodyStart - bodyEnd) * Math.exp(-t / bodyFall);
+    pb += fb / RATE; if (pb >= 1) pb -= 1;
+    const body = T.body > 0.001 ? wave(pb, T.bodyWave, fb) * (t < 0.004 ? 1 : Math.exp(-(t - 0.004) / bodyLen)) * T.body : 0;
+    // D Rauschen
     const nz = hpN2.run(hpN.run(r() * 2 - 1)) * Math.exp(-t / noiseLen) * T.noise * 0.9;
-    out[i] = c + tok + body + nz;
+    // E Kreischer: gleitet auf einen ganzzahligen Oberton des Grundtons
+    let sc = 0;
+    if (T.scream > 0.001 && t < scL) {
+      const vib = T.screamVib * 0.5 * Math.sin(TAU * 7 * t) * Math.min(1, t / 0.03);
+      const fs = scH * (1 + scB * Math.exp(-t / scT)) * Math.pow(2, vib / 12);
+      ps += fs / RATE; if (ps >= 1) ps -= 1;
+      const g = T.screamGrit, u = t / scL;
+      const y = Math.sin(TAU * ps + g * 2.5 * Math.sin(TAU * 2 * ps)) + g * 0.35 * Math.sin(TAU * 3 * ps);
+      sc = Math.tanh(y * (1 + g * 3)) * Math.min(1, t / 0.0015) * (u < 0.35 ? 1 : Math.pow(1 - (u - 0.35) / 0.65, 1.5)) * T.scream * 0.9;
+    }
+    const env = t < hold ? 1 : Math.pow(Math.max(0, 1 - (t - hold) / Math.max(1e-4, N / RATE - hold)), kexp);
+    out[i] = (c + tok + body + nz + sc) * env;
   }
   return out;
 }
@@ -416,8 +559,12 @@ export function renderTop(d) {
   const T = d.top, x = topCore(d), st = {};
   normalize(x, 1);
   transient(x, T.trans);
-  filt(x, ...lr4('hp', T.xo), new BQ('peak', 450, 1, T.mid), new BQ('peak', 4000, 0.8, T.pres));
-  distort(x, { type: T.dist, drive: T.drive, tone: T.tone, mix: 1 });
+  const f0 = f0Of(d.note, d.fine), eq = [...lr4('hp', T.xo), new BQ('peak', T.midHz, 1, T.mid), new BQ('peak', T.presHz, 0.8, T.pres)];
+  if (Math.abs(T.air) > 0.05) eq.push(new BQ('hs', 10000, 0.7, T.air));
+  filt(x, ...eq);
+  if (T.resoH && T.resoDb > 0.05) { normalize(x, 1); filt(x, new BQ('peak', f0 * RESO_H[T.resoH], T.resoQ, T.resoDb)); } // gestimmte Resonanz
+  distort(x, { type: T.dist, drive: T.drive, tone: T.tone, mix: T.mix });
+  if (T.drive2 > 0.05) distort(x, { type: T.dist2, drive: T.drive2, tone: Math.min(16000, T.tone * 1.3), mix: 1 });
   filt(x, new BQ('hp', T.xo * 0.85)); // Verzerrung erzeugt Differenztöne → unten nochmal sauber machen
   normalize(x, 1);
   st.comp = T.comp > 0.01 ? compress(x, { thr: -T.comp * 18, ratio: 4, att: 2, rel: 45, makeup: T.comp * 6 }) : 0;
@@ -439,7 +586,7 @@ function bassCore(d, note) {
   const ch = B.char, dep = B.depth, rate = B.rate;
   const brrHz = lerp(14, 46, rate), wob = (d.bpm / 60) * WUPPER_DIVS[Math.min(4, Math.floor(rate * 5))][1];
   const det = Math.pow(2, lerp(4, 40, rate) / 1200), ratio = FM_RATIOS[Math.min(3, Math.floor(rate * 4))], drift = rate * 3;
-  const nlp = new BQ('lp', 220, 0.8), nlp2 = new BQ('lp', 220, 0.8);
+  const nlp = new BQ('lp', 220, 0.8), nlp2 = new BQ('lp', 220, 0.8), Hk = lageOf(ch, rate);
   let ph = 0, ph2 = 0, pm = 0, pl = 0, br = 0;
   for (let i = 0; i < N; i++) {
     const t = i / RATE;
@@ -470,6 +617,22 @@ function bassCore(d, note) {
       }
       case 5: { const k = 1 + dep * 9; y = Math.tanh(k * s) / Math.tanh(k); break; }
       case 6: { pm += (f * ratio) / RATE; if (pm >= 1) pm -= 1; y = Math.sin(TAU * ph + dep * 4 * (0.35 + 0.65 * Math.exp(-t / 0.09)) * Math.sin(TAU * pm)); break; }
+      case 8: { // Kreischen: Bündel ganzzahliger Obertöne ab dem H-ten – phasenstarr am Grundton, folgt der Pitch-Hüllkurve
+        let sc = 0;
+        for (let k = 0; k < 4; k++) if (f * (Hk + k) < 19000) sc += Math.sin(TAU * (Hk + k) * ph + k * 0.7) / (k + 1);
+        y = s * 0.7 + dep * 1.3 * Math.tanh(sc * 1.6) * Math.min(1, t / 0.006);
+        break;
+      }
+      case 9: { // Fiepen: reiner hoher Oberton mit leichtem Vibrato (Phase bleibt am Grundton)
+        const fh = f * Hk < 19000 ? Math.sin(TAU * Hk * ph + 0.35 * Math.sin(TAU * 6.5 * t) * Math.min(1, t / 0.05)) : 0;
+        y = s + dep * 1.1 * fh * Math.min(1, t / 0.01);
+        break;
+      }
+      case 10: { // Hölle: FM mit ganzzahligem Verhältnis und hohem Index – kreischt, bleibt harmonisch
+        const I = dep * 9 * (0.45 + 0.55 * Math.exp(-t / 0.12));
+        y = 0.55 * s + 0.75 * Math.sin(TAU * ph + I * Math.sin(TAU * Hk * ph));
+        break;
+      }
       default: y = s;
     }
     x[i] = y * env;
@@ -498,6 +661,8 @@ export function renderBass(d, { note = false } = {}) {
   // 3 Kompressor (dick machen)
   normalize(x, 1);
   st.comp = B.comp > 0.01 ? compress(x, { thr: -B.comp * 24, ratio: 4, att: 8, rel: 70, makeup: B.comp * 10 }) : 0;
+  // 3b Gestimmte Resonanz: hebt einen Oberton vor dem Verzerrer an → er kreischt auf diesem Ton
+  if (B.resoH && B.resoDb > 0.05) { normalize(x, 1); filt(x, new BQ('peak', f0 * RESO_H[B.resoH], B.resoQ, B.resoDb)); }
   // 4 Verzerrer
   distort(x, { type: B.dist, drive: B.drive, tone: B.tone, mix: B.mix });
   // 5 Sub-Verstärker + Transient-Platz: unten sauberer Sinus, oben die Verzerrung (zu Beginn weggeduckt für den Top)
