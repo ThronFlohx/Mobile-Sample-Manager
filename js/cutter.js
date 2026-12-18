@@ -73,6 +73,7 @@ export function initCutter(opts) {
     $$('#tab-loop .beat-dots').forEach((g) => [...g.children].forEach((d, i) => { d.classList.toggle('on', i === b % 4); d.classList.toggle('first', i === 0 && b === 0); }));
   };
   initLaneEvents();
+  checkStemCrash();
   onChange(() => { if (C.lanes.length) updateFooter(); });
   let rz = 0;
   window.addEventListener('resize', () => { cancelAnimationFrame(rz); rz = requestAnimationFrame(() => { for (const l of C.lanes) drawLane(l); }); });
@@ -188,7 +189,8 @@ async function askStems(lane) {
   for (const k of Object.keys(ST.MODELS)) cached[k] = await ST.isCached(k);
   const hint = (st) => {
     const m = ST.MODELS[st.model];
-    return `Dauer etwa ${fmtDur((b - a) * m.rtf)} · braucht ${m.ram} Arbeitsspeicher${st.model === 'scnet-large' ? ' (eher für neuere Handys, Tablets und PCs)' : ''}.${cached[st.model] ? '' : ` Beim ersten Mal ca. ${ST.ENGINE_MB + m.mb} MB Download, danach offline.`}`;
+    const big = st.model === 'scnet-large';
+    return `Dauer etwa ${fmtDur((b - a) * m.rtf)} · braucht ${m.ram} Arbeitsspeicher${big && !ST.IOS ? ' (eher für neuere Handys, Tablets und PCs)' : ''}.${big && ST.IOS ? ' <b>Auf iPad/iPhone kann „Beste“ abstürzen</b> (weißer Bildschirm) – Safari erlaubt Seiten dort weniger Speicher. „Schnell“ ist sicherer.' : ''}${cached[st.model] ? '' : ` Beim ersten Mal ca. ${ST.ENGINE_MB + m.mb} MB Download, danach offline.`}`;
   };
   const st = { model: ST.MODELS[o.model] ? o.model : 'scnet', noDrums: o.noDrums };
   const ok = await modal({
@@ -248,6 +250,18 @@ async function nextStem() {
     else toast('Stem-Trennung abgebrochen');
   }
   nextStem();
+}
+
+/** Beim Start: Wurde die App während einer Trennung beendet? (iPad/iPhone: weißer Bildschirm bei vollem Speicher) */
+function checkStemCrash() {
+  const c = ST.takeCrashed();
+  if (!c) return;
+  const wasBest = c.model === 'scnet-large';
+  if (wasBest) ST.setOpts({ ...ST.getOpts(), model: 'scnet' });
+  setTimeout(() => alertDialog('Stem-Trennung unterbrochen',
+    `Die letzte Trennung ist nicht fertig geworden – vermutlich war der Arbeitsspeicher des Geräts voll${ST.IOS ? ' (iPad und iPhone beenden die App dann einfach, es bleibt ein weißer Bildschirm)' : ''}.` +
+    (wasBest ? '<br><br>Ich habe die Qualität auf <b>„Schnell“</b> umgestellt – die braucht deutlich weniger Speicher.' : '<br><br>Andere Apps schließen und es nochmal versuchen; kürzere Ausschnitte helfen auch.') +
+    '<br><br><span class="muted small">Falls du die App nur selbst geschlossen hast, kannst du diesen Hinweis ignorieren.</span>'), 600);
 }
 
 function releaseWake() { try { wakeLock?.release(); } catch (e) { /* ignore */ } wakeLock = null; }

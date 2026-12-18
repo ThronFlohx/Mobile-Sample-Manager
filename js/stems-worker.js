@@ -16,10 +16,8 @@ import * as ort from './vendor/ort/ort.wasm.min.mjs';
 
 const BASE = new URL('./vendor/ort/', import.meta.url).href;
 ort.env.wasm.wasmPaths = BASE;
-// Wenige Kerne: Handy bleibt bedienbar und wird nicht so heiß (jeder Kern bringt nur wenig mehr Tempo)
-const MOBILE = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
-const CORES = navigator.hardwareConcurrency || 2;
-ort.env.wasm.numThreads = self.crossOriginIsolated ? Math.max(1, Math.min(MOBILE ? 2 : 4, CORES - 1)) : 1;
+// Anzahl Kerne gibt die Seite mit (stems.js – iPads erkennt man nur dort); ohne Cross-Origin-Isolation nur einer
+ort.env.wasm.numThreads = 1;
 ort.env.logLevel = 'error';
 
 const SOURCES = ['drums', 'bass', 'other', 'vocals'];
@@ -69,9 +67,15 @@ function stftInto(x, zr, zi, T) {
   }
 }
 
-/** iSTFT der Ebenen [F, T] (Werte schon durch SCALE geteilt) → L Samples */
+// Puffer werden wiederverwendet: Safari (iPad/iPhone) räumt Speicher in Workern nur zögerlich auf, viele neue
+// Arrays pro Stück lassen den Verbrauch dort wachsen, bis iOS die Seite beendet (weißer Bildschirm)
+const bufs = {};
+const buf = (key, Ctor, n) => { let b = bufs[key]; if (!b || b.length !== n) b = bufs[key] = new Ctor(n); return b; };
+
+/** iSTFT der Ebenen [F, T] (Werte schon durch SCALE geteilt) → L Samples (Puffer wird beim nächsten Aufruf überschrieben) */
 function istftFrom(z, offRe, offIm, L, T) {
-  const out = new Float64Array((T - 1) * HOP + N_FFT);
+  const out = buf('ola', Float64Array, (T - 1) * HOP + N_FFT);
+  out.fill(0);
   for (let t = 0; t < T; t++) {
     for (let f = 0; f < F; f++) { FFT.re[f] = z[offRe + f * T + t] / SCALE; FFT.im[f] = z[offIm + f * T + t] / SCALE; }
     FFT.im[0] = 0; FFT.im[F - 1] = 0;
@@ -81,7 +85,7 @@ function istftFrom(z, offRe, offIm, L, T) {
     for (let i = 0; i < N_FFT; i++) out[pos + i] += FFT.re[i] / N_FFT;
   }
   // Fensterhüllkurve (Rechteckfenster: Anzahl überlappender Frames), Center-Pad entfernen
-  const res = new Float32Array(L);
+  const res = buf('res', Float32Array, L);
   for (let i = 0; i < L; i++) {
     const j = i + PAD;
     let cnt = 0;
@@ -174,9 +178,10 @@ async function session(name, onProgress) {
 // ---------------------------------------------------------------- Trennen
 let cancelled = false;
 
-async function separate({ channels, model = 'scnet', step = 0.5, drums = false }) {
+async function separate({ channels, model = 'scnet', step = 0.5, drums = false, threads = 0 }) {
   cancelled = false;
   const post = (o) => self.postMessage(o);
+  if (threads && !sessions.size) ort.env.wasm.numThreads = self.crossOriginIsolated ? threads : 1;
   const sess = await session(model, (p) => post({ type: 'progress', phase: 'load', p }));
   post({ type: 'device', device, threads: ort.env.wasm.numThreads });
 
@@ -204,6 +209,8 @@ async function separate({ channels, model = 'scnet', step = 0.5, drums = false }
   const wsum = new Float32Array(M);
   const spec = new Float32Array(2 * C * F * T), seg = new Float32Array(L);
   const inName = sess.inputNames[0], outName = sess.outputNames[0];
+  // Eingabe-Tensor einmal anlegen (vorab angelegte Ausgabe-Tensoren füllt der CPU-Rechenkern nicht – geprüft)
+  const inT = new ort.Tensor('float32', spec, [1, 2 * C, F, T]);
   const t0 = performance.now();
 
   for (let k = 0; k < starts.length; k++) {
@@ -214,8 +221,8 @@ async function separate({ channels, model = 'scnet', step = 0.5, drums = false }
       for (let i = 0; i < L; i++) x[i] = i < len ? xAt(c, start + i) : refl ? xAt(c, start + reflect(i, len)) : 0;
       stftInto(x, spec.subarray(2 * c * F * T, (2 * c + 1) * F * T), spec.subarray((2 * c + 1) * F * T, (2 * c + 2) * F * T), T);
     }
-    const out = await sess.run({ [inName]: new ort.Tensor('float32', spec, [1, 2 * C, F, T]) });
-    const z = out[outName].data;
+    const res = await sess.run({ [inName]: inT });
+    const z = res[outName].data;
     for (let j = 0; j < want.length; j++) {
       for (let c = 0; c < C; c++) {
         const b = 2 * (want[j] * C + c) * F * T;
@@ -230,7 +237,7 @@ async function separate({ channels, model = 'scnet', step = 0.5, drums = false }
         }
       }
     }
-    out[outName].dispose?.();
+    res[outName].dispose?.(); // Verweis sofort lösen, damit der Speicher früh frei wird
     const el = (performance.now() - t0) / 1000;
     post({ type: 'progress', phase: 'run', p: (k + 1) / starts.length, eta: (el / (k + 1)) * (starts.length - k - 1) });
   }

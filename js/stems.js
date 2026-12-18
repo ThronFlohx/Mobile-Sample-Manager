@@ -8,6 +8,25 @@ export const MODELS = {
 };
 export const ENGINE_MB = 15; // Rechenkern (WebAssembly), einmalig
 
+// iPhone/iPad (iPadOS meldet sich als Mac – an Touch erkennbar). Safari beendet dort Seiten, die zu viel
+// Arbeitsspeicher brauchen, ohne Fehlermeldung (weißer Bildschirm).
+export const IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const MOBILE = IOS || (navigator.userAgentData?.mobile ?? /Android|Mobile/i.test(navigator.userAgent));
+/** Rechenkerne: auf Handys/Tablets 2 (bleibt bedienbar, weniger Speicher), sonst bis 4 */
+const threads = () => Math.max(1, Math.min(MOBILE ? 2 : 4, (navigator.hardwareConcurrency || 2) - 1));
+
+// Merker für eine laufende Trennung: Steht er beim nächsten Start noch da, wurde die App mittendrin beendet
+// (meist: Speicher voll) – dann gibt es einen Hinweis und „Schnell“ wird eingestellt.
+const RUN_KEY = 'msm.stems.run';
+const mark = (v) => { try { if (v) localStorage.setItem(RUN_KEY, JSON.stringify(v)); else localStorage.removeItem(RUN_KEY); } catch (e) { /* ignore */ } };
+/** Abgebrochene Trennung vom letzten Mal (einmalig) → { model, at } oder null */
+export function takeCrashed() {
+  let v = null;
+  try { v = JSON.parse(localStorage.getItem(RUN_KEY) || 'null'); } catch (e) { /* ignore */ }
+  mark(null);
+  return v && Date.now() - v.at < 12 * 3600e3 ? v : null;
+}
+
 export function getOpts() {
   const d = { model: 'scnet', noDrums: true };
   try { return { ...d, ...JSON.parse(localStorage.getItem(KEY) || '{}') }; } catch (e) { return d; }
@@ -47,14 +66,15 @@ export function split(channels, { model = 'scnet', drums = true, onProgress = ()
       else if (d.type === 'error') { finish(); dropWorker(); reject(Object.assign(new Error(d.message), { cancelled: d.message === 'abgebrochen', download: !!d.download })); }
     };
     const fail = (e) => { finish(); dropWorker(); reject(new Error(e.message || 'Der Stem-Splitter ist abgestürzt (zu wenig Speicher?)')); };
-    const finish = () => { done = true; w.removeEventListener('message', on); w.removeEventListener('error', fail); };
+    const finish = () => { done = true; mark(null); w.removeEventListener('message', on); w.removeEventListener('error', fail); };
     w.addEventListener('message', on);
     w.addEventListener('error', fail);
     // Kanäle an den Worker übergeben, ohne Kopie (spart bei langen Songs viel Speicher). Die Arrays des
     // Aufrufers sind danach leer; teilen sich Kanäle einen Puffer, wird kopiert.
     const own = (c, i) => c.byteOffset === 0 && c.byteLength === c.buffer.byteLength && channels.findIndex((d) => d.buffer === c.buffer) === i;
     const chs = channels.map((c, i) => (own(c, i) ? c : new Float32Array(c)));
-    w.postMessage({ type: 'run', channels: chs, model, drums, step: 0.5 }, chs.map((c) => c.buffer));
+    mark({ model, at: Date.now() });
+    w.postMessage({ type: 'run', channels: chs, model, drums, step: 0.5, threads: threads() }, chs.map((c) => c.buffer));
   });
   return { promise, cancel: () => { if (!done) w.postMessage({ type: 'cancel' }); } };
 }
