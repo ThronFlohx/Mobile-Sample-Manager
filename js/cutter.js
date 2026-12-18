@@ -35,6 +35,11 @@ const activeLane = () => laneById(C.activeId);
 const beatDur = (src) => 60 / src.bpm;
 const regionLen = (lane) => lane.bars * 4 * beatDur(srcOf(lane));
 const groupLanes = (lane) => (lane.group ? C.lanes.filter((l) => l.group === lane.group) : [lane]);
+// Längen: bis 4 Takte eine Datei; 8 und 16 Takte werden beim Speichern in Dateien à 4 Takte geteilt
+// (für Pattern-Ketten, z. B. Blechtribe Sync Groups: jede Datei auf ein Pattern der Kette)
+const BAR_OPTS = [1, 2, 4, 8, 16];
+const PART_BARS = 4;
+const partCount = (l) => (l.bars > PART_BARS ? l.bars / PART_BARS : 1);
 
 // ---------------------------------------------------------------- Init
 export function initCutter(opts) {
@@ -342,7 +347,9 @@ function refreshLanes() {
   updateFooter();
   const l = activeLane(), box = $('#cutEdit');
   if (C.view !== 'edit' || !l || !edEl()) return;
-  $$('[data-bars]', box).forEach((b) => b.classList.toggle('on', +b.dataset.bars === l.bars));
+  $$('[data-bars]', box).forEach((b) => { b.classList.toggle('on', +b.dataset.bars === l.bars); b.disabled = !barsFit(l, +b.dataset.bars); });
+  const pt = $('[data-role=parts]', box);
+  if (pt) pt.textContent = partsTxt(l);
   const bi = $('[data-act=bpm]', box);
   if (bi) bi.value = srcOf(l).bpm;
   const info = $('[data-role=bpminfo]', box);
@@ -359,6 +366,9 @@ function groupLabel(g) {
 const outLenOf = (l) => (l.bars * 4 * 60) / C.targetBpm;
 const fmtBpm = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
 const barsTxt = (b) => `${b} ${b === 1 ? 'Takt' : 'Takte'}`;
+const partsTxt = (l) => (partCount(l) > 1 ? `→ ${partCount(l)} Dateien à ${PART_BARS} Takte` : '1 Datei');
+/** Passt die Länge in die Datei? (alle Spuren der Sync-Gruppe) */
+const barsFit = (l, b) => groupLanes(l).every((x) => { const s = srcOf(x); return (b * 4 * 60) / s.bpm <= s.dur + 0.05; });
 const fmtPos = (t, d = 1) => { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(d).padStart(3 + d, '0').replace('.', ',')}`; };
 
 function render() {
@@ -400,7 +410,7 @@ function laneBlocks() {
 
 function rowSub(l) {
   const src = srcOf(l);
-  return `${barsTxt(l.bars)} · ${fmtPos(l.start)} · ${fmtBpm(src.bpm)} BPM`;
+  return `${barsTxt(l.bars)}${partCount(l) > 1 ? ` (${partCount(l)}×${PART_BARS})` : ''} · ${fmtPos(l.start)} · ${fmtBpm(src.bpm)} BPM`;
 }
 
 function rowHtml(l) {
@@ -477,8 +487,9 @@ function editorHtml(l) {
     </div>
 
     <div class="group ed-settings">
-      <div class="cell"><span class="cell-label">Länge</span>
-        <div class="seg">${[1, 2, 4].map((b) => `<button data-bars="${b}" class="${b === l.bars ? 'on' : ''}">${barsTxt(b)}</button>`).join('')}</div>
+      <div class="cell col">
+        <div class="row-between"><span class="cell-label">Takte</span><span class="muted small" data-role="parts">${partsTxt(l)}</span></div>
+        <div class="seg bars-seg">${BAR_OPTS.map((b) => `<button data-bars="${b}" class="${b === l.bars ? 'on' : ''}"${barsFit(l, b) ? '' : ' disabled'}>${b}</button>`).join('')}</div>
       </div>
       <div class="cell col">
         <div class="row-between"><span class="cell-label">Tempo der Datei</span><span class="muted small" data-role="stretch"></span></div>
@@ -534,6 +545,7 @@ function updateLaneMeta(l) {
   ed.querySelector('.ed-meta').innerHTML =
     `<span class="chip">${ic('note')}${esc(src.name.slice(0, 24))}</span>` +
     `<span class="chip">${barsTxt(l.bars)} · ${fmtSec(outLenOf(l))}</span>` +
+    (partCount(l) > 1 ? `<span class="chip parts">${partCount(l)} Dateien à ${PART_BARS} Takte</span>` : '') +
     (l.group ? `<span class="chip sync">${ic('link')}${groupLabel(l.group)}</span>` : '');
   ed.querySelector('.region-info').textContent = `${fmtPos(l.start, 2)} – ${fmtPos(l.start + regionLen(l), 2)}`;
   const st = $('#cutEdit [data-role=stretch]');
@@ -925,6 +937,12 @@ function drawLane(l) {
       g.fillStyle = isBar ? 'rgba(255,255,255,0.4)' : 'rgba(255,255,255,0.12)';
       g.fillRect(px, 0, isBar ? 1.5 * s2.dpr : 1, s2.h);
       if (isBar && k >= 0 && k < l.bars * 4) { g.fillStyle = 'rgba(255,255,255,0.75)'; g.fillText(String(k / 4 + 1), px + 5 * s2.dpr, 14 * s2.dpr); }
+      // Grenze zwischen zwei Dateien (je 4 Takte)
+      if (partCount(l) > 1 && k > 0 && k < l.bars * 4 && k % (PART_BARS * 4) === 0) {
+        g.fillStyle = 'rgba(255,214,10,0.9)';
+        g.fillRect(px - s2.dpr, 0, 2 * s2.dpr, s2.h);
+        g.fillText(`Datei ${k / (PART_BARS * 4) + 1}`, px + 5 * s2.dpr, s2.h - 6 * s2.dpr);
+      }
     }
     g.fillStyle = '#fff';
     g.fillRect(Math.round(dx0) - s2.dpr, 0, 2 * s2.dpr, s2.h);
@@ -1107,30 +1125,45 @@ async function ensureResults(lanes) {
 const catOptions = (sel = E.CAT.Loop) => E.SAMPLE_CATEGORIES.map((c) => `<option value="${c.id}"${c.id === sel ? ' selected' : ''}>${c.name}</option>`).join('');
 const newLibWarn = () => (!lib.loaded ? '<div class="warn">Es ist noch keine e2sSample.all geöffnet – es wird eine neue, leere Bibliothek angelegt. Besser vorher im Tab „Bibliothek“ deine Datei öffnen.</div>' : '');
 
-function makeSample(l, name, osc, opts) {
+/**
+ * Ausgabe-Dateien einer Spur (nach ensureResults): bis 4 Takte eine Datei, bei 8/16 Takten je 4 Takte.
+ * Alle Teile stammen aus EINEM durchgehenden Stretch – an den Übergängen der Pattern-Kette gibt es keinen Bruch.
+ */
+function laneOutputs(l) {
+  const n = partCount(l), len = l.result[0].length;
+  if (n === 1) return [{ lane: l, idx: 0, count: 1, pcm: l.result, rate: l.resultRate }];
+  return Array.from({ length: n }, (_, k) => {
+    const a = Math.round((k * len) / n), b = Math.round(((k + 1) * len) / n);
+    return { lane: l, idx: k, count: n, pcm: l.result.map((c) => c.slice(a, b)), rate: l.resultRate };
+  });
+}
+/** Name einer Ausgabe-Datei (max. 16 Zeichen): bei Teilen „Name 1“, „Name 2“ … */
+function outName(name, idx, count) {
+  const base = E.sanitizeName(name) || 'Loop';
+  if (count === 1) return base;
+  const suf = ' ' + (idx + 1);
+  return base.slice(0, 16 - suf.length).trim() + suf;
+}
+const itemBytes = (it, pitch) => { const b = it.pcm[0].length * 2 * it.pcm.length; return pitch ? P.pitchedBytes(b, pitch, it.pcm.length) : b; };
+
+function makeSample(it, name, osc, opts) {
   const s = E.createSample({
-    pcm: floatChannelsToInt16(l.result), rate: l.resultRate, channels: l.result.length, name, osc,
+    pcm: floatChannelsToInt16(it.pcm), rate: it.rate, channels: it.pcm.length, name, osc,
     category: opts.cat, loop: opts.loop, plus12db: opts.gain,
   });
   return opts.pitch ? P.pitchUpSample(s, opts.pitch, { suffix: opts.suffix }) : s;
 }
 
-/** Bytes einer Spur in der .all (optional hochgepitcht) */
-const laneAllBytes = (l, pitch) => {
-  const b = l.result ? l.result[0].length * 2 * l.result.length : laneBytes(l);
-  return pitch ? P.pitchedBytes(b, pitch, l.result ? l.result.length : 1) : b;
-};
-
-/** Speicher prüfen, bevor übernommen wird. true = passt. */
-async function checkFits(lanes, slots, opts) {
-  const need = lanes.reduce((a, l) => a + laneAllBytes(l, opts.pitch), 0);
+/** Speicher prüfen, bevor übernommen wird (items = Ausgabe-Dateien mit .name). true = passt. */
+async function checkFits(items, slots, opts) {
+  const need = items.reduce((a, it) => a + itemBytes(it, opts.pitch), 0);
   const free = P.freeBytes(lib.samples, slots);
   if (need <= free) return true;
-  const names = lanes.map((l) => ({ name: E.sanitizeName(l.name), bytes: laneAllBytes(l, opts.pitch) }));
-  const octave = lanes.reduce((a, l) => a + laneAllBytes(l, 12), 0);
+  const names = items.map((it) => ({ name: it.name, bytes: itemBytes(it, opts.pitch) }));
+  const octave = items.reduce((a, it) => a + itemBytes(it, 12), 0);
   const canOct = (opts.pitch || 0) < 12 && octave <= free;
   const go = await modal({
-    title: lanes.length > 1 ? 'Samples sind zu groß für den Speicher' : 'Sample ist zu groß für den Speicher',
+    title: items.length > 1 ? 'Samples sind zu groß für den Speicher' : 'Sample ist zu groß für den Speicher',
     html: P.tooBigHtml({ need, free, names, esc, hintPitch: (opts.pitch || 0) < 12 && !canOct })
       + (canOct ? `<p class="small">Eine Oktave höher (am Electribe Pitch −48) bräuchte nur <b>${P.fmtSec1(E.bytesToSec(octave))}</b> – das passt.</p>` : ''),
     buttons: canOct
@@ -1149,7 +1182,9 @@ const pitchFormHtml = (pre) => `
 const pitchFormVal = (b, pre) => ({ pitch: +$('#' + pre + 'Pitch', b).value, suffix: $('#' + pre + 'Suf', b).checked });
 
 async function laneToAll(lane) {
+  if (partCount(lane) > 1) return bulkToAll([lane]); // mehrere Dateien → Dialog mit Namen & Slots je Datei
   await ensureResults([lane]);
+  const item = laneOutputs(lane)[0];
   const def = O.firstFreeSlot(lib.samples) ?? 501;
   const opts = await modal({
     title: 'In e2sSample.all übernehmen',
@@ -1174,7 +1209,7 @@ async function laneToAll(lane) {
         $('#taInfo', b).innerHTML = !E.isUserSlot(v) ? 'Erlaubt: 19–421 und 501–999' : occ ? `Belegt mit „${esc(occ.name)}“ – wird ersetzt.` : 'Slot ist frei.';
         const pitch = +$('#taPitch', b).value;
         $('#taSufRow', b).hidden = !pitch;
-        const need = laneAllBytes(lane, pitch), free = P.freeBytes(lib.samples, [v]);
+        const need = itemBytes(item, pitch), free = P.freeBytes(lib.samples, [v]);
         $('#taMem', b).innerHTML = `Braucht ${P.fmtSec1(E.bytesToSec(need))} · ${need <= free ? `danach ${P.fmtSec1(E.bytesToSec(free - need))} frei` : `<span style="color:var(--red)">nur ${P.fmtSec1(E.bytesToSec(free))} frei – zu groß!</span>`}`;
       };
       $('#taSlot', b).oninput = upd; $('#taPitch', b).onchange = upd; upd();
@@ -1184,22 +1219,27 @@ async function laneToAll(lane) {
   lane.name = E.sanitizeName(opts.name);
   const inp = $(`#cutEdit .ed-main[data-id="${lane.id}"] .lane-name`); if (inp) inp.value = lane.name;
   updateNames();
-  if (!(await checkFits([lane], [opts.slot], opts))) return;
+  item.name = lane.name;
+  if (!(await checkFits([item], [opts.slot], opts))) return;
   let s;
-  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { s = makeSample(lane, lane.name, opts.slot, opts); });
+  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { s = makeSample(item, lane.name, opts.slot, opts); });
   addSampleObjects([s]);
   await afterTransfer(`„${esc(s.name)}“ liegt jetzt auf Slot ${opts.slot}.${pitchNote(opts)}`);
 }
 
-async function bulkToAll() {
-  const lanes = C.lanes.filter((l) => l.selected);
+async function bulkToAll(only) {
+  const lanes = Array.isArray(only) ? only : C.lanes.filter((l) => l.selected);
   if (!lanes.length) return;
+  await ensureResults(lanes);
+  const items = lanes.flatMap(laneOutputs);
+  const multi = items.length > lanes.length;
   const startDef = O.firstFreeSlot(lib.samples) ?? 501;
   const opts = await modal({
-    title: `${lanes.length} Spur${lanes.length > 1 ? 'en' : ''} übernehmen`,
+    title: multi && lanes.length === 1 ? `${items.length} Dateien à ${PART_BARS} Takte übernehmen` : `${items.length} Sample${items.length > 1 ? 's' : ''} übernehmen`,
     html: `${newLibWarn()}
+      ${multi ? `<p class="small muted" style="margin:0 4px 12px">${barsTxt(Math.max(...lanes.map((l) => l.bars)))} werden in Dateien à ${PART_BARS} Takte geteilt – jede auf ein Pattern deiner Kette (z. B. Blechtribe Sync Group), in dieser Reihenfolge.</p>` : ''}
       <div class="form-row"><label>Namen</label>
-        <div class="group" style="background:var(--bg3)">${lanes.map((l, i) => `<div class="cell" style="padding:6px 12px"><span class="lane-dot" style="--lane:${l.color}"></span><input type="text" data-i="${i}" class="bulk-name" maxlength="16" value="${esc(E.sanitizeName(l.name))}" style="background:transparent;padding:8px 4px"></div>`).join('')}</div>
+        <div class="group" style="background:var(--bg3)">${items.map((it, i) => `<div class="cell" style="padding:6px 12px"><span class="lane-dot" style="--lane:${it.lane.color}"></span><input type="text" data-i="${i}" class="bulk-name" maxlength="16" value="${esc(outName(it.lane.name, it.idx, it.count))}" style="background:transparent;padding:8px 4px">${it.count > 1 ? `<span class="muted small" style="white-space:nowrap">Takt ${it.idx * PART_BARS + 1}–${(it.idx + 1) * PART_BARS}</span>` : ''}</div>`).join('')}</div>
       </div>
       <div class="form-row"><label>Ab Slot (nächste freie Slots)</label><input type="number" id="bkSlot" value="${startDef}" min="19" max="999"></div>
       <div class="form-row"><label>Belegung</label><div class="preview-list" id="bkPrev"></div></div>
@@ -1217,13 +1257,13 @@ async function bulkToAll() {
     }],
     onOpen: (b) => {
       const upd = () => {
-        const slots = O.freeSlots(lib.samples, +$('#bkSlot', b).value || 501, lanes.length);
+        const slots = O.freeSlots(lib.samples, +$('#bkSlot', b).value || 501, items.length);
         const names = $$('.bulk-name', b).map((x) => E.sanitizeName(x.value));
-        $('#bkPrev', b).innerHTML = lanes.map((l, i) => `<div><span>${slots[i] ?? '–'}</span><span class="dim">${esc(names[i])}</span></div>`).join('')
-          + (slots.length < lanes.length ? '<div class="dim">Nicht genug freie Slots!</div>' : '');
+        $('#bkPrev', b).innerHTML = items.map((it, i) => `<div><span>${slots[i] ?? '–'}</span><span class="dim">${esc(names[i])}</span></div>`).join('')
+          + (slots.length < items.length ? '<div class="dim">Nicht genug freie Slots!</div>' : '');
         const pitch = +$('#bkPitch', b).value;
         $('#bkSufRow', b).hidden = !pitch;
-        const need = lanes.reduce((a, l) => a + laneAllBytes(l, pitch), 0), free = P.freeBytes(lib.samples);
+        const need = items.reduce((a, it) => a + itemBytes(it, pitch), 0), free = P.freeBytes(lib.samples);
         $('#bkMem', b).innerHTML = `Braucht ${P.fmtSec1(E.bytesToSec(need))} · ${need <= free ? `danach ${P.fmtSec1(E.bytesToSec(free - need))} frei` : `<span style="color:var(--red)">nur ${P.fmtSec1(E.bytesToSec(free))} frei – zu groß!</span>`}`;
       };
       $('#bkSlot', b).oninput = upd; $('#bkPitch', b).onchange = upd;
@@ -1232,13 +1272,12 @@ async function bulkToAll() {
     },
   });
   if (!opts) return;
-  const slots = O.freeSlots(lib.samples, opts.slot || 501, lanes.length);
-  if (slots.length < lanes.length) { alertDialog('Nicht genug Platz', 'Ab diesem Slot gibt es nicht genug freie Slots.'); return; }
-  lanes.forEach((l, i) => { l.name = opts.names[i]; });
-  await ensureResults(lanes);
-  if (!(await checkFits(lanes, slots, opts))) return;
+  const slots = O.freeSlots(lib.samples, opts.slot || 501, items.length);
+  if (slots.length < items.length) { alertDialog('Nicht genug Platz', 'Ab diesem Slot gibt es nicht genug freie Slots.'); return; }
+  items.forEach((it, i) => { it.name = opts.names[i]; if (it.count === 1) it.lane.name = opts.names[i]; });
+  if (!(await checkFits(items, slots, opts))) return;
   let samples;
-  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { samples = lanes.map((l, i) => makeSample(l, l.name, slots[i], opts)); });
+  await busy(opts.pitch ? 'Pitche…' : 'Übernehme…', async () => { samples = items.map((it, i) => makeSample(it, it.name, slots[i], opts)); });
   addSampleObjects(samples);
   render();
   await afterTransfer(`${samples.length} Sample${samples.length > 1 ? "s" : ""} auf Slot ${slots[0]}${samples.length > 1 ? '–' + slots[slots.length - 1] : ''} übernommen.${pitchNote(opts)}`);
@@ -1251,7 +1290,7 @@ export function cutterLanes() {
 export async function lanesToSamples(ids) {
   const lanes = ids.map((id) => C.lanes.find((l) => l.id === id)).filter(Boolean);
   await ensureResults(lanes);
-  return lanes.map((l, i) => makeSample(l, E.sanitizeName(l.name) || 'Loop', 501 + i, { cat: E.CAT.Loop, loop: true }));
+  return lanes.flatMap(laneOutputs).map((it, i) => makeSample(it, outName(it.lane.name, it.idx, it.count), 501 + i, { cat: E.CAT.Loop, loop: true }));
 }
 
 const pitchNote = (opts) => (opts.pitch ? ' <br>Eine Oktave höher gespeichert – am Electribe den <b>Pitch auf −48</b> stellen.' : '');
@@ -1267,19 +1306,22 @@ async function afterTransfer(msg) {
 
 async function laneWav(lanes) {
   await ensureResults(lanes);
-  const fname = (l) => `${(E.sanitizeName(l.name) || 'loop').replace(/[^\w\- ]+/g, '_').trim()}_${Math.round(C.targetBpm)}bpm.wav`;
-  if (lanes.length === 1) { await saveFile(encodeWav(lanes[0].result, lanes[0].resultRate), fname(lanes[0]), 'audio/wav'); return; }
+  const items = lanes.flatMap(laneOutputs);
+  const safe = (t) => (E.sanitizeName(t) || 'loop').replace(/[^\w\- ]+/g, '_').trim();
+  const fname = (it) => `${safe(it.lane.name)}${it.count > 1 ? `_${it.idx + 1}von${it.count}` : ''}_${Math.round(C.targetBpm)}bpm.wav`;
+  if (items.length === 1) { await saveFile(encodeWav(items[0].pcm, items[0].rate), fname(items[0]), 'audio/wav'); return; }
   let zip;
   await busy('Packe ZIP…', async () => {
     const used = new Set();
-    zip = makeZip(lanes.map((l) => {
-      let n = fname(l); let k = 2;
+    zip = makeZip(items.map((it) => {
+      let n = fname(it); let k = 2;
       while (used.has(n)) n = n.replace(/(_\d+)?\.wav$/, `_${k++}.wav`);
       used.add(n);
-      return { name: n, data: encodeWav(l.result, l.resultRate) };
+      return { name: n, data: encodeWav(it.pcm, it.rate) };
     }));
   });
-  await saveFile(zip, `melodie-cuts_${Math.round(C.targetBpm)}bpm.zip`, 'application/zip');
+  const zipName = lanes.length === 1 ? `${safe(lanes[0].name)}_${lanes[0].bars}takte_${Math.round(C.targetBpm)}bpm.zip` : `melodie-cuts_${Math.round(C.targetBpm)}bpm.zip`;
+  await saveFile(zip, zipName, 'application/zip');
 }
 
 async function bulkWav() {

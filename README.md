@@ -50,7 +50,8 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 **Melodie-Cutter (mehrspurig)**
 - Mehrere Songs/Stems gleichzeitig laden (automatisch Mono · 48 kHz) – jede Datei wird eine Spur, BPM wird pro Datei auf ±0,05 BPM genau erkannt, das Beat-Raster sitzt auf ±5 ms an den Schlägen (plus ÷2, ×2, Tap, manuell)
 - **Übersicht + Editor:** kompakte Spurliste (Name, Länge, Position, Tempo, Mini-Wellenform, Anhören) mit Ziel-Tempo, Mix und Export; Antippen öffnet den Editor für genau eine Spur. Zwischen Spuren per Chips oder ‹ › wechseln, zurück per Button oder Zurück-Geste
-- Pro Spur 1, 2 oder 4 Takte ausschneiden – mit Beat-Raster, Feinjustierung und „Auf Transient“
+- Pro Spur 1, 2, 4, 8 oder 16 Takte ausschneiden – mit Beat-Raster, Feinjustierung und „Auf Transient“
+- **8 und 16 Takte für Pattern-Ketten** (z. B. Blechtribe Sync Groups): Der Ausschnitt wird am Stück gestretcht und beim Speichern in Dateien à 4 Takte geteilt (je ein eigenes Sample bzw. eine eigene WAV, Namen „Name 1“, „Name 2“ …, im Editor als gelbe Grenzen markiert). Jede Datei kommt auf ein Pattern der Kette; weil alle Teile aus einem durchgehenden Stretch stammen, sind die Übergänge nahtlos
 - **Synchron schneiden:** Stems desselben Songs (z. B. Vocals + Melodie) verbinden, dann werden sie exakt an derselben Stelle geschnitten und bleiben auf dem Electribe im Takt. In der Liste stehen sie als farbiger Sync-Block zusammen
 - **Nächster Abschnitt:** weitere Spur für die folgenden Takte (bei Sync-Gruppen für alle Stems)
 - Time-Stretching auf Ziel-BPM ohne Tonhöhenänderung (Phase-Vocoder für Melodien, WSOLA für Drums)

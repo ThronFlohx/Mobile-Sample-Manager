@@ -1416,3 +1416,7 @@ body.has-sel .toast { bottom: calc(var(--tabbar-h) + var(--safe-b) + 160px); }
 .stem-job-t small { color: var(--label2); font-size: 13px; }
 details.settings > summary .cell-label { flex: none; }
 details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ed-settings .bars-seg { display: flex; width: 100%; margin-top: 8px; }
+.ed-settings .bars-seg button { flex: 1; }
+.seg button:disabled { opacity: 0.3; pointer-events: none; }
+.chip.parts { color: #ffd60a; }
