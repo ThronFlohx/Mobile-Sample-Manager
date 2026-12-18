@@ -1307,10 +1307,10 @@ function post(x, p, g, r) {
 
 // ---------------------------------------------------------------- Katalog
 export const FX_CATS = [
-  { id: 'rave', label: 'Rave-Klassiker' },
-  { id: 'drums', label: 'Kick, Bass & Rolls' },
-  { id: 'krach', label: 'Krach & Maschinen' },
-  { id: 'trans', label: 'Übergänge' },
+  { id: 'rave', label: 'Rave-Klassiker', short: 'Rave' },
+  { id: 'krach', label: 'Krach & Maschinen', short: 'Krach' },
+  { id: 'trans', label: 'Übergänge', short: 'Übergänge' },
+  { id: 'drums', label: 'Kick, Bass & Rolls', short: 'Kick & Bass' },
 ];
 // ctl: eigene Regler pro Typ [Schlüssel, links, rechts, Standard]
 const C = {
@@ -1367,9 +1367,9 @@ export const GLOBALS = {
 };
 export const GATES = ['Aus', '1/8', '1/16', '1/32', 'Zufall'];
 
-/** Szene-Kit: von jedem wichtigen Typ eine Variante ([Typ, Art]; −1 = Zufall) */
-export const KIT = [['bass', 1], ['bass', 0], ['kick', 0], ['kick', 4], ['acid', 0], ['hoover', 0], ['stab', 0], ['siren', 0], ['whistle', 1], ['horn', -1],
-  ['roll', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['riser', -1], ['tape', 2], ['revcrash', 0], ['impact', 0]];
+/** Szene-Kit: von jedem wichtigen FX-Typ eine Variante (ohne Kick und Bass) ([Typ, Art]; −1 = Zufall) */
+export const KIT = [['siren', 0], ['siren', 1], ['horn', -1], ['whistle', 1], ['acid', 0], ['acid', 3], ['hoover', 0], ['stab', 0], ['laser', 1],
+  ['screech', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['riser', -1], ['down', 0], ['tape', 2], ['revcrash', 0], ['impact', 0]];
 
 /** Grundton (MIDI) aus Notenname der Oktave 3 – Effekte legen ihre Lage selbst fest */
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'];
@@ -1423,15 +1423,15 @@ export function styleOf(recipe) {
 export const loopsByDefault = (recipe) => !recipe.params?.rev && (fxType(recipe.type).loop || []).includes(styleOf(recipe));
 
 /** Gleichanteil raus, Klicks an den Enden vermeiden, auf −1 dB normalisieren */
-function finish(x, hardEnd) {
+export function finish(x, hardEnd, fades = true) {
   let prev = 0, y = 0;
   const a = Math.exp((-TAU * 20) / RATE);
   const fi = Math.min(x.length, Math.round(RATE * 0.002)), fo = Math.min(x.length, Math.round(RATE * (hardEnd ? 0.003 : 0.01)));
   for (let i = 0; i < x.length; i++) {
     const v = x[i]; y = a * (y + v - prev); prev = v;
     let w = Number.isFinite(y) ? y : 0;
-    if (i < fi) w *= i / fi;
-    if (i >= x.length - fo) w *= (x.length - 1 - i) / fo;
+    if (fades && i < fi) w *= i / fi;
+    if (fades && i >= x.length - fo) w *= (x.length - 1 - i) / fo;
     x[i] = w;
   }
   let peak = 0;
@@ -1439,3 +1439,6 @@ function finish(x, hardEnd) {
   const k = peak > 1e-6 ? 0.891 / peak : 0;
   for (let i = 0; i < x.length; i++) x[i] *= k;
 }
+
+// Bausteine für den Baukasten (fxbuild.js)
+export { SVF, Reverb, Delay, tubeSat, sat, applyEra, pinkNoise };
