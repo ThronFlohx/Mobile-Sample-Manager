@@ -9,7 +9,7 @@ import { MENU_ACTIONS, saveAll } from './tools.js';
 import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 
-export const APP_VERSION = '1.12.3';
+export const APP_VERSION = '1.13.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 

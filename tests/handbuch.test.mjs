@@ -7,7 +7,7 @@ let fails = 0;
 const check = (c, msg) => { if (!c) { fails++; console.error('✗ ' + msg); } };
 const sprite = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
 const hasIcon = (n) => sprite.includes(`id="i-${n}"`);
-const TYPES = ['text', 'pattern', 'rolle', 'regler', 'huelle', 'sound', 'schritte', 'tasten', 'zahlen', 'tipp', 'warnung', 'fakt', 'bild', 'filter', 'loop', 'lektionen'];
+const TYPES = ['text', 'pattern', 'rolle', 'regler', 'huelle', 'sound', 'schritte', 'tasten', 'zahlen', 'tipp', 'warnung', 'fakt', 'bild', 'filter', 'loop', 'lektionen', 'touchpad', 'glide', 'anzeige', 'kette', 'ueberlappung'];
 
 check(HANDBUCH.titel && HANDBUCH.untertitel, 'Handbuch-Titel');
 const ids = new Set();
@@ -40,6 +40,9 @@ for (const l of LEKTIONEN) {
       if (b.t === 'sound') for (const v of b.varianten || []) check(v.spuren || SOUNDS[v.sound], `${wb}: Sound „${v.sound}“ unbekannt`);
       if (b.t === 'regler') for (const k of b.regler || []) check(k.name && (k.wert == null || Number.isFinite(k.wert)) && (!k.bereich || k.bereich.length === 2), `${wb}: Regler braucht name (wert/bereich optional)`);
       if (b.t === 'lektionen') for (const id of b.ids || []) check(LEKTIONEN.some((x) => x.id === id), `${wb}: Lektion „${id}“ unbekannt`);
+      if (b.t === 'anzeige') check((b.items || []).length && b.items.every((x) => Array.isArray(x) && x.length === 2), `${wb}: anzeige braucht [[Name, Wert]]`);
+      if (b.t === 'kette') check((b.items || []).length >= 2, `${wb}: kette braucht mind. 2 items`);
+      if (b.t === 'filter') check(!b.typen || b.typen.every((t) => ['LPF', 'HPF', 'BPF'].includes(t)), `${wb}: Filtertyp unbekannt`);
       if (b.t === 'loop') check((b.items || []).every((x) => x.name && x.laenge > 0), `${wb}: loop-items brauchen name und laenge`);
     }
   }
@@ -53,6 +56,11 @@ const n = parseNotes('A1 - . C#2');
 check(n[0].len === 2 && n[1] === 'tie' && n[2] === null && n[3].midi === 37, 'parseNotes');
 const r = renderPattern([{ sound: 'kick', steps: 'X...X...X...X...' }, { sound: 'bass', noten: '. . A1 - . . A1 .' }], 180);
 check(r.steps === 16 && Math.abs(r.pcm.length - Math.round(16 * (60 / 180 / 4) * 44100)) <= 1, 'Pattern-Länge = 1 Takt');
+{ // Mono schneidet den ersten Schlag ab, Poly lässt ihn ausklingen
+  const sp = { sound: 'kick', steps: '■□■□', params: { decay: 0.4 } };
+  const po = renderPattern([sp], 180).pcm, mo = renderPattern([{ ...sp, mono: true }], 180).pcm;
+  check(po.some((v, i) => Math.abs(v - mo[i]) > 0.01), 'Mono unterscheidet sich von Poly');
+}
 for (const s of Object.keys(SOUNDS)) { const p = renderSound(s); check(p.length > 100 && p.every(Number.isFinite), `Sound ${s}`); }
 
 if (fails) { console.error(`${fails} Fehler im Handbuch`); process.exit(1); }

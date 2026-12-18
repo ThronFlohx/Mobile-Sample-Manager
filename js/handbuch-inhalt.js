@@ -15,6 +15,11 @@
 //   filter    { titel, typ:'LPF'|'HPF', cutoff, text }  Filterkurve: was durchkommt, was gefiltert wird
 //   loop      { titel, takte, items:[{ name, laenge, text }] }  Sample-Länge gegen Pattern-Länge (Takte)
 //   lektionen { ids:[…] }                       Verweis-Karten auf Lektionen (mit Mini-Pads)
+//   touchpad  { titel, x:[links,rechts], xname, y:[unten,oben], yname, punkt:[x,y], halten, verlauf, text }
+//   glide     { titel, ohne?, mit?, text }       Ton springt / gleitet zwischen zwei Noten
+//   anzeige   { titel?, items:[['Chain Mode','On']], text }   Display-Anzeige(n)
+//   kette     { titel, items:[{ name, text }], zurueck, text }  Abfolge mit Pfeilen
+//   ueberlappung { titel, items:[{ name, mono, text }] }  zweimal ausgelöst: übereinander (Poly) oder abgeschnitten (Mono)
 //   schritte  { titel, items:[ "Text" | { text, tasten:[…], anzeige:['Length','4'] } ] }  Anleitung, optional Tasten/Display
 //   tasten    { titel, folge:[ "PLAY", ["SHIFT","PART"], … ] }           Tastenfolge (Array = gleichzeitig drücken)
 //   zahlen    { items:[{ wert, label }] }        Große Kennzahlen
@@ -24,7 +29,8 @@
 // Sounds für pattern/sound/rolle: kick, snare, clap, hat, offenehat, bass, lead (= melo)
 //
 // Lektion:  { id, titel, untertitel?, farbe, icon, breit?, vorschau?: { bpm, spuren }, artikel: [] }
-// Artikel:  { id, art: 'grundlagen' | 'legen' | 'bauen' | 'wissen', titel, kurz?, entwurf?, bloecke: [] }
+// Artikel:  { id, art: 'grundlagen' | 'legen' | 'bauen' | 'wissen' | 'tipp', titel, kurz?, gruppe?, entwurf?, bloecke: [] }
+//           gruppe: Zwischenüberschrift in der Artikelliste (z. B. „Für Neulinge“)
 // entwurf: true zeigt „Entwurf · Text folgt“.
 
 
@@ -346,7 +352,258 @@ export const LEKTIONEN = [
     untertitel: 'Von Krimzor höchstpersönlich',
     farbe: '#ffd60a',
     icon: 'sparkle',
-    artikel: [],
+    artikel: [
+      // ---------------------------------------------- Für Neulinge
+      {
+        id: 'speichern',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Pattern speichern',
+        kurz: 'Write und Shift + Write',
+        bloecke: [
+          { t: 'text', text: 'Drücke [[Write]] im Hauptmenü des Patterns, um dieses speichern zu können. Halte [[Shift]] gedrückt und drücke [[Write]], um das Pattern zu speichern und den Namen des Patterns beliebig zu ändern.' },
+          { t: 'tasten', titel: 'Speichern', folge: ['Write'] },
+          { t: 'tasten', titel: 'Speichern und Namen ändern', folge: [['Shift', 'Write']], text: 'Shift gedrückt halten, dann Write drücken.' },
+        ],
+      },
+      {
+        id: 'variation',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Variation im Pattern',
+        kurz: 'Instrumente in den 4 Bars anders legen, Parts mit Trigger auslösen',
+        bloecke: [
+          { t: 'text', text: 'Willst du in deinem Pattern ein wenig Spannung reinbringen, so kannst du die Instrumente deines Patterns in den 4 Bars auch anders legen und variieren. Wie zum Beispiel:' },
+          {
+            t: 'pattern',
+            titel: 'Beispiel',
+            taktnamen: ['Ohne Variation', 'Mit Variation'],
+            spuren: [
+              { name: 'Kick', sound: 'kick', params: KICK, steps: '■□□□ ■□□□ ■□□□ ■□□□  ■□□□ ■□□□ ■□□□ ■□■□' },
+              { name: 'Snare', sound: 'snare', steps: '□□□□ ■□□□ □□□□ ■□□□  □□□□ ■□□□ □□□□ ■□■□' },
+              { name: 'Hi Hat', sound: 'hat', vol: 0.8, steps: '□□■□ □□■□ □□■□ □□■□  □□■□ □□■□ ■□■□ ■□■□' },
+            ],
+            text: 'Abspielen: erst ohne, dann mit Variation – achte auf das Ende.',
+          },
+          { t: 'text', text: '## Live mit Trigger\nAußerdem kannst du während des Spielens manuell Variation reinbringen, indem du mit [[Trigger]] selbst Parts auslöst. Du kannst zum Beispiel das Pad mit deinem Kick auslösen, um ihn so öfter spielen zu lassen. Dabei solltest du üben, im Takt zu bleiben. Das kommt aber mit der Zeit.' },
+          { t: 'tasten', titel: 'Part auslösen', folge: ['Trigger', 'Pad'] },
+          { t: 'text', text: '## Pad auswählen, ohne es zu spielen\nHältst du [[Trigger]] gedrückt und berührst ein beliebiges Pad, kannst du ein anderes Pad auswählen, ohne dieses spielen zu lassen. Das ist sehr nützlich, wenn du gerade live spielst und das Pad nicht auslösen willst. Alternativ funktioniert das auch mit den [[< Part]] [[Part >]] Tasten.' },
+          { t: 'tasten', titel: 'Auswählen ohne Auslösen', folge: [['Trigger', 'Pad']], text: 'Trigger gedrückt halten und ein Pad berühren.' },
+          { t: 'tasten', titel: 'Alternativ', folge: ['< Part', 'Part >'] },
+        ],
+      },
+      {
+        id: 'touchpad',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Das Touchpad',
+        kurz: 'Gate Arp, Master Fx, Touch Scale, MFX Hold',
+        bloecke: [
+          { t: 'text', text: 'Das Touchpad hat verschiedene Modi und Funktionen.' },
+          { t: 'text', text: '## Gate Arp\nIst [[Gate Arp]] aktiv, kannst du das aktuell ausgewählte Pad im ⅛ Takt schnell hintereinander spielen lassen. Dabei sind standardmäßig von links nach rechts 2 Oktaven eingestellt. Das heißt, je nachdem wo du das Touchpad berührst, hat der Ton unterschiedliche Tonhöhen (links tief, rechts hoch).' },
+          { t: 'touchpad', titel: 'Gate Arp', x: ['tief', 'hoch'], xname: '2 Oktaven', verlauf: true, punkt: [0.7, 0.5], text: 'Links tief, rechts hoch.' },
+          { t: 'text', text: '## Master Fx\nIst [[Master Fx]] aktiv, dient das Touchpad dazu, einen ausgewählten Effekt auf alle Parts, welche MFX Send aktiviert haben, anzuwenden. Dabei können die Achsen des Touchpads die Intensität des Effektes und andere (vom Effekt abhängige) Variablen einstellen. Den aktiven MFX Effekt kannst du im Pattern Menü wechseln.' },
+          { t: 'touchpad', titel: 'Master Fx', x: [' ', ' '], xname: 'X', y: [' ', ' '], yname: 'Y', punkt: [0.38, 0.32], text: 'X und Y stellen die Intensität des Effektes und andere, vom Effekt abhängige Werte ein.' },
+          { t: 'text', text: '## Touch Scale\n[[Touch Scale]] wird mit der Blechtribe Firmware zum 2. Master FX. Damit kannst du schnell per Knopfdruck den MFX Effekt wechseln, ohne dafür ins Menü gehen zu müssen.' },
+          { t: 'text', text: '## MFX Hold\nIst [[MFX Hold]] aktiv, wird der ausgewählte MFX Effekt gehalten, auch nach Loslassen des Pads. (X und Y bleiben genau dort, wo du das Touchpad zuletzt berührt hattest.)' },
+          { t: 'touchpad', titel: 'MFX Hold', x: [' ', ' '], xname: 'X', y: [' ', ' '], yname: 'Y', punkt: [0.66, 0.42], halten: true, text: 'Der Punkt bleibt dort, wo du zuletzt berührt hast.' },
+        ],
+      },
+      {
+        id: 'ampeg',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Amp EG',
+        kurz: 'Hüllkurve mit Attack und Decay',
+        bloecke: [
+          { t: 'text', text: 'Aktivierst du [[Amp EG]], kannst du die Hüllkurve eines Pads mit {{Attack}} und {{Decay}} einstellen. Dabei bestimmt Attack, wie schnell der Ton nach dem Spielen die volle Lautstärke erreicht, und Decay, wie lang der Ton nach dem Spielen ausklingt.' },
+          {
+            t: 'huelle',
+            ad: true,
+            a: 30,
+            d: 80,
+            titel: 'Amp EG',
+            legende: [['Attack', 'wie schnell der Ton die volle Lautstärke erreicht'], ['Decay', 'wie lang der Ton ausklingt']],
+          },
+        ],
+      },
+      {
+        id: 'edit',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Edit Drehregler',
+        kurz: 'Klang des Oszillators oder Startpunkt des Samples',
+        bloecke: [
+          { t: 'text', text: 'Bei Oszillatoren verändert der {{Edit}} Drehregler den Klang des Oszillators. Bei Samples kannst du damit einstellen, wo das Sample starten soll. Du kannst also den vorderen Teil des Samples zuschneiden.' },
+          {
+            t: 'sound',
+            titel: 'Sample mit Edit zuschneiden',
+            varianten: [
+              { name: 'Ganzes Sample', sound: 'kick', params: { ...KICK, decay: 0.3 }, text: 'Start ganz vorne' },
+              { name: 'Edit aufgedreht', sound: 'kick', params: { ...KICK, decay: 0.3 }, start: 0.25, text: 'vorderer Teil fehlt' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'menuregler',
+        gruppe: 'Für Neulinge',
+        art: 'tipp',
+        titel: 'Menüdrehregler',
+        kurz: 'Mit Shift in Zehnerschritten',
+        bloecke: [
+          { t: 'text', text: 'Hältst du [[Shift]] gedrückt und drehst am {{Menüdrehregler}} im Patternmenü, bewegst du dich in Zehnerschritten. Bei der BPM Einstellung kannst du gleichermaßen auch Kommazahlen einstellen.' },
+          { t: 'tasten', titel: 'Zehnerschritte', folge: [['Shift']], text: 'Shift gedrückt halten und am Menüdrehregler drehen.' },
+        ],
+      },
+
+      // ---------------------------------------------- Für Fortgeschrittene
+      {
+        id: 'shortcuts',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Shortcuts',
+        kurz: 'Shift + Pad 1 bis 16',
+        bloecke: [
+          { t: 'text', text: 'Mit [[Shift]] + [[Pad]] 1 bis 16 kannst du Menüshortcuts aufrufen. Somit kommst du schneller zu bestimmten Menüpunkten, ohne dich durch das Menü durchklicken zu müssen.' },
+          { t: 'tasten', titel: 'Menüshortcut', folge: [['Shift', 'Pad 1']], text: 'Shift halten und eins der Pads 1 bis 16 drücken.' },
+        ],
+      },
+      {
+        id: 'filter',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Filter',
+        kurz: 'LPF, HPF oder BPF mehrmals drücken',
+        bloecke: [
+          { t: 'text', text: 'Drückst du mehrmals auf [[LPF]], [[HPF]] oder [[BPF]], kannst du zwischen verschiedenen Arten von Filtern auswählen. Jeder filtert etwas anders.' },
+          { t: 'filter', typen: ['LPF', 'HPF', 'BPF'], cutoff: 64, text: 'Hell = kommt durch.' },
+        ],
+      },
+      {
+        id: 'glide',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Glide',
+        kurz: 'Shift + Pitch Rad',
+        bloecke: [
+          { t: 'text', text: 'Hältst du [[Shift]] gedrückt und drehst am {{Pitch}} Rad, kannst du die Intensität des Glides eines Pads einstellen. Damit gleitet der Ton zwischen verschieden gespielten Noten.' },
+          { t: 'glide', titel: 'Zwei Noten nacheinander' },
+        ],
+      },
+      {
+        id: 'monopoly',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Mono/Poly',
+        kurz: 'Überlappen oder abschneiden',
+        bloecke: [
+          { t: 'text', text: 'Ist ein Part auf Poly eingestellt, kann dieser nach doppeltem Abspielen übereinander laufen, bis er ausgeklungen ist. Ist er auf Mono eingestellt, schneidet ein weiteres Spielen des Tons den ersten komplett ab und spielt dann zu Ende. Das ist praktisch, wenn die Hardtekk Kick sich nach mehrfachem Auslösen nicht überlappen, sondern immer nur „einzeln“ spielen soll.' },
+          {
+            t: 'ueberlappung',
+            titel: 'Kick zweimal ausgelöst',
+            items: [
+              { name: 'Poly', text: 'laufen übereinander, bis ausgeklungen' },
+              { name: 'Mono', mono: true, text: 'der erste wird abgeschnitten' },
+            ],
+          },
+          {
+            t: 'sound',
+            titel: 'Anhören',
+            varianten: [
+              { name: 'Poly', sound: 'kick', spuren: [{ sound: 'kick', steps: '■□■□ □□□□ □□□□ □□□□', params: { ...KICK, decay: 0.3 } }], text: 'läuft übereinander' },
+              { name: 'Mono', sound: 'kick', spuren: [{ sound: 'kick', steps: '■□■□ □□□□ □□□□ □□□□', params: { ...KICK, decay: 0.3 }, mono: true }], text: 'erster wird abgeschnitten' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'priority',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Part Priority',
+        kurz: 'Wichtige Parts nicht abschneiden lassen',
+        bloecke: [
+          { t: 'text', text: 'Die Korg hat eine begrenzte Anzahl an sogenannten Stimmen. Diese werden durch aktive, laufende Pads und Effekte aufgebraucht. Hast du viele Pads gleichzeitig laufen, auf denen auch viele Effekte an sind, kommt die Korg schnell an ihre Grenze. Dabei kann es dazu kommen, dass bestimmte einzelne Töne nicht mehr abgespielt werden können oder bereits laufende Töne abgeschnitten werden.' },
+          { t: 'text', text: 'Stellst du die Part Priority eines Pads auf High, wird dieser Part bevorzugt und spielt, ohne gestört zu werden. Dafür werden dann andere Parts unterdrückt. Das ist praktisch, wenn ein wichtiger Part, wie z. B. ein Melo Sample, nicht einfach während des Spielens abgeschnitten werden soll.' },
+          { t: 'anzeige', items: [['Part Priority', 'High']] },
+          {
+            t: 'loop',
+            titel: 'Melo Sample, wenn die Stimmen knapp werden',
+            takte: 4,
+            items: [
+              { name: 'Ohne Part Priority High', laenge: 2.4, text: 'wird abgeschnitten' },
+              { name: 'Part Priority High', laenge: 4, text: 'spielt ungestört' },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'stepedit',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Step Edit',
+        kurz: 'Noten pro Step einstellen',
+        bloecke: [
+          { t: 'text', text: 'Im Step Edit kannst du für jeden Step im Sequencer Noten einstellen, um eine Melodie auf einem Pad zu bauen, ohne diese manuell einspielen zu müssen.' },
+          { t: 'rolle', titel: 'Beispiel: eine Note pro Step', sound: 'lead', noten: 'A3 . C4 . E4 . A3 . G3 . C4 . E4 . G3 .', text: 'Jeder Step bekommt seine eigene Note.' },
+        ],
+      },
+      {
+        id: 'copypart',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Copy Part',
+        kurz: 'Parts aus anderen Patterns kopieren',
+        bloecke: [
+          { t: 'text', text: 'Unter Part Utility kannst du Parts vom jetzigen oder von anderen Patterns auf das jetzige kopieren. Damit kannst du z. B. eine Kick eines anderen Patterns auf dein jetziges kopieren.' },
+          { t: 'kette', titel: 'Beispiel', items: [{ name: 'Kick', text: 'aus anderem Pattern' }, { name: 'Part Utility', text: 'Copy Part' }, { name: 'Kick', text: 'in deinem Pattern' }] },
+        ],
+      },
+      {
+        id: 'chain',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Chain Mode',
+        kurz: 'Patterns aneinanderreihen',
+        bloecke: [
+          { t: 'text', text: 'Unter Global Parameters kannst du Chain Mode anschalten. Tust du dies, kannst du ab sofort Patterns aneinanderreihen. Chained Patterns wechseln dann automatisch auf das zuvor eingestellte Zielpattern, wenn diese am Ende angelangt sind.' },
+          { t: 'anzeige', items: [['Chain Mode', 'On']] },
+          { t: 'kette', titel: 'Am Ende geht es automatisch weiter', items: [{ name: 'Pattern', text: 'läuft bis zum Ende' }, { name: 'Zielpattern', text: 'startet automatisch' }] },
+        ],
+      },
+      {
+        id: 'plus12',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: '+12dB',
+        kurz: 'Zu leise Samples lauter machen',
+        bloecke: [
+          { t: 'text', text: 'Ist dir ein Sample zu leise, obwohl {{Level}} schon komplett aufgedreht ist, kannst du im Sample Edit dein Sample auswählen und Play Level auf +12dB stellen.' },
+          { t: 'regler', regler: [{ name: 'Level', wert: 127, anzeige: 'voll', info: 'reicht nicht' }] },
+          {
+            t: 'schritte',
+            items: [
+              { text: 'Im Sample Edit dein Sample auswählen' },
+              { text: 'Play Level auf +12dB stellen', anzeige: ['Play Level', '+12dB'] },
+            ],
+          },
+          { t: 'warnung', titel: 'Damit es bleibt', text: 'Damit das auch bleibt, wenn du die Korg neu startest, musst du unter Data Utility einmal Export all Samples durchführen.' },
+        ],
+      },
+      {
+        id: 'resampling',
+        gruppe: 'Für Fortgeschrittene',
+        art: 'tipp',
+        titel: 'Resampling',
+        kurz: 'Shift + Record',
+        bloecke: [
+          { t: 'text', text: 'Drücke [[Shift]] + [[Record]], um ins Resampling Menü zu kommen. Dort kannst du Töne, welche du vorher eingestellt hast, recorden und als eigenes Sample speichern. Auf dieses kannst du dann erneut Effekte packen. Somit kannst du mehrere Effekte auf einen Ursprungston anwenden.' },
+          { t: 'tasten', titel: 'Resampling Menü', folge: [['Shift', 'Record']] },
+          { t: 'kette', titel: 'Effekte stapeln', items: [{ name: 'Ursprungston', text: 'mit Effekten' }, { name: 'Resampling', text: 'recorden' }, { name: 'Eigenes Sample', text: 'erneut Effekte drauf' }], zurueck: true },
+        ],
+      },
+    ],
   },
 ];
 
@@ -355,4 +612,5 @@ export const ARTEN = {
   legen: { label: 'Legen', icon: 'grid' },
   bauen: { label: 'Bauen', icon: 'sliders' },
   wissen: { label: 'Wissen', icon: 'bulb' },
+  tipp: { label: 'Tipp', icon: 'sparkle' },
 };

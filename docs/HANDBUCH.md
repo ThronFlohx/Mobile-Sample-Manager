@@ -25,6 +25,8 @@ LEKTIONEN          Neues Pattern · Top Kick · Bass · Snare · Hi Hat · Melo 
 
 `breit: true` an einer Lektion zeigt sie auf der Startseite über die ganze Breite.
 
+`gruppe: 'Für Neulinge'` an Artikeln setzt Zwischenüberschriften in der Artikelliste.
+
 `entwurf: true` an einem Artikel zeigt den Hinweis „Entwurf · Text folgt“ – entfernen, sobald der Text fertig ist.
 
 ## Bausteine
@@ -32,16 +34,21 @@ LEKTIONEN          Neues Pattern · Top Kick · Bass · Snare · Hi Hat · Melo 
 | `t` | Felder | Darstellung |
 |---|---|---|
 | `text` | `text` | Fließtext. Leerzeile = neuer Absatz, `**fett**`, `*kursiv*`, Zeilen mit `- ` = Liste, `## ` = Zwischentitel, `[[Record]]` = Taste als graues 3D-Kästchen, `{{Decay}}` = Regler-Markierung |
-| `pattern` | `bpm?`, `spuren: [{ name, sound, steps \| noten, params, vol? }]`, `titel?`, `text?`, `ansicht: 'pads'?`, `abspielen: false?` | 16tel-Raster wie ein Step-Sequencer, umschaltbar auf die 16 Electribe-Pads, mit Abspielen und Laufpunkt. Mehr als 16 Steps = mehrere Takte. `ansicht: 'pads'` zeigt zuerst die Pads, `abspielen: false` blendet den Abspielknopf aus, ohne `bpm` wird mit 180 BPM abgespielt und keine BPM angezeigt |
+| `pattern` | `bpm?`, `spuren: [{ name, sound, steps \| noten, params, vol?, mono? }]`, `titel?`, `text?`, `ansicht: 'pads'?`, `abspielen: false?`, `taktnamen?` | 16tel-Raster wie ein Step-Sequencer, umschaltbar auf die 16 Electribe-Pads, mit Abspielen und Laufpunkt. Mehr als 16 Steps = mehrere Takte. `ansicht: 'pads'` zeigt zuerst die Pads, `abspielen: false` blendet den Abspielknopf aus, ohne `bpm` wird mit 180 BPM abgespielt und keine BPM angezeigt |
 | `rolle` | `bpm`, `sound`, `noten`, `params?`, `titel?`, `text?` | Pianorolle für Bass/Melo mit Abspielen |
 | `regler` | `titel?`, `text?`, `regler: [{ name, wert?, bereich?, anzeige?, richtung?, min?, max?, hl?, info? }]` | Drehregler. Standard 0–127, `min: -63, max: 63` = Mittelstellung. `bereich: [10, 18]` = Bereich, `anzeige: 'LPF'` = eigener Text statt Zahl, `richtung: 'runter' \| 'hoch'` = Pfeil, ohne `wert`/`bereich` = „nach Gehör“. `hl: true` hebt hervor, `info` = kleine Notiz |
-| `huelle` | `titel?`, `a`, `d`, `s`, `r` (0–127) | Gezeichnete Hüllkurve |
-| `sound` | `titel?`, `varianten: [{ name, sound, params?, text? } \| { name, sound, spuren, text? }]` | Wellenformen nebeneinander zum Anhören (z. B. vorher/nachher). Mit `spuren` wird ein ganzer Takt gerendert (z. B. Snare zu leise / laut genug). Gleicher Zeitmaßstab für alle Varianten |
+| `huelle` | `titel?`, `a`, `d`, `s`, `r` (0–127), `ad?`, `legende?` | Gezeichnete Hüllkurve. `ad: true` = nur Attack und Decay (Amp EG), `legende: [['Attack', 'Erklärung'], …]` |
+| `sound` | `titel?`, `varianten: [{ name, sound, params?, text? } \| { name, sound, spuren, text? }]` | Wellenformen nebeneinander zum Anhören (z. B. vorher/nachher). Mit `spuren` wird ein ganzer Takt gerendert (z. B. Snare zu leise / laut genug). `start: 0.25` schneidet das erste Viertel ab (Startpunkt). Gleicher Zeitmaßstab für alle Varianten |
 | `schritte` | `titel?`, `items: ["Text", { text, tasten?: [...], anzeige?: ['Length', '4'] }]` | Nummerierte Anleitung, optional mit Tasten und Display-Anzeige |
 | `tasten` | `titel?`, `folge: ["PLAY", ["SHIFT", "PART"], "Pad 5"]` | Tastenfolge. Array = gleichzeitig drücken, `"Pad n"` wird als leuchtendes Pad gezeichnet |
-| `filter` | `titel?`, `typ: 'LPF' \| 'HPF'`, `cutoff` (0–127), `text?` | Filterkurve: was durchkommt, was gefiltert wird |
+| `filter` | `titel?`, `typ: 'LPF' \| 'HPF' \| 'BPF'` oder `typen: ['LPF', 'HPF', 'BPF']`, `cutoff` (0–127), `text?` | Filterkurve: was durchkommt, was gefiltert wird. Mit `typen` mehrere klein nebeneinander |
 | `loop` | `titel?`, `takte` (Standard 4), `items: [{ name, laenge, text? }]` | Sample-Länge gegen Pattern-Länge: passt / wird abgeschnitten / endet zu früh |
 | `lektionen` | `ids: ['kick', …]` | Karten, die auf Lektionen verweisen (mit Mini-Pads) |
+| `touchpad` | `titel?`, `x: [links, rechts]`, `xname?`, `y: [unten, oben]`, `yname?`, `punkt: [0–1, 0–1]`, `halten?`, `verlauf?`, `text?` | Touchpad der Electribe mit Achsen und Berührpunkt. `halten: true` = Punkt bleibt („gehalten“), `verlauf: true` = Farbverlauf tief→hoch |
+| `glide` | `titel?`, `ohne?`, `mit?`, `text?` | Zwei Noten: Ton springt (ohne Glide) oder gleitet (mit Glide) |
+| `anzeige` | `titel?`, `items: [['Chain Mode', 'On']]`, `text?` | Display-Anzeige(n) der Electribe |
+| `kette` | `titel?`, `items: [{ name, text? }]`, `zurueck?`, `text?` | Abfolge mit Pfeilen (z. B. Chain Mode, Resampling). `zurueck: true` = Kreislauf-Symbol am Ende |
+| `ueberlappung` | `titel?`, `items: [{ name, mono?, text? }]` | Ein Ton zweimal ausgelöst: übereinander (Poly) oder der erste abgeschnitten (`mono: true`) |
 | `zahlen` | `items: [{ wert, label }]` | Große Kennzahlen |
 | `tipp` / `warnung` / `fakt` | `titel?`, `text` | Farbige Hinweis-Kästen |
 | `bild` | `src`, `text?` | Eigenes Bild (z. B. `icons/handbuch/kick.jpg`); ohne `src` ein Platzhalter |

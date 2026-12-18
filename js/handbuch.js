@@ -148,13 +148,14 @@ function lessonHtml(l) {
       </div>
       ${l.vorschau ? `<div class="hb-lhero-pat">${patternHtml({ ...l.vorschau, kompakt: true }, 'v')}</div>` : ''}
     </div>
-    <div class="group-title">Artikel</div>
+    ${l.artikel.some((a) => a.gruppe) ? '' : '<div class="group-title">Artikel</div>'}
     ${l.artikel.length ? '' : `<div class="hb-empty" style="--c:${l.farbe}">${ic('book')}<b>Noch keine Artikel</b><span>Die Artikel zu dieser Lektion folgen bald.</span></div>`}
     <div class="hb-alist">
       ${l.artikel.map((a, i) => {
         const art = ARTEN[a.art] || { label: a.art, icon: 'info' };
         const isRead = read.has(rkey(l, a));
-        return `<button class="hb-arow${isRead ? ' read' : ''}" data-act="article" data-l="${l.id}" data-a="${a.id}" style="--c:${l.farbe}">
+        const head = a.gruppe && a.gruppe !== l.artikel[i - 1]?.gruppe ? `<div class="group-title hb-agroup">${esc(a.gruppe)}</div>` : '';
+        return `${head}<button class="hb-arow${isRead ? ' read' : ''}" data-act="article" data-l="${l.id}" data-a="${a.id}" style="--c:${l.farbe}">
           <span class="hb-anum">${isRead ? ic('check') : i + 1}</span>
           <span class="hb-amain"><span class="hb-akind">${ic(art.icon)}${esc(art.label)}${a.entwurf ? '<em>Entwurf</em>' : ''}</span><b>${esc(a.titel)}</b><small>${esc(a.kurz || '')}</small></span>
           ${ic('chev-r', 'hb-chev')}
@@ -241,6 +242,11 @@ function blockHtml(b, id) {
     case 'filter': return filterHtml(b);
     case 'loop': return loopHtml(b);
     case 'lektionen': return lessonLinksHtml(b);
+    case 'touchpad': return touchHtml(b);
+    case 'glide': return glideHtml(b);
+    case 'anzeige': return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('window')}${esc(b.titel)}</div>` : ''}<div class="hb-lcdrow">${(b.items || []).map(lcdHtml).join('')}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+    case 'kette': return chainHtml(b);
+    case 'ueberlappung': return overlapHtml(b);
     case 'zahlen': return `<div class="hb-stats">${(b.items || []).map((x) => `<div class="hb-stat"><b>${esc(x.wert)}</b><span>${esc(x.label)}</span></div>`).join('')}</div>`;
     case 'tipp': case 'warnung': case 'fakt': {
       const icn = { tipp: 'bulb', warnung: 'alert', fakt: 'info' }[b.t];
@@ -281,7 +287,7 @@ function patternHtml(b, id) {
   const cell = (v, s) => `<i data-s="${s}" class="${v >= 1 ? 'on akz' : v > 0 ? 'on' : ''}${s % 4 === 0 ? ' beat' : ''}"></i>`;
   let grid = '';
   for (let bar = 0; bar < bars; bar++) {
-    if (bars > 1) grid += `<div class="hb-bar">Takt ${bar + 1}</div>`;
+    if (bars > 1) grid += `<div class="hb-bar">${esc(b.taktnamen?.[bar] || `Takt ${bar + 1}`)}</div>`;
     grid += `<div class="hb-row hb-nums"><span></span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => `<b data-s="${bar * 16 + k}" class="${k % 4 === 0 ? 'beat' : ''}">${k + 1}</b>`).join('')}</div></div>`;
     grid += sp.map((s, i) => `<div class="hb-row" style="--c:${colorOf(s, i)}"><span class="hb-rname">${esc(s.name || s.sound)}</span><div class="hb-cells">${Array.from({ length: 16 }, (_, k) => cell(rows[i][bar * 16 + k] || 0, bar * 16 + k)).join('')}</div></div>`).join('');
   }
@@ -366,9 +372,16 @@ function knobsHtml(b) {
 
 // ---- Filterkurve (LPF/HPF): was durchgelassen wird
 function filterHtml(b) {
+  if (b.typen) {
+    return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+      <div class="hb-filters">${b.typen.map((t) => `<div>${filterSvg(String(t).toUpperCase(), b.cutoff ?? 64, true)}<span class="hb-lcd"><b>${esc(String(t).toUpperCase())}</b></span></div>`).join('')}</div>
+      ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+  }
   const typ = (b.typ || 'LPF').toUpperCase();
   const W = 300, H = 110, top = 18, base = 88;
   const fc = 40 + ((b.cutoff ?? 45) / 127) * 220; // Position der Grenzfrequenz
+  if (typ === 'BPF') return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}${filterSvg('BPF', b.cutoff ?? 64)}
+    <div class="hb-filtertag"><span class="hb-lcd"><span>Filter</span><b>BPF</b></span>${b.text ? `<span class="hb-cap">${esc(b.text)}</span>` : ''}</div></div>`;
   const lp = typ !== 'HPF';
   const path = lp
     ? `M8 ${top}L${(fc - 14).toFixed(1)} ${top}C${(fc + 4).toFixed(1)} ${top} ${(fc + 10).toFixed(1)} ${top + 22} ${(fc + 46).toFixed(1)} ${base}L292 ${base}`
@@ -383,6 +396,66 @@ function filterHtml(b) {
       <text x="${fc.toFixed(1)}" y="${H - 4}" class="ax">Filter</text>
     </svg>
     <div class="hb-filtertag"><span class="hb-lcd"><span>Filter</span><b>${esc(typ)}</b></span>${b.text ? `<span class="hb-cap">${esc(b.text)}</span>` : ''}</div></div>`;
+}
+
+/** Kleine Filterkurve (LPF/HPF/BPF), ohne Beschriftung wenn mini */
+function filterSvg(typ, cutoff, mini = false) {
+  const W = 300, H = mini ? 92 : 110, top = 16, base = H - 22;
+  const fc = 40 + (cutoff / 127) * 220;
+  const path = typ === 'HPF'
+    ? `M8 ${base}L${fc - 46} ${base}C${fc - 10} ${top + 22} ${fc - 4} ${top} ${fc + 14} ${top}L292 ${top}`
+    : typ === 'BPF'
+      ? `M8 ${base}L${fc - 80} ${base}C${fc - 40} ${base} ${fc - 30} ${top} ${fc} ${top}C${fc + 30} ${top} ${fc + 40} ${base} ${fc + 80} ${base}L292 ${base}`
+      : `M8 ${top}L${fc - 14} ${top}C${fc + 4} ${top} ${fc + 10} ${top + 22} ${fc + 46} ${base}L292 ${base}`;
+  return `<svg class="hb-filter${mini ? ' mini' : ''}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+    <path class="fill" d="${path}L292 ${base}L8 ${base}Z"/><path class="line" d="${path}" pathLength="1"/>
+    ${mini ? '' : `<text x="10" y="${H - 6}" class="ax" text-anchor="start">tief</text><text x="290" y="${H - 6}" class="ax" text-anchor="end">hoch</text>`}</svg>`;
+}
+
+// ---- Touchpad (X/Y-Fläche der Electribe)
+function touchHtml(b) {
+  const [px, py] = b.punkt || [0.62, 0.38];
+  const x = b.x || [], y = b.y || [];
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('tap')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-touchwrap">
+      ${y.length ? `<div class="hb-ty"><span>${esc(y[1] || '')}</span><b>${esc(b.yname || 'Y')}</b><span>${esc(y[0] || '')}</span></div>` : ''}
+      <div class="hb-touchcol">
+        <div class="hb-touch${b.halten ? ' hold' : ''}${b.verlauf ? ' grad' : ''}">
+          <i class="dot" style="left:${px * 100}%;top:${py * 100}%">${b.halten ? `<em>${ic('check')}gehalten</em>` : ''}</i>
+        </div>
+        ${x.length ? `<div class="hb-tx"><span>${esc(x[0] || '')}</span><b>${esc(b.xname || 'X')}</b><span>${esc(x[1] || '')}</span></div>` : ''}
+      </div>
+    </div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Glide: Ton springt oder gleitet zur nächsten Note
+function glideHtml(b) {
+  const pane = (name, glide) => {
+    const d = glide ? 'M8 64H92C122 64 128 22 158 22H292' : 'M8 64H125V22H292';
+    return `<div class="hb-glide"><svg viewBox="0 0 300 84" preserveAspectRatio="none"><path class="grid" d="M8 22H292M8 64H292"/><path class="line" d="${d}" pathLength="1"/><circle cx="50" cy="64" r="5"/><circle cx="220" cy="22" r="5"/></svg><span>${esc(name)}</span></div>`;
+  };
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-glides">${pane(b.ohne || 'Ohne Glide', false)}${pane(b.mit || 'Mit Glide', true)}</div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Überlappung: zweimal ausgelöst – Poly lässt ausklingen, Mono schneidet ab
+function overlapHtml(b) {
+  const lane = (it) => {
+    const cut = !!it.mono;
+    return `<div class="hb-ovl${cut ? ' mono' : ''}"><div class="hb-loophead"><b>${esc(it.name)}</b><span>${cut ? ic('scissors') : ic('layers')}${esc(it.text || '')}</span></div>
+      <div class="hb-ovltrack"><i class="t1" style="width:${cut ? 36 : 72}%"><span>1</span></i>${cut ? '<i class="cut" style="left:36%"></i>' : ''}<i class="t2" style="left:36%;width:64%"><span>2</span></i></div></div>`;
+  };
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('layers')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-loops">${(b.items || []).map(lane).join('')}</div>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
+// ---- Kette: Abfolge von Stationen (z. B. Chain Mode, Resampling)
+function chainHtml(b) {
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('link')}${esc(b.titel)}</div>` : ''}
+    <div class="hb-chain">${(b.items || []).map((it, i) => `${i ? `<span class="hb-arrow">${ic('chev-r')}</span>` : ''}<span class="hb-cnode"><b>${esc(typeof it === 'string' ? it : it.name)}</b>${it.text ? `<small>${esc(it.text)}</small>` : ''}</span>`).join('')}${b.zurueck ? `<span class="hb-arrow back">${ic('loop')}</span>` : ''}</div>
+    ${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
 }
 
 // ---- Loop über Takte: passt das Sample in die Pattern-Länge?
@@ -417,6 +490,7 @@ function miniPads(v) {
 let envId = 0;
 function envHtml(b) {
   const W = 300, H = 110, top = 12, base = H - 16;
+  if (b.ad) return adEnvHtml(b, W, H, top, base);
   const a = b.a ?? 0, d = b.d ?? 64, s = b.s ?? 0, r = b.r ?? 30;
   const seg = (v) => 10 + (v / 127) * 70;
   const xa = 6 + seg(a), xd = xa + seg(d), xs = xd + 46, xr = xs + seg(r);
@@ -434,6 +508,22 @@ function envHtml(b) {
     </svg>${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
 }
 
+/** Hüllkurve mit nur Attack und Decay (Amp EG der Electribe) */
+function adEnvHtml(b, W, H, top, base) {
+  const a = b.a ?? 20, d = b.d ?? 80;
+  const xa = 6 + 10 + (a / 127) * 110, xd = xa + 20 + (d / 127) * 150;
+  const id = 'hbEnvG' + ++envId;
+  const path = `M6 ${base}L${xa.toFixed(1)} ${top}C${(xa + (xd - xa) * 0.3).toFixed(1)} ${base - 10} ${(xa + (xd - xa) * 0.6).toFixed(1)} ${base} ${xd.toFixed(1)} ${base}`;
+  return `<div class="card hb-block">${b.titel ? `<div class="hb-btitle">${ic('wave')}${esc(b.titel)}</div>` : ''}
+    <svg class="hb-env" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--c);stop-opacity:.45"/><stop offset="1" style="stop-color:var(--c);stop-opacity:0"/></linearGradient></defs>
+      <path class="fill" d="${path}Z" fill="url(#${id})"/><path class="line" d="${path}" pathLength="1"/>
+      <line x1="${xa.toFixed(1)}" x2="${xa.toFixed(1)}" y1="${top - 4}" y2="${base}"/>
+      <text x="${((6 + xa) / 2).toFixed(1)}" y="${H - 2}">Attack</text><text x="${((xa + xd) / 2).toFixed(1)}" y="${H - 2}">Decay</text>
+      <text x="${(xd + 8).toFixed(1)}" y="${base - 4}" class="ax" text-anchor="start">Zeit →</text>
+    </svg>${(b.legende || []).length ? `<div class="hb-legend">${b.legende.map(([k, t]) => `<div><b>${esc(k)}</b><span>${esc(t)}</span></div>`).join('')}</div>` : ''}${b.text ? `<p class="hb-cap">${esc(b.text)}</p>` : ''}</div>`;
+}
+
 // ---- Sound-Vergleich
 function soundHtml(b, id) {
   const vs = b.varianten || [];
@@ -449,8 +539,11 @@ function soundHtml(b, id) {
 const mounts = [];
 const pcmCache = new Map();
 function soundPcm(v) {
-  const k = JSON.stringify([v.sound, v.params, v.spuren, v.bpm]);
-  if (!pcmCache.has(k)) pcmCache.set(k, v.spuren ? renderPattern(v.spuren, v.bpm || 180).pcm : renderSound(v.sound, v.params || {}));
+  const k = JSON.stringify([v.sound, v.params, v.spuren, v.bpm, v.start]);
+  if (!pcmCache.has(k)) {
+    const full = v.spuren ? renderPattern(v.spuren, v.bpm || 180).pcm : renderSound(v.sound, v.params || {});
+    pcmCache.set(k, v.start ? full.slice(Math.round(full.length * v.start)) : full);
+  }
   return pcmCache.get(k);
 }
 function mountVisible() {

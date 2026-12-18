@@ -175,7 +175,11 @@ export function renderPattern(rows, bpm = 160, { mute = [] } = {}) {
   const steps = Math.max(16, ...parsed.map((p) => (p.notes || p.hits).length));
   const total = Math.round(steps * stepDur * RATE);
   const pcm = new Float32Array(total);
-  const add = (buf, at, g) => { for (let i = 0; i < buf.length; i++) pcm[(at + i) % total] += buf[i] * g; };
+  // max: Mono – der Ton endet, sobald derselbe Part wieder ausgelöst wird (kurzes Ausblenden gegen Knackser)
+  const add = (buf, at, g, max = Infinity) => {
+    const n = Math.min(buf.length, max), fade = Math.min(n, 220);
+    for (let i = 0; i < n; i++) pcm[(at + i) % total] += buf[i] * g * (n < buf.length && i > n - fade ? (n - i) / fade : 1);
+  };
   rows.forEach((r, ri) => {
     if (mute.includes(ri)) return;
     const p = parsed[ri];
@@ -183,7 +187,12 @@ export function renderPattern(rows, bpm = 160, { mute = [] } = {}) {
     const cache = new Map();
     const get = (key, mk) => { if (!cache.has(key)) cache.set(key, mk()); return cache.get(key); };
     if (p.hits) {
-      p.hits.forEach((v, s) => { if (v) add(get('h', () => normalize((SOUNDS[r.sound] || SOUNDS.kick)(r.params || {}))), Math.round(s * stepDur * RATE), v * vol); });
+      const on = p.hits.map((v, s) => (v ? s : -1)).filter((s) => s >= 0);
+      on.forEach((s, k) => {
+        const at = Math.round(s * stepDur * RATE);
+        const next = k < on.length - 1 ? Math.round(on[k + 1] * stepDur * RATE) : total + Math.round(on[0] * stepDur * RATE);
+        add(get('h', () => normalize((SOUNDS[r.sound] || SOUNDS.kick)(r.params || {}))), at, p.hits[s] * vol, r.mono ? next - at : Infinity);
+      });
     } else {
       p.notes.forEach((n, s) => {
         if (!n || n === 'tie') return;
