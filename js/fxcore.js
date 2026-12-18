@@ -156,3 +156,13 @@ export async function toAllDialog(items, switchTab) {
   if (go) switchTab('lib');
   return name;
 }
+
+// ---------------------------------------------------------------- Regler-Namen (kurz, für Drehregler)
+const KNOB_NAMES = {
+  bright: 'Hell', drive: 'Brutal', mel: 'Melodie', noise: 'Rauschen', tube: 'Röhre', press: 'Druck', space: 'Hall', echo: 'Echo', decay: 'Ausklang',
+  res: 'Resonanz', slide: 'Slide', env: 'Hüllkurve', det: 'Breite', bend: 'Jaulen', dens: 'Dichte', speed: 'Tempo', range: 'Umfang',
+  trill: 'Triller', rough: 'Brrr', body: 'Knurren', kick: 'Kick', click: 'Knack', rise: 'Steigt', ring: 'Klingen', chaos: 'Chaos', jump: 'Sprünge',
+  curve: 'Kurve', sub: 'Sub', drop: 'Tiefe', q: 'Pfeifen', amt: 'Menge', tone: 'Ton', freq: 'Frequenz', rate: 'Rate', depth: 'Tiefe', len: 'Länge',
+  smooth: 'Weich', rel: 'Release', mix: 'Mix', fb: 'Feedback', size: 'Größe', damp: 'Dämpfung', bits: 'Bits', in: 'Ein', out: 'Aus', vol: 'Vol', filt: 'Filter',
+};
+export const knobName = (key, hi = '') => KNOB_NAMES[key] || hi || key;

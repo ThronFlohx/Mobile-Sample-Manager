@@ -5,14 +5,15 @@
 // Alles offline, auf dem Gerät. Behaltene Varianten sind Rezepte (wenige Bytes) und werden bei Bedarf neu berechnet.
 import * as E from './e2s.js';
 import { FX_TYPES, FX_CATS, ERAS, KIT, GLOBALS, GATES, fxType, ctlDefaults, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES, RATE } from './fxsynth.js';
-import { renderAsync, peaksOf, play, stop, playingKey, progress, drawWave, toAllDialog, saveWav, shareHub, fmtS, fmtBpm } from './fxcore.js';
+import { renderAsync, peaksOf, play, stop, playingKey, progress, drawWave, toAllDialog, saveWav, shareHub, fmtS, fmtBpm, knobName } from './fxcore.js';
+import { knob, initKnobs } from './knob.js';
 import * as Bau from './fxbau.js';
 import { $, $$, esc, toast, modal, ic } from './ui.js';
 
 const KEY = 'msm.fx', KEEP_KEY = 'msm.fx.keep', BATCH = 6;
-const DEF = { v: 2, mode: 'roll', type: 'siren', cat: '', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, ...GLOBALS, styles: {}, lens: {}, ctl: {}, open: { klang: true, fx: false }, wild: false, n: 1 };
+const DEF = { v: 2, mode: 'roll', type: 'siren', cat: '', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, ...GLOBALS, styles: {}, lens: {}, ctl: {}, wild: false, n: 1 };
 let S = load(KEY, DEF);
-S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens }, ctl: { ...S.ctl }, open: { ...DEF.open, ...S.open } };
+S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens }, ctl: { ...S.ctl } };
 if (!['roll', 'bau', 'keep'].includes(S.mode)) S.mode = 'roll';
 if (S.v !== 2) { S.v = 2; S.type = 'siren'; S.cat = ''; } // FX zuerst – früher startete der Tab beim Bass
 let keep = load(KEEP_KEY, []);
@@ -58,7 +59,6 @@ export function initFx(opts) {
       <button data-mode="keep">${ic('heart')}Gemerkt<span class="fx-badge" id="fxKeepN"></span></button>
     </div>
     <div class="fx-view" id="fxRollView">
-      <p class="fx-intro">Sirene, Acid, Laser, Riser … aussuchen, einstellen, würfeln – das Beste merken oder in den Baukasten legen.</p>
       <div class="fx-step"><span>1</span>Sound</div>
       <div class="seg seg-full seg-wrap fx-cats" id="fxCats"></div>
       <div class="fx-types" id="fxTypes"></div>
@@ -75,6 +75,7 @@ export function initFx(opts) {
   el.addEventListener('click', onClick);
   el.addEventListener('input', onInput);
   el.addEventListener('change', onInput);
+  initKnobs(el);
   Bau.initBau($('#fxBauView'), { switchTab: (t) => switchTab(t), showMode: setMode, onProjectsChanged: updateBadge });
   renderControls();
   setMode(S.mode, true);
@@ -106,41 +107,37 @@ function renderControls() {
   $('#fxCats').innerHTML = FX_CATS.map((c) => `<button data-cat="${c.id}" class="${c.id === cat ? 'on' : ''}">${esc(c.short || c.label)}</button>`).join('');
   $('#fxTypes').innerHTML = FX_TYPES.filter((x) => x.cat === cat).map((x) => `<button class="fx-type${x.id === S.type ? ' on' : ''}" data-type="${x.id}">${esc(x.label)}</button>`).join('');
   $('#fxDesc').innerHTML = t.cat === cat ? `<b>${esc(tname(t))}:</b> ${esc(t.desc)}` : 'Tippe einen Sound an.';
-  const st = curStyle(), len = curLen(), tonal = !!t.tonal, era = ERAS[S.era] || ERAS[0];
-  const own = t.ctl?.length ? t.ctl.map((d) => ctlSlider(d, ctlOf(t.id)[d[0]])).join('') : '';
+  const st = curStyle(), len = curLen(), tonal = !!t.tonal, cv = ctlOf(t.id);
+  const li = t.lens.indexOf(len);
   $('#fxSet').innerHTML = `
-    <div class="group fx-set">
-      ${t.styles.length > 1 ? `<div class="cell col"><span class="cell-label">Art</span>
-        <div class="fx-chips">${[[-1, 'Zufall'], ...t.styles.map((s, i) => [i, s])].map(([i, s]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(s)}</button>`).join('')}</div></div>` : ''}
-      ${t.lens.length > 1 ? `<div class="cell col"><span class="cell-label">Länge${t.mode === 'bars' ? ` <small>= ${fmtS(Math.round(((len * 240) / S.bpm) * RATE))}</small>` : ''}</span>
-        <div class="seg seg-full">${t.lens.map((v) => `<button data-len="${v}" class="${v === len ? 'on' : ''}">${lenTxt(t, v)}</button>`).join('')}</div></div>` : ''}
-      <div class="cell fx-tkp">
-        <label><span>Tempo</span><div class="stepper sm"><button data-bpmstep="-1" aria-label="Langsamer">−</button><input type="number" id="fxBpm" inputmode="decimal" step="1" min="60" max="250" value="${S.bpm}" aria-label="Tempo"><button data-bpmstep="1" aria-label="Schneller">+</button></div></label>
-        <label><span>Grundton</span><select id="fxKey"${tonal ? '' : ' disabled'}>${NOTE_NAMES.map((n, i) => `<option value="${i}"${i === S.key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <div class="fx-rack">
+      <div class="fx-lcds">
+        ${lcd('Tempo', `<input type="number" id="fxBpm" inputmode="decimal" step="1" min="60" max="250" value="${S.bpm}" aria-label="Tempo">`, 'data-bpmstep')}
+        <label class="lcd"><small>Ton</small><select id="fxKey"${tonal ? '' : ' disabled'} aria-label="Grundton">${NOTE_NAMES.map((n, i) => `<option value="${i}"${i === S.key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+        ${lcd('Pitch', `<b id="fxPitch">${S.pitch > 0 ? '+' : ''}${S.pitch}</b>`, 'data-pitchstep', !tonal)}
+        ${t.lens.length > 1 ? lcd('Länge', `<b>${lenShort(t, len)}</b>`, 'data-lenstep', false, li <= 0, li >= t.lens.length - 1) : ''}
       </div>
-    </div>
-    ${panel('klang', `Klang · ${esc(tname(t))}`, 'Eigene Regler, Tonhöhe, Hell, Brutal, Melodie', `
-      ${own ? `<div class="cell fx-sub">Nur für ${esc(tname(t))}</div>${own}<div class="cell fx-sub">Für alle Sounds</div>` : ''}
-      <div class="cell"><span class="cell-label">Tonhöhe${tonal ? '' : ' <small>hier ohne Einfluss</small>'}</span>
-        <div class="stepper sm"><button data-pitchstep="-1" aria-label="Tiefer">−</button><input type="text" id="fxPitch" readonly value="${S.pitch > 0 ? '+' : ''}${S.pitch} HT" aria-label="Tonhöhe in Halbtönen"><button data-pitchstep="1" aria-label="Höher">+</button></div></div>
-      ${slider('bright', 'Dunkel', 'Hell')}${slider('drive', 'Sauber', 'Brutal')}${slider('mel', 'Monoton', 'Melodie')}${slider('noise', 'Ton', 'Rauschen')}`)}
-    ${panel('fx', 'Effekte & Gerät', `${esc(era.label)} · Röhre, Druck, Hall, Echo, Zerhacken`, `
-      <div class="cell col"><span class="cell-label">Gerät <small>${esc(era.desc)}</small></span>
-        <div class="fx-chips">${ERAS.map((e, i) => `<button class="fx-chip${S.era === i ? ' on' : ''}" data-era="${i}">${esc(e.label)}</button>`).join('')}</div></div>
-      ${slider('tube', 'Clean', 'Röhre')}${slider('press', 'Dünn', 'Druck')}${slider('space', 'Trocken', 'Hall')}${slider('echo', 'Ohne', 'Echo')}${slider('decay', 'Kurz', 'Voll', 'Ausklang')}
-      <div class="cell col"><span class="cell-label">Zerhacken <small>Gate im Takt</small></span>
-        <div class="fx-chips">${GATES.map((x, i) => `<button class="fx-chip${S.gate === i ? ' on' : ''}" data-gate="${i}">${x}</button>`).join('')}
-          <button class="fx-chip${S.rev ? ' on' : ''}" data-rev="1">Rückwärts</button></div></div>`)}
-    <div class="fx-reset"><button class="btn small plain" data-reset="1">${ic('revert')}Regler zurücksetzen</button></div>`;
-  for (const d of $$('#fxSet details[data-panel]')) d.ontoggle = () => { S.open[d.dataset.panel] = d.open; saveS(); };
+      ${t.styles.length > 1 ? `<div class="fx-chips fx-scroll">${[[-1, 'Zufall'], ...t.styles.map((x, i) => [i, x])].map(([i, x]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(x)}</button>`).join('')}</div>` : ''}
+      <div class="fx-knobs">
+        ${(t.ctl || []).map(([k, lo, hi, def]) => knob({ attr: `data-ctl="${k}"`, value: cv[k], def, label: knobName(k, hi), lo, hi, cls: 'own' })).join('')}
+        ${KN.map(([k, lo, hi]) => knob({ attr: `data-p="${k}"`, value: S[k], def: DEF[k], label: knobName(k), lo, hi })).join('')}
+      </div>
+      <div class="fx-rack-row"><span>Gerät</span><div class="fx-chips fx-scroll">${ERAS.map((e, i) => `<button class="fx-chip${S.era === i ? ' on' : ''}" data-era="${i}" title="${esc(e.desc)}">${esc(e.label)}</button>`).join('')}</div></div>
+      <div class="fx-rack-row"><span>Gate</span><div class="fx-chips fx-scroll">${GATES.map((x, i) => `<button class="fx-chip${S.gate === i ? ' on' : ''}" data-gate="${i}">${x}</button>`).join('')}
+        <button class="fx-chip${S.rev ? ' on' : ''}" data-rev="1">Rückwärts</button></div></div>
+      <div class="fx-rack-foot"><span>Ziehen = drehen · Doppeltipp = Standard${t.ctl?.length ? ' · <i>orange</i> = nur ' + esc(tname(t)) : ''}</span><button class="btn small plain" data-reset="1">${ic('revert')}Reset</button></div>
+    </div>`;
   $('#fxRollOpts').innerHTML = `
     <button class="fx-chip${S.wild ? ' on' : ''}" data-wild="1">${ic('sparkle')}Regler mitwürfeln</button>
     <button class="fx-chip" id="fxKit">${ic('layers')}Szene-Kit (${KIT.length} FX)</button>
     <span>${S.wild ? 'Jede Variante bekommt eigene, zufällige Regler.' : 'Alle 6 Varianten mit deinen Reglern.'}</span>`;
 }
-const panel = (id, title, sub, body) => `<details class="group fx-panel" data-panel="${id}"${S.open[id] ? ' open' : ''}><summary><b>${title}</b><small>${sub}</small></summary>${body}</details>`;
-const slider = (k, a, b, title = '') => `<div class="cell fx-slider"><span>${a}</span><input type="range" min="0" max="1" step="0.01" data-p="${k}" value="${S[k]}" aria-label="${title || a + ' bis ' + b}"><span>${b}</span></div>`;
-const ctlSlider = ([k, a, b], v) => `<div class="cell fx-slider fx-own"><span>${esc(a)}</span><input type="range" min="0" max="1" step="0.01" data-ctl="${k}" value="${v}" aria-label="${esc(a)} bis ${esc(b)}"><span>${esc(b)}</span></div>`;
+/** Allgemeine Regler: [Schlüssel, links, rechts] */
+const KN = [['bright', 'Dunkel', 'Hell'], ['drive', 'Sauber', 'Brutal'], ['mel', 'Monoton', 'Melodie'], ['noise', 'Ton', 'Rauschen'], ['tube', 'Clean', 'Röhre'],
+  ['press', 'Dünn', 'Druck'], ['space', 'Trocken', 'Hall'], ['echo', 'Ohne', 'Echo'], ['decay', 'Kurz', 'Voll']];
+/** Kleines Display mit − / + (wie am Gerät) */
+const lcd = (label, inner, step, off = false, noMinus = false, noPlus = false) => `<div class="lcd${off ? ' off' : ''}"><small>${label}</small><div>
+  <button ${step}="-1" aria-label="${label} runter"${noMinus ? ' disabled' : ''}>−</button>${inner}<button ${step}="1" aria-label="${label} hoch"${noPlus ? ' disabled' : ''}>+</button></div></div>`;
 
 // ---------------------------------------------------------------- Ereignisse
 async function onClick(e) {
@@ -152,6 +149,7 @@ async function onClick(e) {
   if (b.dataset.type) { S.type = b.dataset.type; S.cat = fxType(S.type).cat; saveS(); stop(); renderControls(); return; }
   if (b.dataset.style != null) { S.styles[S.type] = +b.dataset.style; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.pitchstep) { S.pitch = Math.max(-12, Math.min(12, S.pitch + +b.dataset.pitchstep)); saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.lenstep) { const l = T().lens, k = Math.max(0, Math.min(l.length - 1, l.indexOf(curLen()) + +b.dataset.lenstep)); S.lens[S.type] = l[k]; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.gate != null) { S.gate = +b.dataset.gate; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.rev) { S.rev = !S.rev; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.wild) { S.wild = !S.wild; saveS(); renderControls(); return; }
