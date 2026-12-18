@@ -103,7 +103,7 @@ ok(B.renderProject(junk, cache).pcm, 'repariert');
   const p = B.newProject({});
   const recipe = { type: 'acid', genes: Array.from({ length: 32 }, (_, i) => (i * 0.037) % 1), params: { len: 2, style: 3, c: { res: 0.9 }, mel: 0.1, pitch: -2 } };
   const L = B.layerFromRecipe(recipe, p);
-  assert.equal(L.style, 3); assert.equal(L.len, 2); assert.equal(L.c.res, 0.9); assert.equal(L.tone.pitch, -2); assert.equal(L.mode, 'loop');
+  assert.equal(L.style, 3); assert.equal(L.len, 2); assert.equal(L.c.res, 0.9); assert.equal(Math.round((L.v.src.pitch - 0.5) * 24), -2); assert.equal(L.v.src.mel, 0.1); assert.equal(L.mode, 'loop');
   const a = render(B.layerRecipe(L, { ...p, bpm: 150 })), b = render({ ...recipe, params: { ...recipe.params, bpm: 150, key: 9, era: 0 } });
   assert.equal(a.length, b.length);
 }
@@ -119,5 +119,66 @@ for (const T of FX_TYPES) {
   let t = performance.now(); B.renderProject(p, c); const t1 = performance.now() - t;
   t = performance.now(); B.renderProject(p, c); const t2 = performance.now() - t;
   assert.ok(t2 < t1, 'Cache hilft');
+}
+
+// Ratsche, Chance, Swing
+{
+  const p = B.newProject({ bpm: 150, bars: 1, end: 1, chain: [] });
+  p.layers = [B.newLayer('kick', p, { style: 0, len: 0.2, mode: 'pat', genes: Array.from({ length: 32 }, (_, i) => (i * 0.137) % 1), steps: [3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] })];
+  const x = B.renderProject(p, cache).pcm, step = x.length / 16, w = Math.round(RATE * 0.012);
+  p.layers[0].steps = [2, ...Array(15).fill(0)];
+  const one = B.renderProject(p, cache).pcm;
+  const corr = (y) => { // Ähnlichkeit des Stücks ab dem halben 16tel mit dem Anfang
+    const a = Math.round(step / 2), n = Math.round(step / 2) - 50;
+    let xy = 0, xx = 0, yy = 0;
+    for (let i = 0; i < n; i++) { xy += y[i] * y[a + i]; xx += y[i] * y[i]; yy += y[a + i] * y[a + i]; }
+    return xy / Math.sqrt(xx * yy + 1e-12);
+  };
+  assert.ok(corr(x) > 0.9 && corr(x) > corr(one) + 0.1, `Ratsche: Neueinsatz in der Mitte des 16tels (${corr(x).toFixed(2)} / ${corr(one).toFixed(2)})`);
+  p.layers[0].steps = Array(16).fill(1); p.layers[0].chance = 0;
+  assert.ok(rms(B.renderProject(p, cache).pcm) < 1e-6, 'Chance 0 = still');
+  p.layers[0].chance = 0.5;
+  const half = B.renderProject(p, cache).pcm;
+  p.layers[0].chance = 1;
+  const full = B.renderProject(p, cache).pcm;
+  let df = 0; for (let i = 0; i < half.length; i++) df += Math.abs(half[i] - full[i]);
+  assert.ok(rms(half) > 0.02 && df / half.length > 0.01, 'Chance 0,5: einige Schläge fallen aus');
+  p.layers[0].chance = 0.5;
+  assert.deepEqual(B.renderProject(p, new Map()).pcm, half, 'Chance: gleiches Ergebnis bei jedem Rendern');
+  p.layers[0].chance = 1; p.layers[0].steps = [0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]; p.layers[0].swing = 1;
+  const sw = B.renderProject(p, cache).pcm;
+  assert.ok(rms(sw, step, step + w) < rms(sw, step * 1.45, step * 1.45 + w), 'Swing schiebt den 2. Schritt nach hinten');
+}
+// Alte Projekte (tone statt Klangweg) werden übernommen
+{
+  const q = B.sanitizeProject({ v: 1, bars: 1, layers: [{ type: 'acid', genes: Array(32).fill(0.3), tone: { pitch: 3, bright: 0.9, mel: 0.1 }, steps: [3, 1, 2, 9, ...Array(12).fill(0)] }] });
+  const L = q.layers[0];
+  assert.equal(Math.round((L.v.src.pitch - 0.5) * 24), 3); assert.equal(L.v.src.bright, 0.9); assert.equal(L.v.dreck.kind, 1);
+  assert.deepEqual(L.steps.slice(0, 4), [3, 1, 2, 3]); assert.equal(L.chance, 1);
+}
+// Jedes Modul verändert den Klang (gegenüber ohne Kette), Gruppen vollständig
+{
+  const base = () => { const p = B.newProject({ bpm: 150, bars: 2, end: 1, chain: [] }); p.layers = [B.newLayer('acid', p, { style: 0, len: 2 }), B.newLayer('kick', p, { mode: 'pat', steps: B.PATTERNS[0].steps })]; return p; };
+  const dry = B.renderProject(base(), cache).pcm;
+  for (const d of B.MODS) {
+    assert.ok(B.MOD_GROUPS.some(([g]) => g === d.g), `${d.id}: Gruppe`);
+    const p = base(); p.chain = [d.id === 'rev' ? B.newMod('rev') : B.randomizeMod(B.newMod(d.id), seq(5))];
+    const x = B.renderProject(p, cache).pcm;
+    let df = 0; for (let i = 0; i < x.length; i++) df += Math.abs(x[i] - dry[i]);
+    assert.ok(df / x.length > 0.003, `${d.id} ändert etwas (${(df / x.length).toFixed(4)})`);
+  }
+  assert.ok(B.MODS.length >= 35);
+  const p = base(); p.chain = Array.from({ length: 20 }, () => B.newMod('echo'));
+  assert.equal(B.sanitizeProject(p).chain.length, B.MAX_MODS);
+}
+// Spur mit eigenem Klangweg klingt anders
+{
+  const p = B.newProject({ bars: 1, chain: [] });
+  p.layers = [B.newLayer('siren', p, { style: 0 })];
+  const a = B.renderProject(p, cache).pcm;
+  p.layers[0].v.filter = { ...p.layers[0].v.filter, type: 6, freq: 0.2, res: 0.8 };
+  const b = B.renderProject(p, cache).pcm;
+  let df = 0; for (let i = 0; i < a.length; i++) df += Math.abs(a[i] - b[i]);
+  assert.ok(df / a.length > 0.02, 'Klangweg der Spur wirkt');
 }
 console.log('fxbuild tests ok');

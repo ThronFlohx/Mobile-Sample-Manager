@@ -1,7 +1,8 @@
 // Tests für den FX-Generator: jede Art rendert, richtige Länge (taktgenau), keine NaN, Pegel −1 dB,
 // gleiche Gene → gleicher Klang, Klang-Charakter stimmt grob (Riser wird heller, Sub-Drop fällt …).
 import assert from 'node:assert/strict';
-import { FX_TYPES, FX_CATS, ERAS, KIT, GLOBALS, GATES, render, randomGenes, mutateGenes, loopsByDefault, fxType, ctlDefaults, RATE } from '../js/fxsynth.js';
+import { SECTIONS, PRESETS, defaultVoice, voiceOf, randomSection, randomVoice, applyPreset, sectionActive } from '../js/fxvoice.js';
+import { FX_TYPES, FX_CATS, ERAS, KIT, render, rng, randomGenes, mutateGenes, loopsByDefault, fxType, ctlDefaults, RATE } from '../js/fxsynth.js';
 
 const centroid = (x, a, b) => { // grobe Helligkeit: Nulldurchgänge pro Sekunde
   a = Math.floor(a); b = Math.floor(b);
@@ -15,7 +16,7 @@ for (const T of FX_TYPES) {
   for (let st = 0; st < T.styles.length; st++) {
     for (const len of T.lens) {
       const rec = { type: T.id, genes: randomGenes(1234 + st * 7 + len), params: { bpm: 150, len, key: 9, bright: 0.5, drive: 0.5, space: 0.3, style: st, era: (st + n) % ERAS.length,
-        ...(n % 3 === 1 ? { gate: n % GATES.length, rev: n % 2 === 0, noise: 0.4, tube: 0.9, press: 0.9, decay: 0.4, mel: 1, pitch: -7, c: Object.fromEntries(Object.keys(ctlDefaults(T)).map((k) => [k, (n % 5) / 4])) } : {}) } };
+        ...(n % 3 === 1 ? { gate: n % 5, rev: n % 2 === 0, noise: 0.4, tube: 0.9, press: 0.9, decay: 0.4, mel: 1, pitch: -7, c: Object.fromEntries(Object.keys(ctlDefaults(T)).map((k) => [k, (n % 5) / 4])) } : {}) } };
       const t0 = performance.now();
       const x = render(rec);
       ms += performance.now() - t0; n++;
@@ -104,5 +105,67 @@ assert.equal(loopsByDefault({ type: 'riser', genes: g, params: { style: 0 } }), 
   const rv = render({ type: 'riser', genes: g, params: { len: 2, style: 0, rev: true } }), N = rv.length;
   assert.ok(rms(rv, 0, N * 0.2) > rms(rv, N * 0.8, N), 'Rückwärts dreht den Riser um');
 }
-assert.deepEqual(Object.keys(GLOBALS).sort(), ['decay', 'echo', 'gate', 'mel', 'noise', 'pitch', 'press', 'rev', 'tube']);
+
+// ---------------------------------------------------------------- Klangweg
+{
+  const peak = (x) => { let p = 0, bad = 0; for (const v of x) { if (!Number.isFinite(v)) bad++; p = Math.max(p, Math.abs(v)); } assert.equal(bad, 0); return p; };
+  const diff = (a, b) => { let d = 0; for (let i = 0; i < a.length; i++) d += Math.abs(a[i] - b[i]); return d / a.length; };
+  const rec = (v, type = 'siren', len = 1) => ({ type, genes: g, params: { bpm: 150, len, style: 0, v } });
+  const dry = render(rec(defaultVoice()));
+  // Migration der alten flachen Regler
+  const mv = voiceOf({ pitch: -5, bright: 0.8, tube: 0.7, era: 3, gate: 2, rev: true, press: 0.2, decay: 0.5 });
+  assert.equal(Math.round((mv.src.pitch - 0.5) * 24), -5); assert.equal(mv.src.bright, 0.8);
+  assert.equal(mv.dreck.kind, 1); assert.equal(mv.dreck.drive, 0.7); assert.equal(mv.dreck.era, 3);
+  assert.equal(mv.amp.gate, 3); assert.equal(mv.amp.dir, 1); assert.equal(mv.out.press, 0.2); assert.equal(mv.amp.dec, 0.5);
+  assert.deepEqual(render(rec(undefined)), render({ type: 'siren', genes: g, params: { bpm: 150, len: 1, style: 0 } }), 'ohne v = Standard');
+  // Müll wird repariert
+  const junk = voiceOf({ v: { filter: { type: 99, freq: 'x' }, amp: null, quatsch: 1 } });
+  assert.equal(junk.filter.type, 7); assert.equal(junk.filter.freq, 0.7); assert.equal(junk.amp.dec, 1);
+  // Jede Station allein (gewürfelt) und jede Klangfarbe: sauber, verändert den Klang
+  for (const S of SECTIONS) {
+    for (let k = 0; k < 4; k++) {
+      const v = defaultVoice(); v[S.id] = randomSection(S.id, rng(100 + k));
+      const x = render(rec(v));
+      assert.ok(Math.abs(peak(x) - 0.891) < 0.01, `${S.id}: Pegel`);
+    }
+    // Extremwerte
+    for (const e of [0, 1]) {
+      const v = defaultVoice();
+      for (const [key, , opts] of S.o || []) v[S.id][key] = e ? opts.length - 1 : 0;
+      for (const [key] of S.k) v[S.id][key] = e;
+      peak(render(rec(v, 'acid')));
+    }
+  }
+  for (const P of PRESETS) {
+    const x = render(rec(applyPreset(defaultVoice(), P.id)));
+    assert.ok(Math.abs(peak(x) - 0.891) < 0.01, `${P.id}: Pegel`);
+    if (P.id !== 'pur') assert.ok(diff(x, dry) > 0.01, `Klangfarbe ${P.label} ändert etwas`);
+  }
+  for (let k = 0; k < 6; k++) peak(render(rec(randomVoice(rng(300 + k)), FX_TYPES[k * 4].id, FX_TYPES[k * 4].len)));
+  // LED: Standard aus, Änderung an
+  assert.ok(SECTIONS.every((S) => !sectionActive(defaultVoice(), S.id)));
+  const lit = defaultVoice(); lit.mod.filt = 0.5; assert.ok(sectionActive(lit, 'mod'));
+  // Charakter: Tiefpass macht dunkler, Fahrt rauf macht hinten heller, Rückwärts dreht um, Pumpen duckt auf der Zählzeit
+  const tri = { type: 'riser', genes: g, params: { bpm: 150, len: 2, style: 0 } };
+  const lpV = defaultVoice(); lpV.filter = { ...lpV.filter, type: 1, freq: 0.25, res: 0.2 };
+  assert.ok(centroid(render(rec(lpV)), 0, dry.length) < centroid(dry, 0, dry.length) * 0.7, 'Tiefpass dunkler');
+  const up = defaultVoice(); up.mod.ride = 1; up.mod.curve = 0.5;
+  const ux = render(rec(up, 'drone', 2)), d0 = render(rec(defaultVoice(), 'drone', 2)), N = ux.length;
+  assert.ok(centroid(ux, N * 0.8, N) > centroid(d0, N * 0.8, N) * 1.5, 'Fahrt rauf');
+  const rv = defaultVoice(); rv.amp.dir = 1;
+  const rx = render({ ...tri, params: { ...tri.params, v: rv } }), M = rx.length;
+  assert.ok(rms(rx, 0, M * 0.2) > rms(rx, M * 0.8, M), 'Rückwärts');
+  const pu = defaultVoice(); pu.out.pump = 1;
+  const px = render(rec(pu, 'drone', 1)), beat = (60 / 150) * RATE, w = Math.round(RATE * 0.03);
+  assert.ok(rms(px, beat + w, beat + 3 * w) < rms(px, beat * 1.7, beat * 1.7 + 2 * w) * 0.6, 'Pumpen duckt');
+}
+// Neue Sounds: Charakter grob
+{
+  const j = render({ type: 'jet', genes: g, params: { bpm: 150, len: 2, style: 0, c: { pass: 0.5 } } }), N = j.length;
+  assert.ok(rms(j, N * 0.4, N * 0.6) > rms(j, 0, N * 0.1) * 2, 'Vorbeiflug: in der Mitte am lautesten');
+  const st = render({ type: 'storm', genes: g, params: { bpm: 150, len: 2, style: 1 } });
+  assert.ok(rms(st, 0, st.length) > 0.02, 'Gewitter');
+  const bl = render({ type: 'bell', genes: g, params: { bpm: 150, len: 1, style: 0, v: { ...defaultVoice(), raum: { ...defaultVoice().raum, verb: 0 } } } });
+  assert.ok(rms(bl, 0, bl.length * 0.1) > rms(bl, bl.length * 0.4, bl.length * 0.5), 'Glocke klingt ab');
+}
 console.log(`fx tests ok · ${n} Varianten · Ø ${(ms / n).toFixed(0)} ms pro Render`);

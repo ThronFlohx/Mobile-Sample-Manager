@@ -4,18 +4,27 @@
 //  · Gemerkt   – behaltene Varianten (♥) und gespeicherte Baukasten-Projekte
 // Alles offline, auf dem Gerät. Behaltene Varianten sind Rezepte (wenige Bytes) und werden bei Bedarf neu berechnet.
 import * as E from './e2s.js';
-import { FX_TYPES, FX_CATS, ERAS, KIT, GLOBALS, GATES, fxType, ctlDefaults, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES, RATE } from './fxsynth.js';
+import { FX_TYPES, FX_CATS, KIT, fxType, ctlDefaults, randomGenes, mutateGenes, styleOf, loopsByDefault, NOTE_NAMES } from './fxsynth.js';
+import { defaultVoice, voiceOf, randomVoice, ERA_NAMES } from './fxvoice.js';
+import { voiceRackHtml, voiceClick, voiceInput, voiceSummary } from './fxui.js';
 import { renderAsync, peaksOf, play, stop, playingKey, progress, drawWave, toAllDialog, saveWav, shareHub, fmtS, fmtBpm, knobName } from './fxcore.js';
 import { knob, initKnobs } from './knob.js';
 import * as Bau from './fxbau.js';
 import { $, $$, esc, toast, modal, ic } from './ui.js';
 
 const KEY = 'msm.fx', KEEP_KEY = 'msm.fx.keep', BATCH = 6;
-const DEF = { v: 2, mode: 'roll', type: 'siren', cat: '', bpm: 150, key: 9, bright: 0.5, drive: 0.45, space: 0.3, era: 1, ...GLOBALS, styles: {}, lens: {}, ctl: {}, wild: false, n: 1 };
+const DEF = { v: 3, mode: 'roll', type: 'siren', cat: '', bpm: 150, key: 9, voice: null, page: 'src', preset: '', styles: {}, lens: {}, ctl: {}, wild: false, n: 1 };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S, styles: { ...S.styles }, lens: { ...S.lens }, ctl: { ...S.ctl } };
 if (!['roll', 'bau', 'keep'].includes(S.mode)) S.mode = 'roll';
-if (S.v !== 2) { S.v = 2; S.type = 'siren'; S.cat = ''; } // FX zuerst – früher startete der Tab beim Bass
+if (!(S.v >= 2)) { S.type = 'siren'; S.cat = ''; } // FX zuerst – früher startete der Tab beim Bass
+if (!S.voice) { // bis v1.22: flache Regler → Klangweg
+  const old = load(KEY, {});
+  S.voice = old && 'bright' in old ? voiceOf({ era: 1, ...old }) : { ...defaultVoice(), dreck: { ...defaultVoice().dreck, era: 1 } };
+  for (const k of ['bright', 'drive', 'space', 'era', 'pitch', 'mel', 'noise', 'tube', 'press', 'echo', 'decay', 'gate', 'rev']) delete S[k];
+}
+S.voice = voiceOf({ v: S.voice });
+S.v = 3;
 let keep = load(KEEP_KEY, []);
 let results = []; // { id, recipe, pcm, peaks, name }
 let switchTab = () => {};
@@ -32,12 +41,9 @@ const curLen = () => (T().lens.includes(S.lens[S.type]) ? S.lens[S.type] : T().l
 const ctlOf = (type) => ({ ...ctlDefaults(fxType(type)), ...(S.ctl[type] || {}) });
 /** Alle Einstellungen für einen Typ (Standard: den gewählten) */
 const params = (type = S.type) => ({
-  bpm: S.bpm, len: type === S.type ? curLen() : fxType(type).len, key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era,
-  style: type === S.type ? curStyle() : -1, pitch: S.pitch, mel: S.mel, noise: S.noise, tube: S.tube, press: S.press, echo: S.echo,
-  decay: S.decay, gate: S.gate, rev: S.rev, c: ctlOf(type),
+  bpm: S.bpm, len: type === S.type ? curLen() : fxType(type).len, key: S.key,
+  style: type === S.type ? curStyle() : -1, c: ctlOf(type), v: JSON.parse(JSON.stringify(S.voice)),
 });
-/** Grundregler, die auch „wild“ gewürfelte Varianten live übernehmen */
-const baseParams = () => ({ bpm: S.bpm, key: S.key, bright: S.bright, drive: S.drive, space: S.space, era: S.era, pitch: S.pitch });
 const lenTxt = (t, v) => (t.mode === 'bars' ? `${v} ${v === 1 ? 'Takt' : 'Takte'}` : `${String(v).replace('.', ',')} s`);
 const lenShort = (t, v) => (t.mode === 'bars' ? `${v}T` : `${String(v).replace('.', ',')}s`);
 const tname = (t) => t.label.replace('\u00ad', '');
@@ -109,32 +115,23 @@ function renderControls() {
   $('#fxDesc').innerHTML = t.cat === cat ? `<b>${esc(tname(t))}:</b> ${esc(t.desc)}` : 'Tippe einen Sound an.';
   const st = curStyle(), len = curLen(), tonal = !!t.tonal, cv = ctlOf(t.id);
   const li = t.lens.indexOf(len);
+  const own = (t.ctl || []).length ? `<div class="fx-own"><small>${esc(tname(t))}</small><div class="fx-knobs">${t.ctl.map(([k, lo, hi, def]) => knob({ attr: `data-ctl="${k}"`, value: cv[k], def, label: knobName(k, hi), lo, hi, cls: 'own' })).join('')}</div></div>` : '';
   $('#fxSet').innerHTML = `
     <div class="fx-rack">
       <div class="fx-lcds">
         ${lcd('Tempo', `<input type="number" id="fxBpm" inputmode="decimal" step="1" min="60" max="250" value="${S.bpm}" aria-label="Tempo">`, 'data-bpmstep')}
         <label class="lcd"><small>Ton</small><select id="fxKey"${tonal ? '' : ' disabled'} aria-label="Grundton">${NOTE_NAMES.map((n, i) => `<option value="${i}"${i === S.key ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
-        ${lcd('Pitch', `<b id="fxPitch">${S.pitch > 0 ? '+' : ''}${S.pitch}</b>`, 'data-pitchstep', !tonal)}
         ${t.lens.length > 1 ? lcd('Länge', `<b>${lenShort(t, len)}</b>`, 'data-lenstep', false, li <= 0, li >= t.lens.length - 1) : ''}
       </div>
-      ${t.styles.length > 1 ? `<div class="fx-chips fx-scroll">${[[-1, 'Zufall'], ...t.styles.map((x, i) => [i, x])].map(([i, x]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(x)}</button>`).join('')}</div>` : ''}
-      <div class="fx-knobs">
-        ${(t.ctl || []).map(([k, lo, hi, def]) => knob({ attr: `data-ctl="${k}"`, value: cv[k], def, label: knobName(k, hi), lo, hi, cls: 'own' })).join('')}
-        ${KN.map(([k, lo, hi]) => knob({ attr: `data-p="${k}"`, value: S[k], def: DEF[k], label: knobName(k), lo, hi })).join('')}
-      </div>
-      <div class="fx-rack-row"><span>Gerät</span><div class="fx-chips fx-scroll">${ERAS.map((e, i) => `<button class="fx-chip${S.era === i ? ' on' : ''}" data-era="${i}" title="${esc(e.desc)}">${esc(e.label)}</button>`).join('')}</div></div>
-      <div class="fx-rack-row"><span>Gate</span><div class="fx-chips fx-scroll">${GATES.map((x, i) => `<button class="fx-chip${S.gate === i ? ' on' : ''}" data-gate="${i}">${x}</button>`).join('')}
-        <button class="fx-chip${S.rev ? ' on' : ''}" data-rev="1">Rückwärts</button></div></div>
-      <div class="fx-rack-foot"><span>Ziehen = drehen · Doppeltipp = Standard${t.ctl?.length ? ' · <i>orange</i> = nur ' + esc(tname(t)) : ''}</span><button class="btn small plain" data-reset="1">${ic('revert')}Reset</button></div>
+      ${t.styles.length > 1 ? `<div class="fx-rack-row"><span>Art</span><div class="fx-chips fx-scroll">${[[-1, 'Zufall'], ...t.styles.map((x, i) => [i, x])].map(([i, x]) => `<button class="fx-chip${st === i ? ' on' : ''}" data-style="${i}">${esc(x)}</button>`).join('')}</div></div>` : ''}
+      ${voiceRackHtml(S.voice, S.page, { srcExtra: own, preset: S.preset })}
+      <div class="fx-rack-foot"><span>Ziehen = drehen · Doppeltipp = Standard · <em>LED</em> = Station greift ein${t.ctl?.length ? ' · <i>orange</i> = nur ' + esc(tname(t)) : ''}</span><button class="btn small plain" data-reset="1">${ic('revert')}Alles</button></div>
     </div>`;
   $('#fxRollOpts').innerHTML = `
-    <button class="fx-chip${S.wild ? ' on' : ''}" data-wild="1">${ic('sparkle')}Regler mitwürfeln</button>
+    <button class="fx-chip${S.wild ? ' on' : ''}" data-wild="1">${ic('sparkle')}Klang mitwürfeln</button>
     <button class="fx-chip" id="fxKit">${ic('layers')}Szene-Kit (${KIT.length} FX)</button>
-    <span>${S.wild ? 'Jede Variante bekommt eigene, zufällige Regler.' : 'Alle 6 Varianten mit deinen Reglern.'}</span>`;
+    <span>${S.wild ? 'Jede Variante bekommt einen eigenen, zufälligen Klangweg.' : 'Alle 6 Varianten mit deinem Klangweg.'}</span>`;
 }
-/** Allgemeine Regler: [Schlüssel, links, rechts] */
-const KN = [['bright', 'Dunkel', 'Hell'], ['drive', 'Sauber', 'Brutal'], ['mel', 'Monoton', 'Melodie'], ['noise', 'Ton', 'Rauschen'], ['tube', 'Clean', 'Röhre'],
-  ['press', 'Dünn', 'Druck'], ['space', 'Trocken', 'Hall'], ['echo', 'Ohne', 'Echo'], ['decay', 'Kurz', 'Voll']];
 /** Kleines Display mit − / + (wie am Gerät) */
 const lcd = (label, inner, step, off = false, noMinus = false, noPlus = false) => `<div class="lcd${off ? ' off' : ''}"><small>${label}</small><div>
   <button ${step}="-1" aria-label="${label} runter"${noMinus ? ' disabled' : ''}>−</button>${inner}<button ${step}="1" aria-label="${label} hoch"${noPlus ? ' disabled' : ''}>+</button></div></div>`;
@@ -145,16 +142,21 @@ async function onClick(e) {
   const b = e.target.closest('button, [data-act]');
   if (!b) return;
   if (b.dataset.mode) return setMode(b.dataset.mode);
+  if (b.closest('.fx-voice')) {
+    const res = voiceClick(b, S.voice, S.page);
+    if (res) {
+      S.voice = res.v; S.page = res.page; if (!res.nav) S.preset = res.preset || '';
+      saveS(); renderControls();
+      if (!res.nav) { scheduleRerender(); if (res.msg) toast(res.msg, 1300); }
+      return;
+    }
+  }
   if (b.dataset.cat) { S.cat = b.dataset.cat; saveS(); renderControls(); return; }
   if (b.dataset.type) { S.type = b.dataset.type; S.cat = fxType(S.type).cat; saveS(); stop(); renderControls(); return; }
   if (b.dataset.style != null) { S.styles[S.type] = +b.dataset.style; saveS(); renderControls(); scheduleRerender(); return; }
-  if (b.dataset.pitchstep) { S.pitch = Math.max(-12, Math.min(12, S.pitch + +b.dataset.pitchstep)); saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.lenstep) { const l = T().lens, k = Math.max(0, Math.min(l.length - 1, l.indexOf(curLen()) + +b.dataset.lenstep)); S.lens[S.type] = l[k]; saveS(); renderControls(); scheduleRerender(); return; }
-  if (b.dataset.gate != null) { S.gate = +b.dataset.gate; saveS(); renderControls(); scheduleRerender(); return; }
-  if (b.dataset.rev) { S.rev = !S.rev; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.wild) { S.wild = !S.wild; saveS(); renderControls(); return; }
-  if (b.dataset.reset) { Object.assign(S, GLOBALS, { bright: DEF.bright, drive: DEF.drive, space: DEF.space }); delete S.ctl[S.type]; saveS(); renderControls(); scheduleRerender(); toast('Regler zurückgesetzt'); return; }
-  if (b.dataset.era != null) { S.era = +b.dataset.era; saveS(); renderControls(); scheduleRerender(); return; }
+  if (b.dataset.reset) { S.voice = defaultVoice(); S.preset = 'pur'; delete S.ctl[S.type]; saveS(); renderControls(); scheduleRerender(); toast('Ganzer Klangweg zurückgesetzt'); return; }
   if (b.dataset.len) { S.lens[S.type] = +b.dataset.len; saveS(); renderControls(); scheduleRerender(); return; }
   if (b.dataset.bpmstep) { setBpm(S.bpm + +b.dataset.bpmstep); return; }
   if (b.id === 'fxRoll') return roll();
@@ -177,7 +179,7 @@ async function onClick(e) {
 function onInput(e) {
   const t = e.target;
   if (t.closest('#fxBauView')) return;
-  if (t.dataset.p) { S[t.dataset.p] = +t.value; saveS(); scheduleRerender(); return; }
+  if (voiceInput(t, S.voice)) { if (S.preset) { S.preset = ''; for (const c of $$('[data-vpreset].on')) c.classList.remove('on'); } saveS(); scheduleRerender(); return; }
   if (t.dataset.ctl) { S.ctl[S.type] = { ...ctlOf(S.type), [t.dataset.ctl]: +t.value }; saveS(); scheduleRerender(); return; }
   if (t.id === 'fxKey' && e.type === 'change') { S.key = +t.value; saveS(); scheduleRerender(); return; }
   if (t.id === 'fxBpm' && e.type === 'change') setBpm(parseFloat(String(t.value).replace(',', '.')));
@@ -194,13 +196,13 @@ async function roll() {
   const batch = Array.from({ length: BATCH }, () => ({ type: S.type, genes: randomGenes(), params: S.wild ? wildParams(p) : { ...p }, wild: S.wild || undefined }));
   await showBatch(batch, `${tname(T())}${p.style >= 0 ? ' · ' + T().styles[p.style] : ''}`);
 }
-/** „Regler mitwürfeln“: eigene Regler, Melodie, Rauschen, Röhre … zufällig – Grundregler bleiben */
+/** „Klang mitwürfeln“: eigene Regler und der ganze Klangweg zufällig – Tonhöhe, Farbe und Härte bleiben */
 function wildParams(p) {
   const R = Math.random, c = {};
   for (const k of Object.keys(p.c)) c[k] = Math.round(R() * 100) / 100;
-  return { ...p, c, mel: Math.round(R() * 70) / 100, noise: R() < 0.3 ? Math.round(R() * 50) / 100 : 0, tube: Math.round(R() * 90) / 100,
-    press: Math.round(R() * 90) / 100, echo: Math.round(R() * 90) / 100, decay: R() < 0.25 ? Math.round((0.3 + R() * 0.6) * 100) / 100 : 1,
-    gate: R() < 0.2 ? 1 + Math.floor(R() * 4) : 0, rev: R() < 0.08 };
+  const v = randomVoice(R);
+  v.src = { ...v.src, pitch: p.v.src.pitch, bright: p.v.src.bright, drive: p.v.src.drive };
+  return { ...p, c, v };
 }
 /** Szene-Kit: von jedem wichtigen Typ eine Variante, alle mit Tempo, Grundton, Reglern und Gerät von oben */
 async function rollKit() {
@@ -242,7 +244,7 @@ function scheduleRerender() {
       const own = r.recipe.params;
       if (results.kit) r.recipe = { ...r.recipe, params: { ...params(r.recipe.type), len: own.len, style: own.style } }; // Kit: jeder Typ behält Länge und Art
       else if (r.recipe.type !== S.type) continue;
-      else if (r.recipe.wild) r.recipe = { ...r.recipe, params: { ...own, ...baseParams(), len: p.len } }; // wild: eigene Regler bleiben
+      else if (r.recipe.wild) r.recipe = { ...r.recipe, params: { ...own, bpm: p.bpm, key: p.key, len: p.len } }; // wild: eigener Klangweg bleibt
       // gezüchtete Varianten behalten die Art ihres Vorbilds, gewürfelte folgen der Auswahl
       else r.recipe = { ...r.recipe, params: { ...p, style: results.parent ? own.style : p.style } };
       r.pcm = null; updateCard(r);
@@ -260,7 +262,8 @@ function scheduleRerender() {
 function cardHtml(r) {
   const t = fxType(r.recipe.type), p = r.recipe.params;
   const isKept = keep.some((k) => k.id === r.id || (k.recipe.genes.join() === r.recipe.genes.join() && k.recipe.type === r.recipe.type));
-  const meta = r.pcm ? `${t.mode === 'bars' ? lenTxt(t, p.len) + ' · ' : ''}${t.styles[styleOf(r.recipe)]}${p.era ? ` · ${ERAS[p.era]?.label}` : ''}${t.mode === 'bars' ? ` · ${fmtBpm(p.bpm)} BPM` : ''} · ${fmtS(r.pcm.length)}` : 'wird berechnet …';
+  const v = voiceOf(p), era = v.dreck.era, sum = r.recipe.wild ? voiceSummary(v) : '';
+  const meta = r.pcm ? `${t.mode === 'bars' ? lenTxt(t, p.len) + ' · ' : ''}${t.styles[styleOf(r.recipe)]}${era ? ` · ${ERA_NAMES[era]}` : ''}${t.mode === 'bars' ? ` · ${fmtBpm(p.bpm)} BPM` : ''} · ${fmtS(r.pcm.length)}${sum ? `<br><span class="fx-sum">${esc(sum)}</span>` : ''}` : 'wird berechnet …';
   const on = playingKey() === r.id, dis = r.pcm ? '' : ' disabled';
   return `<div class="fx-card${on ? ' playing' : ''}" data-id="${r.id}">
     <div class="fx-card-top">

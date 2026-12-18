@@ -164,5 +164,7 @@ const KNOB_NAMES = {
   trill: 'Triller', rough: 'Brrr', body: 'Knurren', kick: 'Kick', click: 'Knack', rise: 'Steigt', ring: 'Klingen', chaos: 'Chaos', jump: 'Sprünge',
   curve: 'Kurve', sub: 'Sub', drop: 'Tiefe', q: 'Pfeifen', amt: 'Menge', tone: 'Ton', freq: 'Frequenz', rate: 'Rate', depth: 'Tiefe', len: 'Länge',
   smooth: 'Weich', rel: 'Release', mix: 'Mix', fb: 'Feedback', size: 'Größe', damp: 'Dämpfung', bits: 'Bits', in: 'Ein', out: 'Aus', vol: 'Vol', filt: 'Filter',
+  form: 'Stimme', rasp: 'Heiser', rpm: 'Drehzahl', dist: 'Nähe', pass: 'Vorbei', arc: 'Funken', metal: 'Metall', wob: 'Eiern', gust: 'Böen', move: 'Bewegung',
+  sym: 'Schiefe', pos: 'Vokal', dens2: 'Dichte', lo: 'Bass', mid: 'Mitten', hi: 'Höhen', att: 'Anschlag', sus: 'Halten', pitch: 'Tonhöhe', chance: 'Chance', swing: 'Swing',
 };
 export const knobName = (key, hi = '') => KNOB_NAMES[key] || hi || key;

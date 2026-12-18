@@ -5,9 +5,10 @@
 import * as E from './e2s.js';
 import { FX_TYPES, FX_CATS, fxType, randomGenes, mutateGenes, NOTE_NAMES } from './fxsynth.js';
 import {
-  MAX_LAYERS, STEPS, BARS, ENDS, MODES, CAT_COLORS, PATTERNS, MODS, TEMPLATES, modDef, newMod, newLayer, layerFromRecipe,
-  newProject, randomProject, randomSteps, sanitizeProject, projectSamples,
+  MAX_LAYERS, MAX_MODS, STEPS, BARS, ENDS, MODES, CAT_COLORS, PATTERNS, MODS, MOD_GROUPS, TEMPLATES, modDef, newMod, newLayer, layerFromRecipe,
+  newProject, randomProject, randomSteps, randomizeMod, sanitizeProject, projectSamples,
 } from './fxbuild.js';
+import { voiceRackHtml, voiceClick, voiceInput, voiceSummary } from './fxui.js';
 import { renderProjectAsync, peaksOf, play, stop, playingKey, progress, swap, drawWave, toAllDialog, saveWav, shareHub, fmtS, fmtBpm, knobName } from './fxcore.js';
 import { knob } from './knob.js';
 import { $, $$, esc, toast, modal, confirmDialog, ic } from './ui.js';
@@ -15,7 +16,8 @@ import { $, $$, esc, toast, modal, confirmDialog, ic } from './ui.js';
 const CUR_KEY = 'msm.fx.bau', LIST_KEY = 'msm.fx.projects', PKEY = 'bau';
 let el = null, opts = {};
 let proj = null, saved = [];
-let openLayer = null, openMod = null;
+let openLayer = null, openMod = null, voiceClip = null;
+const layerPage = new Map(); // gewählte Station im Rack je Spur
 let undoStack = [], redoStack = [], committed = '';
 let mix = null, mixPeaks = null, mixKey = '', lanes = new Map();
 let rendering = false, again = false, renderTimer = 0, saveTimer = 0, raf = 0, lastStep = -1, built = false;
@@ -177,7 +179,7 @@ function view() {
     <div class="fx-sec-h"><span>Spuren <i>${n}/${MAX_LAYERS}</i></span><button class="btn small" data-b="addlayer"${n >= MAX_LAYERS ? ' disabled' : ''}>${ic('plus')}Spur</button></div>
     ${n ? `<div class="fx-layers">${p.layers.map(layerHtml).join('')}</div>` : `<div class="fx-empty-box"><p>Noch keine Spur. Nimm eine Vorlage, lass würfeln oder fang mit einer Spur an.</p>
       <div class="fx-chips"><button class="fx-chip" data-b="tpl">${ic('grid')}Vorlage</button><button class="fx-chip" data-b="random">${ic('sparkle')}Zufall</button><button class="fx-chip" data-b="addlayer">${ic('plus')}Erste Spur</button></div></div>`}
-    <div class="fx-sec-h"><span>Effektkette <i>oben → unten</i></span><button class="btn small" data-b="addmod"${p.chain.length >= 12 ? ' disabled' : ''}>${ic('plus')}Effekt</button></div>
+    <div class="fx-sec-h"><span>Effektkette <i>oben → unten</i></span><button class="btn small" data-b="addmod"${p.chain.length >= MAX_MODS ? ' disabled' : ''}>${ic('plus')}Effekt</button></div>
     <div class="fx-chain">${p.chain.map(modHtml).join('') || '<p class="fx-empty">Keine Effekte – mit „+ Effekt“ steckst du welche dazu.</p>'}</div>
     <div class="fx-bau-actions">
       <button class="btn primary" data-b="toall">${ic('arrow-in')}In .all</button>
@@ -198,8 +200,9 @@ function layerHtml(L) {
   const where = L.mode === 'pat' ? `${L.steps.filter(Boolean).length} Schläge` : L.start ? `ab ${posTxt(L.start)}` : '';
   return `<div class="fx-layer${open ? ' open' : ''}${L.mute ? ' muted' : ''}" data-lid="${L.id}" style="--lc:${CAT_COLORS[T.cat]}">
     <div class="fx-layer-top">
-      <button class="fx-layer-name" data-la="open" aria-expanded="${open}"><b>${esc(tname(T))}</b><small>${esc(T.styles[L.style] || '')} · ${modeLbl}${where ? ' · ' + where : ''}</small></button>
-      ${knob({ attr: 'data-lv="vol"', value: L.vol, def: 0.75, lo: 'Leise', hi: 'Laut', label: '', cls: 'sm', fmt: '' }).replace('aria-label=""', 'aria-label="Lautstärke"')}
+      <button class="fx-layer-name" data-la="open" aria-expanded="${open}"><b>${esc(tname(T))}</b><small>${esc(T.styles[L.style] || '')} · ${modeLbl}${where ? ' · ' + where : ''}${voiceSummary(L.v) ? ' · ' + esc(voiceSummary(L.v)) : ''}</small></button>
+      ${knob({ attr: 'data-lv="filt"', value: L.filt, def: 0.5, lo: 'Tiefpass', hi: 'Hochpass', label: 'Filter', cls: 'sm', fmt: 'bi' })}
+      ${knob({ attr: 'data-lv="vol"', value: L.vol, def: 0.75, lo: 'Leise', hi: 'Laut', label: 'Lautstärke', cls: 'sm' })}
       <button class="fx-ms${L.mute ? ' on' : ''}" data-la="mute" aria-label="Stumm" title="Stumm">M</button>
       <button class="fx-ms fx-solo${L.solo ? ' on' : ''}" data-la="solo" aria-label="Solo" title="Solo">S</button>
     </div>
@@ -208,39 +211,38 @@ function layerHtml(L) {
   </div>`;
 }
 const stepGrid = (steps, attr) => `<div class="fx-steps">${steps.map((v, i) => `<button class="fx-st s${v}${i % 4 === 0 ? ' beat' : ''}" data-${attr}="${i}" aria-label="Schritt ${i + 1}"></button>`).join('')}</div>`;
+const STEP_HINT = 'Tippen: an → Akzent → Ratsche (2× pro 16tel) → aus';
 function layerEditor(L, T) {
-  const tonal = !!T.tonal, li = T.lens.indexOf(L.len);
+  const li = T.lens.indexOf(L.len);
   const lenTxt = T.mode === 'bars' ? `${L.len}T` : `${String(L.len).replace('.', ',')}s`;
   const kn = (path, lo, hi, v, def, name, cls = '') => knob({ attr: `data-lv="${path}"`, value: v, def, label: name, lo, hi, cls });
+  const src = `${T.styles.length > 1 ? `<div class="fx-rack-row"><span>Art</span><div class="fx-chips fx-scroll">${T.styles.map((x, i) => `<button class="fx-chip${L.style === i ? ' on' : ''}" data-lstyle="${i}">${esc(x)}</button>`).join('')}</div></div>` : ''}
+    ${(T.ctl || []).length ? `<div class="fx-own"><small>${esc(tname(T))}</small><div class="fx-knobs">${T.ctl.map(([k, lo, hi, def]) => kn('c.' + k, lo, hi, L.c[k] ?? def, def, knobName(k, hi), 'own')).join('')}</div></div>` : ''}`;
   return `<div class="fx-layer-ed">
     <div class="fx-ed-row">
       <button class="btn small" data-la="type">${ic('sliders')}Sound</button>
       <button class="btn small" data-la="dice">${ic('sparkle')}Würfeln</button>
       <button class="btn small" data-la="mutate">${ic('dup')}Ähnlich</button>
     </div>
-    ${T.styles.length > 1 ? `<div class="fx-chips fx-scroll">${T.styles.map((s, i) => `<button class="fx-chip${L.style === i ? ' on' : ''}" data-lstyle="${i}">${esc(s)}</button>`).join('')}</div>` : ''}
     <div class="seg seg-full fx-ed-seg">${MODES.map(([m, l]) => `<button data-lmode="${m}" class="${L.mode === m ? 'on' : ''}">${l}</button>`).join('')}</div>
     ${L.mode === 'pat' ? `${stepGrid(L.steps, 'lstep')}
       <div class="fx-chips fx-scroll">${PATTERNS.map((x) => `<button class="fx-chip" data-lpat="${x.id}">${esc(x.label)}</button>`).join('')}
         <button class="fx-chip" data-lpat="rnd">${ic('sparkle')}Zufall</button><button class="fx-chip" data-lpat="clr">Leeren</button>
-        <button class="fx-chip${L.choke !== false ? ' on' : ''}" data-la="choke" title="Neuer Schlag schneidet den alten ab">Abschneiden</button></div>` : ''}
+        <button class="fx-chip${L.choke !== false ? ' on' : ''}" data-la="choke" title="Neuer Schlag schneidet den alten ab">Abschneiden</button></div>
+      <div class="fx-pat-k">${kn('chance', 'Selten', 'Immer', L.chance ?? 1, 1, 'Chance', 'sm')}${kn('swing', 'Gerade', 'Shuffle', L.swing ?? 0, 0, 'Swing', 'sm')}<small>${STEP_HINT}</small></div>` : ''}
     <div class="fx-lcds">
       ${L.mode !== 'pat' ? lcd('Start', `<b class="lcd-pos">${posTxt(L.start)}</b>`, 'data-lstart', 's', L.start <= 0, L.start >= proj.bars * STEPS - 1) : ''}
       ${T.lens.length > 1 ? lcd('Länge', `<b>${lenTxt}</b>`, 'data-llenstep', 'l', li <= 0, li >= T.lens.length - 1) : ''}
-      <div class="lcd${tonal ? '' : ' off'}"><small>Pitch</small><div><button data-lpitch="-1" aria-label="Tiefer">−</button><b>${L.tone.pitch > 0 ? '+' : ''}${L.tone.pitch}</b><button data-lpitch="1" aria-label="Höher">+</button></div></div>
+      <button class="lcd lcd-btn${L.rev ? ' on' : ''}" data-la="rev"><small>Richtung</small><b>${L.rev ? '◀ Rück' : 'Vor ▶'}</b></button>
     </div>
     ${L.mode === 'pat' ? '' : '<p class="fx-hint">Tipp auf die Spur oben setzt den Start.</p>'}
-    <div class="fx-knobs">
-      ${(T.ctl || []).map(([k, lo, hi, def]) => kn('c.' + k, lo, hi, L.c[k] ?? def, def, knobName(k, hi), 'own')).join('')}
-      ${kn('tone.bright', 'Dunkel', 'Hell', L.tone.bright, 0.5, 'Hell')}${kn('tone.drive', 'Sauber', 'Brutal', L.tone.drive, 0.45, 'Brutal')}${kn('tone.mel', 'Monoton', 'Melodie', L.tone.mel, 0.3, 'Melodie')}
-      ${kn('tone.space', 'Trocken', 'Hall', L.tone.space, 0.3, 'Hall')}${kn('tone.echo', 'Ohne', 'Echo', L.tone.echo, 0.5, 'Echo')}${kn('tone.decay', 'Kurz', 'Voll', L.tone.decay, 1, 'Ausklang')}
-      ${knob({ attr: 'data-lv="filt"', value: L.filt, def: 0.5, label: 'Filter', lo: 'Tiefpass', hi: 'Hochpass', bi: true, fmt: 'bi' })}
-    </div>
+    ${voiceRackHtml(L.v, layerPage.get(L.id) || 'src', { srcExtra: src })}
     <div class="fx-ed-row fx-ed-foot">
-      <button class="fx-chip${L.rev ? ' on' : ''}" data-la="rev">Rückwärts</button>
+      <button class="fx-chip" data-la="vcopy" title="Klangweg dieser Spur merken">${ic('copy')}Klang kopieren</button>
+      <button class="fx-chip" data-la="vpaste"${voiceClip ? '' : ' disabled'} title="Gemerkten Klangweg übernehmen">Einfügen</button>
       <button class="lq" data-la="up" aria-label="Spur nach oben">${ic('up')}</button>
       <button class="lq" data-la="down" aria-label="Spur nach unten">${ic('down')}</button>
-      <button class="lq" data-la="dup" aria-label="Duplizieren"${proj.layers.length >= MAX_LAYERS ? ' disabled' : ''}>${ic('copy')}</button>
+      <button class="lq" data-la="dup" aria-label="Duplizieren"${proj.layers.length >= MAX_LAYERS ? ' disabled' : ''}>${ic('dup')}</button>
       <button class="lq fx-danger" data-la="del" aria-label="Spur löschen">${ic('trash')}</button>
     </div>
   </div>`;
@@ -265,6 +267,7 @@ function modHtml(m, i) {
       ${d.p?.length ? `<div class="fx-knobs">${d.p.map(([k, lo, hi, def]) => knob({ attr: `data-mv="${k}"`, value: m.v?.[k] ?? def, def, label: knobName(k, hi), lo, hi, cls: 'mod' })).join('')}</div>` : ''}
       <div class="fx-ed-row fx-ed-foot">
         <span class="fx-hint">${esc(d.desc)}</span>
+        ${d.p || d.o ? `<button class="lq" data-ma="dice" aria-label="Würfeln">${ic('sparkle')}</button>` : ''}
         <button class="lq" data-ma="up" aria-label="Weiter nach vorne"${i === 0 ? ' disabled' : ''}>${ic('up')}</button>
         <button class="lq" data-ma="down" aria-label="Weiter nach hinten"${i === proj.chain.length - 1 ? ' disabled' : ''}>${ic('down')}</button>
         <button class="lq fx-danger" data-ma="del" aria-label="Entfernen">${ic('trash')}</button>
@@ -322,13 +325,21 @@ async function layerAction(b, L, e) {
   if (!L) return;
   const T = fxType(L.type), i = proj.layers.indexOf(L);
   const d = b.dataset;
-  if (d.lstep != null) { L.steps[+d.lstep] = (L.steps[+d.lstep] + 1) % 3; b.className = `fx-st s${L.steps[+d.lstep]}${+d.lstep % 4 === 0 ? ' beat' : ''}`; return commit({ redraw: false }); }
+  if (b.closest('.fx-voice')) {
+    const res = voiceClick(b, L.v, layerPage.get(L.id) || 'src');
+    if (!res) return;
+    layerPage.set(L.id, res.page);
+    if (res.nav) { view(); return; }
+    L.v = res.v;
+    if (res.msg) toast(res.msg, 1300);
+    return commit();
+  }
+  if (d.lstep != null) { L.steps[+d.lstep] = (L.steps[+d.lstep] + 1) % 4; b.className = `fx-st s${L.steps[+d.lstep]}${+d.lstep % 4 === 0 ? ' beat' : ''}`; return commit({ redraw: false }); }
   if (d.lstyle != null) { L.style = +d.lstyle; return commit(); }
   if (d.llen) { L.len = +d.llen; return commit(); }
   if (d.llenstep) { const k = Math.max(0, Math.min(T.lens.length - 1, T.lens.indexOf(L.len) + (d.llenstep === 'l+' ? 1 : -1))); L.len = T.lens[k]; return commit(); }
   if (d.lstart) { L.start = Math.max(0, Math.min(proj.bars * STEPS - 1, L.start + (d.lstart === 's+' ? 1 : -1))); return commit(); }
   if (d.lmode) { L.mode = d.lmode; if (L.mode === 'pat' && !L.steps.some(Boolean)) L.steps = PATTERNS[0].steps.slice(); return commit(); }
-  if (d.lpitch) { L.tone.pitch = Math.max(-12, Math.min(12, (L.tone.pitch || 0) + +d.lpitch)); return commit(); }
   if (d.lpat) {
     L.steps = d.lpat === 'rnd' ? randomSteps() : d.lpat === 'clr' ? Array(STEPS).fill(0) : (PATTERNS.find((x) => x.id === d.lpat)?.steps || L.steps).slice();
     return commit();
@@ -347,12 +358,14 @@ async function layerAction(b, L, e) {
     case 'solo': L.solo = !L.solo; if (L.solo) L.mute = false; return commit();
     case 'choke': L.choke = L.choke === false; return commit();
     case 'rev': L.rev = !L.rev; return commit();
+    case 'vcopy': voiceClip = JSON.parse(JSON.stringify(L.v)); toast('Klangweg kopiert – bei einer anderen Spur „Einfügen“', 2000); view(); return;
+    case 'vpaste': if (!voiceClip) return; L.v = JSON.parse(JSON.stringify(voiceClip)); toast('Klangweg eingefügt'); return commit();
     case 'dice': { L.genes = randomGenes(); return commit(); }
     case 'mutate': { L.genes = mutateGenes(L.genes, 0.12); return commit(); }
     case 'type': {
       const type = await pickType('Anderer Sound', L.type);
       if (!type || type === L.type) return;
-      const n = newLayer(type, proj, { mode: L.mode, start: L.start, steps: L.steps, vol: L.vol, filt: L.filt, choke: L.choke, tone: L.tone });
+      const n = newLayer(type, proj, { mode: L.mode, start: L.start, steps: L.steps, vol: L.vol, filt: L.filt, choke: L.choke, v: L.v });
       Object.assign(L, { type: n.type, style: n.style, genes: n.genes, len: n.len, c: n.c });
       if (fxType(type).id === 'kick' && L.mode !== 'pat') { L.mode = 'pat'; if (!L.steps.some(Boolean)) L.steps = PATTERNS[0].steps.slice(); }
       return commit();
@@ -389,6 +402,7 @@ async function modAction(b, m) {
     case 'up': if (i > 0) proj.chain.splice(i - 1, 0, proj.chain.splice(i, 1)[0]); return commit();
     case 'down': if (i < proj.chain.length - 1) proj.chain.splice(i + 1, 0, proj.chain.splice(i, 1)[0]); return commit();
     case 'del': proj.chain.splice(i, 1); toast(`${modDef(m.fx).label} entfernt – rückgängig mit ↶`); return commit();
+    case 'dice': randomizeMod(m); return commit();
   }
 }
 function setPath(o, path, v) {
@@ -400,6 +414,12 @@ function setPath(o, path, v) {
 function onInput(e) {
   const t = e.target, fin = e.type === 'change';
   const lay = t.closest('.fx-layer'), md = t.closest('.fx-mod');
+  if (t.dataset.vk && lay) {
+    const L = layer(lay.dataset.lid);
+    if (!L || !voiceInput(t, L.v)) return;
+    if (fin) commit({ redraw: false }); else { saveCur(); scheduleRender(); }
+    return;
+  }
   if (t.dataset.lv && lay) {
     const L = layer(lay.dataset.lid);
     if (!L) return;
@@ -433,7 +453,8 @@ function pickType(title, cur = '') {
 async function addMod() {
   const fx = await modal({
     title: 'Effekt einstecken',
-    html: `<div class="radio-list">${MODS.map((d) => `<label data-v="${d.id}"><span>${esc(d.label)}<small>${esc(d.desc)}</small></span></label>`).join('')}</div>`,
+    html: `<p class="small muted" style="margin:0 4px 10px">${MODS.length} Effekte in ${MOD_GROUPS.length} Gruppen. Bis zu ${MAX_MODS} hintereinander.</p>${MOD_GROUPS.map(([g, gl]) => `<div class="fx-cat">${esc(gl)}</div>
+      <div class="radio-list">${MODS.filter((d) => d.g === g).map((d) => `<label data-v="${d.id}"><span>${esc(d.label)}<small>${esc(d.desc)}</small></span></label>`).join('')}</div>`).join('')}`,
     buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }],
     onOpen: (b, close) => { $$('[data-v]', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
   });

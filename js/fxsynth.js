@@ -4,8 +4,9 @@
 //
 // Jede Variante ist ein „Rezept“: { type, params, genes }. genes sind 32 Zufallszahlen 0…1, aus denen alle
 // Details gezogen werden (Kurven, Muster, Rhythmen …). Gleiches Rezept → exakt gleicher Klang; leicht
-// veränderte genes → ähnlicher Klang („Mehr davon“). Zum Schluss läuft alles durch ein „Gerät“
-// (Akai-Sampler mit 12 Bit, Kassette, Platte, übersteuerte Anlage) – der Dreck von damals.
+// veränderte genes → ähnlicher Klang („Mehr davon“). Danach läuft alles durch den Klangweg (fxvoice.js):
+// Filter, Dreck (inkl. Gerät: Akai 12 Bit, Kassette, Platte, Anlage), Amp, Mod, Raum, Ausgang.
+import { applyVoice, voiceOf, genParams } from './fxvoice.js';
 
 export const RATE = 48000;
 const TAU = Math.PI * 2;
@@ -1200,6 +1201,449 @@ function subdrop(p, g, r) {
   return out;
 }
 
+// ---------------------------------------------------------------- Rave-Ruf (Stimmen aus Formanten: „Hey!“, „Oi!“, Chor, Roboter)
+const VOX = { a: [800, 1150, 2900], e: [550, 1770, 2490], i: [300, 2250, 3000], o: [450, 800, 2830], u: [325, 700, 2530] };
+const VOX_AMP = [1, 0.55, 0.3];
+/** Ein Ruf: vw = [[Vokal, Zeit 0…1], …] (gleitet dazwischen), f0 = Tonhöhe, o: asp (Hauch am Anfang, s), fall, vib, rasp, voices, shift */
+function voxShout(out, at, n, vw, f0, r, o = {}) {
+  at = Math.round(at); n = Math.min(Math.round(n), out.length - at);
+  if (n <= 0) return;
+  const voices = o.voices || 1, shift = o.shift || 1, rasp = o.rasp ?? 0.3, asp = (o.asp || 0) * RATE, q = o.q || 9;
+  for (let v = 0; v < voices; v++) {
+    const saw = new Saw(r()), sq = o.robot ? new Square(r()) : null, f = [new SVF(), new SVF(), new SVF()];
+    const det = voices > 1 ? 1 + (r() - 0.5) * 0.035 : 1, off = voices > 1 ? Math.round(r() * RATE * 0.03) : 0, vibR = lerp(4.5, 6.5, r());
+    const m = n - off, gain = (o.vel ?? 1) / Math.sqrt(voices);
+    for (let i = 0; i < m; i++) {
+      const t = i / m, s0 = i / RATE;
+      const scoop = o.robot ? 1 : Math.min(1, i / (RATE * 0.07));
+      const semi = -2 * (1 - scoop) - Math.pow(t, 3) * (o.fall || 0) * 7 + (o.robot ? 0 : Math.sin(TAU * vibR * s0) * (o.vib ?? 0.15) * Math.min(1, s0 * 3));
+      const fr = f0 * det * Math.pow(2, semi / 12);
+      const voiced = i < asp ? 0 : Math.min(1, (i - asp) / (RATE * 0.02));
+      const nz = r() * 2 - 1;
+      const src = (sq ? sq.next(fr, 0.3) * 0.7 : saw.next(fr)) * voiced * (1 - rasp * 0.4) + nz * (rasp * 0.45 * voiced + (1 - voiced) * 0.9);
+      let k = 0; while (k < vw.length - 2 && t > vw[k + 1][1]) k++;
+      const A = VOX[vw[k][0]], B = VOX[vw[Math.min(vw.length - 1, k + 1)][0]];
+      const span = vw.length > 1 ? Math.max(1e-3, vw[k + 1][1] - vw[k][1]) : 1, u = vw.length > 1 ? clamp((t - vw[k][1]) / span, 0, 1) : 0;
+      let y = 0;
+      for (let j = 0; j < 3; j++) { f[j].run(src, lerp(A[j], B[j], u) * shift, q); y += (f[j].bp / q) * VOX_AMP[j]; }
+      const env = Math.min(1, i / (RATE * 0.012)) * Math.min(1, (m - i) / (RATE * (o.robot ? 0.008 : 0.06)));
+      out[at + off + i] += y * env * gain * 3;
+    }
+  }
+}
+const SHOUT_RHYTHMS = [[0], [0, 8], [0, 6, 12], [4, 12], [0, 4, 8, 12], [0, 3, 6, 10]];
+function vox(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), st = beat / 4;
+  const shift = expi(0.8, 1.35, cg(p.c.form, g(1))), rasp = cg(p.c.rasp, g(2)) * 0.9;
+  const f0 = mtof(p.root + pick([0, 0, 2, 3, 5], g(3)));
+  const scale = (k) => mtof(p.root + MOLL[Math.floor(k) % 7] + 12 * Math.floor(k / 7));
+  if (p.style === 2) { // Aaah-Chor: gehaltener Akkord
+    const chord = p.mel > 0.5 ? [0, 3, 7, 12] : [0, 7, 12];
+    const to = pick(['a', 'o', 'u', 'e'], g(4));
+    for (const iv of chord) voxShout(out, 0, N, [['a', 0], ['a', 0.3], [to, 1]], mtof(p.root + iv), r, { voices: 3, shift, rasp: rasp * 0.5, vib: 0.25, q: 7, vel: 0.7 });
+    for (let i = 0; i < N; i++) out[i] *= Math.min(1, i / (RATE * 0.25));
+    return tail(out, p, { dly: beat * 0.75, fb: 0.3, mix: 0.25, verb: 1.2, size: 0.9 });
+  }
+  if (p.style === 3) { // Roboter: Vokale im 16tel-Takt, Tonhöhe springt in der Tonleiter
+    const keys = Object.keys(VOX);
+    for (let k = 0; k < p.len * 16; k++) {
+      if (k % 4 !== 0 && r() > lerp(0.3, 0.85, g(5))) continue;
+      const v1 = keys[Math.floor(r() * 5)], v2 = keys[Math.floor(r() * 5)];
+      const fr = p.mel < 0.2 ? f0 : scale(Math.floor(r() * 5 * (0.3 + p.mel)));
+      voxShout(out, k * st, st * lerp(0.6, 0.95, g(6)), [[v1, 0], [v2, 1]], fr, r, { robot: true, shift, rasp: rasp * 0.3, q: 12 });
+    }
+    for (let i = 0; i < N; i++) out[i] = Math.round(out[i] * 24) / 24;
+    return tail(out, p, { dly: st * 3, fb: 0.3, mix: 0.3, verb: 0.4 });
+  }
+  const rh = pick(SHOUT_RHYTHMS, g(7)), oi = p.style === 1;
+  const voices = 1 + Math.floor(g(8) * 3);
+  for (let b = 0; b < p.len; b++) {
+    const hits = oi ? [0, 4, 8].concat(g(9) > 0.5 ? [12] : []) : rh;
+    hits.forEach((s, j) => {
+      const fr = p.mel > 0.3 && j === hits.length - 1 ? f0 * Math.pow(2, 3 / 12) : f0;
+      if (oi) voxShout(out, (b * 16 + s) * st, beat * 0.62, [['o', 0], ['o', 0.4], ['i', 0.85]], fr, r, { voices, shift, rasp, fall: 0.3, asp: 0.005 });
+      else voxShout(out, (b * 16 + s) * st, Math.min(beat * 0.9, RATE * 0.4), [['e', 0], ['e', 0.55], ['i', 1]], fr * 1.12, r, { voices, shift, rasp, fall: 0.5, asp: 0.045 });
+    });
+  }
+  return tail(out, p, { dly: beat * 0.75, fb: 0.35, mix: 0.4, verb: 0.8 });
+}
+
+// ---------------------------------------------------------------- Hubschrauber
+function heli(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
+  const rpm = cg(p.c.rpm, g(1)), near = cg(p.c.dist, g(2));
+  const bladeHz = p.style === 2 ? (p.bpm / 60) * [4, 6, 8][Math.min(2, Math.floor(rpm * 3))] : lerp(9, 22, rpm);
+  const whineF = lerp(1700, 3400, g(3)), bp = new SVF(), lp = new SVF(), rum = new SVF(), pink = pinkNoise(r);
+  const wh = new Sine(), wh2 = new Sine(), th = new Sine();
+  let ph = 0, tHit = 1e9;
+  for (let i = 0; i < N; i++) {
+    const t = i / N;
+    let close = near, dop = 1;
+    if (p.style === 0) { // Anflug und Vorbeiflug
+      const tp = lerp(0.55, 0.75, g(4)), d = Math.sqrt(0.04 + Math.pow((t - tp) * 2.2, 2));
+      close = clamp(0.2 / d, 0, 1) * lerp(0.6, 1, near);
+      dop = 1 - 0.05 * Math.tanh((t - tp) * 12);
+    } else if (p.style === 1) close = near * (0.85 + 0.15 * Math.sin(TAU * t * Math.max(1, Math.round(p.len))));
+    ph += (bladeHz * dop) / RATE;
+    if (ph >= 1) { ph -= 1; tHit = 0; }
+    const e1 = Math.exp(-tHit / (RATE * 0.014)), e2 = Math.exp(-tHit / (RATE * 0.035));
+    tHit++;
+    bp.run(r() * 2 - 1, lerp(350, 900, g(5)) * dop, 1.4);
+    const whop = bp.bp * e1 * 2.2 + th.next(lerp(55, 85, g(6))) * e2 * 0.9;
+    const whine = (wh.next(whineF * dop) + wh2.next(whineF * 1.51 * dop) * 0.5) * 0.06 * (0.6 + 0.4 * Math.sin(TAU * 0.7 * i / RATE));
+    const rumble = rum.run(pink(), 260, 0.7) * 2.2;
+    let s = (whop + whine + rumble) * (0.15 + 0.85 * close);
+    s = lp.run(s, expi(700, 14000, close * (0.5 + p.bright * 0.5)), 0.6);
+    out[i] = sat(s * (1 + p.drive), p.drive * 0.5);
+  }
+  return tail(out, p, { verb: 0.4, size: 0.8 });
+}
+
+// ---------------------------------------------------------------- Vorbeiflug (Düsenjet, Rakete, Rennwagen) mit Doppler
+function jet(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
+  const speed = cg(p.c.speed, g(1)), tp = lerp(0.3, 0.75, cg(p.c.pass, g(2))), h = lerp(0.12, 0.05, speed);
+  const pink = pinkNoise(r), bp = new SVF(), lp = new SVF(), hp = new SVF(), saw = new Saw(), saw2 = new Saw(), w1 = new Sine(), w2 = new Sine();
+  const vD = lerp(0.04, 0.12, speed);
+  for (let i = 0; i < N; i++) {
+    const t = i / N, x = (t - tp) * lerp(1.5, 3, speed), d = Math.sqrt(h * h + x * x);
+    const close = h / d, dop = 1 - vD * (x / d);
+    let s;
+    if (p.style === 1) { // Rakete: Zündung, dann fliegt sie davon
+      const t0 = Math.max(0, t - 0.03), away = Math.min(1, t0 * 2.5), boom = Math.exp(-t0 * 30) * (t > 0.03 ? 1 : 0);
+      const crack = (r() < 0.02 ? (r() - 0.5) * 4 : 0) + pink() * 3;
+      bp.run(crack, lerp(1800, 500, away), 0.8);
+      const whine = w1.next(expi(400, 2600, Math.min(1, t * 1.8)) * (1 - 0.15 * away)) * 0.25;
+      s = (bp.bp * 2 + whine + w2.next(55) * boom * 2) * (1 - away * 0.85) * Math.min(1, t * 60);
+      s = lp.run(s, expi(12000, 1200, away), 0.6);
+    } else if (p.style === 2) { // Rennwagen: Motor mit Gangwechseln
+      const gears = 3, gt = (t * gears) % 1, rev = expi(70, 210, Math.pow(gt, 0.7)) * lerp(0.9, 1.3, g(3));
+      const f = rev * dop;
+      const eng = saw.next(f) * 0.6 + saw2.next(f * 0.5) * 0.5 + (r() - 0.5) * 0.3;
+      s = sat(lp.run(eng, expi(500, 4000, close), 1.2) * 2, 0.6) * (0.1 + 0.9 * close);
+    } else { // Düsenjet
+      const roar = pink() * 3;
+      bp.run(roar, lerp(700, 1300, g(4)) * dop, 0.6);
+      const whine = (w1.next(lerp(2200, 3600, g(5)) * dop) + w2.next(lerp(4500, 6000, g(6)) * dop) * 0.5) * 0.12 * close;
+      s = (bp.bp * 1.4 + roar * 0.3 + whine) * (0.08 + 0.92 * close);
+      s = lp.run(s, expi(900, 16000, close * (0.4 + 0.6 * p.bright)), 0.6);
+    }
+    hp.run(s, 30);
+    out[i] = sat(hp.hp * (1 + p.drive * 1.5), p.drive * 0.4);
+  }
+  return tail(out, p, { verb: 0.5, size: 0.85 });
+}
+
+// ---------------------------------------------------------------- Glitch (Datenfehler, Buffer-Stotter, Bleeps)
+function glitch(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), st = beat / 4;
+  const dens = cg(p.c.dens, g(1)), chaos = cg(p.c.chaos, g(2));
+  if (p.style === 1) { // Buffer: kurze Phrase, dann zerstückelt wiederholt
+    const src = new Float32Array(Math.round(beat)), o = new Sine(), m = new Sine();
+    let f = mtof(p.root + 24), idx = 2;
+    for (let i = 0; i < src.length; i++) {
+      if (i % Math.round(st / 2) === 0) { f = mtof(p.root + 12 + MOLL[Math.floor(r() * 7)] + 12 * Math.floor(r() * 2)); idx = lerp(0.5, 6, r()); }
+      src[i] = Math.sin(TAU * o.p) * 0.6 + sat(Math.sin(TAU * o.p + m.next(f * 2.01) * idx), 0.5) * 0.4;
+      o.next(f);
+    }
+    for (let k = 0; k < p.len * 16; k++) {
+      const a0 = Math.round(k * st), n = Math.round(st);
+      const kind = r() < lerp(0.2, 0.85, chaos) ? Math.floor(r() * 4) : 0;
+      const from = Math.floor(r() * 4) * Math.round(st);
+      const rep = [n, n / 2, n / 4, n / 8][kind === 1 ? 1 + Math.floor(r() * 3) : 0];
+      for (let j = 0; j < n && a0 + j < N; j++) {
+        let q = j % Math.max(32, Math.round(rep));
+        if (kind === 2) q = n - 1 - q;
+        const pos = kind === 3 ? Math.floor(q * 2) % n : q;
+        const env = Math.min(1, q / 48, (Math.round(rep) - q) / 48);
+        out[a0 + j] = (src[(from + pos) % src.length] || 0) * env;
+      }
+      if (r() > lerp(0.5, 1, dens)) out.fill(0, a0, Math.min(N, a0 + n));
+    }
+    return tail(out, p, { dly: st * 3, fb: 0.25, mix: 0.25, verb: 0.3 });
+  }
+  const sub = chaos > 0.6 ? 2 : 1, s2 = st / sub;
+  for (let k = 0; k < p.len * 16 * sub; k++) {
+    if (r() > lerp(0.15, 0.9, dens)) continue;
+    const a0 = Math.round(k * s2);
+    if (p.style === 2) { // Bleeps: Datenstrom in der Tonleiter
+      const fr = mtof(p.root + 24 + MOLL[Math.floor(r() * 7 * (0.3 + p.mel * 0.7))] + (r() < chaos * 0.4 ? 12 : 0));
+      const n = Math.round(s2 * (r() < 0.3 ? 0.45 : 0.85)), o = new Sine(), roll = r() < chaos * 0.3;
+      for (let j = 0; j < n && a0 + j < N; j++) out[a0 + j] += (roll && Math.floor(j / (s2 / 4)) % 2 ? 0 : o.next(fr)) * 0.5 * edge(j, n, 0.001, 0.002);
+      continue;
+    }
+    const kind = Math.floor(r() * 5), n = Math.round(Math.min(s2, RATE * lerp(0.01, 0.07, r())) * (kind === 4 ? 4 : 1));
+    const f0 = expi(120, 7000, r()), o = new Sine(), sq = new Square(), vel = lerp(0.3, 1, r());
+    for (let j = 0; j < n && a0 + j < N; j++) {
+      const u = j / n;
+      let s;
+      if (kind === 0) s = o.next(f0);
+      else if (kind === 1) s = Math.round(sq.next(f0 * 0.3) * 3) / 3;
+      else if (kind === 2) s = j < 150 ? r() * 2 - 1 : 0;
+      else if (kind === 3) s = o.next(expi(f0, 80, u));
+      else s = sq.next(lerp(50, 160, g(3)), 0.1) * 0.6;
+      out[a0 + j] += s * vel * 0.6 * edge(j, n, 0.0005, 0.002);
+    }
+  }
+  return tail(out, p, { dly: st * 3, fb: 0.3, mix: 0.3, verb: 0.35 });
+}
+
+// ---------------------------------------------------------------- Hochspannung (Tesla-Spule, Kurzschluss, Brummen)
+function strom(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), st = beat / 4;
+  const arc = cg(p.c.arc, g(1)), hp = new SVF(), lp = new SVF();
+  if (p.style === 0) { // Singende Tesla-Spule: schmale Entladungen im Takt einer Melodie
+    const notes = Array.from({ length: p.len * 8 }, (_, k) => (k % 2 && r() < 0.35 ? -1 : MOLL[Math.floor(r() * 7 * (0.2 + p.mel * 0.8))] + (r() < 0.2 ? 12 : 0)));
+    let ph = 0;
+    for (let i = 0; i < N; i++) {
+      const k = Math.floor(i / (st * 2)), nt = notes[k % notes.length], inN = (i % (st * 2)) / (st * 2);
+      if (nt < 0 || inN > 0.85) { out[i] = 0; continue; }
+      ph += (mtof(p.root + 12 + nt) * (1 + (r() - 0.5) * arc * 0.08)) / RATE;
+      let s = 0;
+      if (ph >= 1) { ph -= 1; s = lerp(0.5, 1, r()) * (r() < 0.97 ? 1 : 0); }
+      s += (r() < arc * 0.004 ? (r() - 0.5) * 2 : 0);
+      hp.run(s, 200);
+      out[i] = hp.hp * 5;
+    }
+    let y = 0;
+    for (let i = 0; i < N; i++) { y += (out[i] - y) * 0.5; out[i] = sat(y * 2, 0.7); }
+    return tail(out, p, { dly: st * 3, fb: 0.25, mix: 0.25, verb: 0.5 });
+  }
+  if (p.style === 1) { // Kurzschluss: Lichtbögen, Knallen, Brummen dazwischen
+    let left = 0, amp = 0, hold = 0, hc = 0, hum = 0;
+    const humF = g(2) > 0.5 ? 50 : 60;
+    for (let i = 0; i < N; i++) {
+      if (left <= 0 && r() < lerp(1.5, 8, arc) / RATE) { left = RATE * lerp(0.02, 0.35, r()); amp = lerp(0.4, 1, r()); }
+      let s = 0;
+      if (left > 0) {
+        left--;
+        if (--hc <= 0) { hc = Math.round(RATE / expi(150, 3000, r())); hold = r() < 0.8 ? lerp(0.2, 1, r()) : 0; }
+        hp.run(r() * 2 - 1, 1800, 0.7);
+        hum = Math.sin((TAU * humF * i) / RATE);
+        s = (hp.hp * hold * 1.4 + sat(hum * 3, 0.8) * 0.4) * amp;
+      }
+      out[i] = s;
+    }
+    for (let b = 0; b < p.len; b++) if (g(3 + b) < 0.6) kickHit(out, b * 4 * beat + Math.floor(g(10 + b) * 4) * beat, RATE * 0.15, 2, p, g, r, 0.6);
+    return tail(out, p, { verb: 0.55, size: 0.85 });
+  }
+  // Brummen: Netzbrumm mit Obertönen, Relais schaltet im Takt
+  const f = g(2) > 0.5 ? 50 : 60, pat = Array.from({ length: 16 }, (_, k) => (k % 4 === 0 ? 1 : r() < lerp(0.2, 0.7, arc) ? 1 : 0));
+  let gg = 0;
+  for (let i = 0; i < N; i++) {
+    const s0 = i / RATE;
+    let s = 0;
+    for (let h = 1; h <= 9; h += 1) s += Math.sin(TAU * f * h * s0) * (h % 2 ? 1 : 0.4) / h;
+    s = sat(s * (1 + p.drive * 4), 0.6 + p.drive * 0.4) + (r() - 0.5) * 0.05;
+    const on = pat[Math.floor(i / st) % 16];
+    const k = i % Math.round(st);
+    gg += ((on ? 1 : 0) - gg) * 0.004;
+    const click = on && k < 120 ? (r() - 0.5) * (1 - k / 120) * 1.5 : 0;
+    out[i] = lp.run(s * gg, expi(800, 9000, p.bright), 0.7) + click;
+  }
+  return tail(out, p, { verb: 0.4 });
+}
+
+// ---------------------------------------------------------------- Glocke (Kirchenglocke, FM-Glocke, Gong, Glockenspiel)
+const BELL = [[0.5, 0.6, 1.4], [1, 1, 1], [1.19, 0.7, 0.8], [1.5, 0.4, 0.7], [2, 0.8, 0.6], [2.51, 0.3, 0.45], [2.66, 0.25, 0.4], [3.01, 0.2, 0.35], [4.1, 0.15, 0.25], [5.4, 0.1, 0.18]];
+function bellHit(out, at, f0, dec, metal, vel, r) {
+  at = Math.round(at);
+  const n = Math.min(out.length - at, Math.round(dec * RATE * 1.4));
+  const parts = BELL.map(([ra, a, d]) => [f0 * Math.pow(ra, 1 + metal * 0.08) * (1 + (r() - 0.5) * 0.004), a * (ra > 2 ? 0.6 + metal : 1), d * dec * RATE, r()]);
+  for (let j = 0; j < n; j++) {
+    let s = 0;
+    for (const [f, a, d, ph] of parts) s += Math.sin(TAU * (f * (j / RATE) + ph)) * a * Math.exp(-j / d);
+    out[at + j] += (s * 0.3 + (j < 200 ? (r() - 0.5) * (1 - j / 200) * 0.6 : 0)) * vel;
+  }
+}
+function fmBell(out, at, f, dec, metal, ratio, vel) {
+  at = Math.round(at);
+  const n = Math.min(out.length - at, Math.round(dec * RATE));
+  let pc = 0, pm = 0;
+  for (let j = 0; j < n; j++) {
+    const e = Math.exp(-j / (dec * RATE * 0.25)), ie = Math.exp(-j / (RATE * lerp(0.05, 0.4, metal)));
+    pm += (f * ratio) / RATE; pc += f / RATE;
+    out[at + j] += Math.sin(TAU * pc + Math.sin(TAU * pm) * lerp(1, 7, metal) * ie) * e * vel * Math.min(1, j / 30);
+  }
+}
+function bell(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm), st = beat / 4;
+  const ring = cg(p.c.ring, g(1)), metal = cg(p.c.metal, g(2));
+  if (p.style === 0) { // Kirchenglocke: Schläge auf ganze oder halbe Takte
+    const every = g(3) > 0.5 ? 4 : 2, f0 = mtof(p.root);
+    for (let b = 0; b * every * beat < N; b++) bellHit(out, b * every * beat, f0 * (p.mel > 0.5 && b % 2 ? Math.pow(2, -5 / 12) : 1), expi(1, 5, ring), metal, 1, r);
+    return tail(out, p, { verb: 0.8, size: 0.9 });
+  }
+  if (p.style === 2) { // Gong: tiefe, langsam aufblühende Teiltöne, leichtes Absinken
+    const f0 = mtof(p.root - 12), parts = Array.from({ length: 14 }, (_, k) => [f0 * (k + 1) * (1 + (r() - 0.5) * 0.12 * (1 + metal)), r(), lerp(0.08, 0.6, r()) * (k ? 1 : 2)]);
+    for (let i = 0; i < N; i++) {
+      const s0 = i / RATE, drop = 1 - 0.015 * Math.min(1, s0 / 2);
+      let s = 0;
+      parts.forEach(([f, ph, a], k) => { s += Math.sin(TAU * (f * drop * s0 + ph)) * a * Math.min(1, s0 / (0.02 + k * 0.04)) * Math.exp(-s0 / (expi(1.5, 8, ring) / (1 + k * 0.15))); });
+      out[i] = s * 0.25;
+    }
+    return tail(out, p, { verb: 0.7, size: 0.92 });
+  }
+  // FM-Glocke (Achtel) / Glockenspiel-Arp (16tel, hoch)
+  const arp = p.style === 3, ratio = pick([1.4, 3.5, 2.76, 1.73], g(4)), chord = pick([[0, 3, 7, 10], [0, 7, 12, 15], [0, 3, 7, 12]], g(5));
+  const div = arp ? 1 : 2;
+  for (let k = 0; k < p.len * 16; k += div) {
+    if (!arp && k % 4 && r() > lerp(0.3, 0.9, g(6))) continue;
+    const iv = p.mel < 0.15 ? 0 : arp ? chord[(k / div) % chord.length] + (Math.floor(k / 8) % 2) * 12 : chord[Math.floor(r() * chord.length)];
+    fmBell(out, k * st, mtof(p.root + (arp ? 24 : 12) + iv), expi(0.3, 3, ring), metal, ratio, arp ? 0.5 : 0.7);
+  }
+  return tail(out, p, { dly: st * 3, fb: 0.35, mix: 0.35, verb: 0.6 });
+}
+
+// ---------------------------------------------------------------- Ufo & Weltraum
+function ufo(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N), beat = beatLen(p.bpm);
+  const wob = cg(p.c.wob, g(1)), depth = cg(p.c.depth, g(2));
+  const o = new Sine(), o2 = new Sine(), lp = new SVF();
+  if (p.style === 0) { // Landung: eiernder Ton sinkt, Vibrato wird immer schneller, Ringmodulation
+    let lph = 0;
+    for (let i = 0; i < N; i++) {
+      const t = i / N;
+      lph += expi(1.5, lerp(6, 18, wob), t) / RATE;
+      const base = expi(lerp(900, 1600, g(3)), lerp(180, 320, g(4)), Math.pow(t, 0.8));
+      const f = base * Math.pow(2, Math.sin(TAU * lph) * lerp(0.1, 1, depth));
+      const s = o.next(f) * (0.6 + 0.4 * o2.next(f * lerp(1.25, 1.6, g(5))));
+      out[i] = s * Math.min(1, t * 20) * 0.7 + lp.run(r() * 2 - 1, 400, 2) * 0.05;
+    }
+    return tail(out, p, { verb: 0.9, size: 0.9 });
+  }
+  if (p.style === 1) { // Theremin: gleitet zwischen Tönen, breites Vibrato
+    const notes = Array.from({ length: p.len * 4 + 1 }, () => p.root + 12 + MOLL[Math.floor(r() * 7 * (0.3 + p.mel * 0.7))] + (r() < 0.3 ? 12 : 0));
+    let m = notes[0];
+    for (let i = 0; i < N; i++) {
+      const k = Math.floor(i / beat), target = notes[k];
+      m += (target - m) * lerp(0.00008, 0.0006, 1 - depth);
+      const vib = Math.sin((TAU * lerp(4, 7, g(6)) * i) / RATE) * lerp(0.1, 0.8, wob);
+      const f = mtof(m + vib), s = o.next(f) + o2.next(f * 2) * 0.12;
+      const sw = 0.6 + 0.4 * Math.sin((TAU * i) / (beat * 2));
+      out[i] = sat(s * 0.6 * sw, 0.15);
+    }
+    return tail(out, p, { dly: beat * 0.75, fb: 0.3, mix: 0.3, verb: 0.7 });
+  }
+  if (p.style === 2) { // Sternentor: endlos steigende Oktaven (Shepard) mit Funkeln
+    const K = 7, rate = lerp(0.05, 0.6, wob) / (N / RATE) * Math.max(1, p.len / 2), ph = Array(K).fill(0);
+    let pos = 0;
+    for (let i = 0; i < N; i++) {
+      pos += rate / RATE * 1;
+      let s = 0;
+      for (let k = 0; k < K; k++) {
+        const oc = (k + pos * K) % K, f = 40 * Math.pow(2, oc), a = Math.exp(-Math.pow((oc - K / 2) / (K / 4), 2));
+        ph[k] += f / RATE; s += Math.sin(TAU * ph[k]) * a;
+      }
+      out[i] = s * 0.25 + (r() < 0.0004 * (1 + depth * 4) ? (r() - 0.5) : 0);
+    }
+    return tail(out, p, { dly: beat * 0.5, fb: 0.5, mix: 0.4, verb: 1, size: 0.93 });
+  }
+  // Sonar: Ping alle 2 Schläge, tiefes Brummen darunter
+  for (let b = 0; b * 2 * beat < N; b++) {
+    const a0 = Math.round(b * 2 * beat), f = lerp(900, 1800, g(7)) * (p.mel > 0.4 && b % 2 ? 0.75 : 1), so = new Sine();
+    for (let j = 0; j < RATE * 1.2 && a0 + j < N; j++) out[a0 + j] += so.next(f) * Math.exp(-j / (RATE * lerp(0.15, 0.5, depth))) * Math.min(1, j / 60) * 0.7;
+  }
+  for (let i = 0; i < N; i++) out[i] += o.next(lerp(45, 70, g(8))) * 0.1 * (1 + 0.3 * Math.sin((TAU * wob * 2 * i) / RATE));
+  return tail(out, p, { dly: beat * 0.75, fb: 0.55, mix: 0.45, verb: 1, size: 0.92 });
+}
+
+// ---------------------------------------------------------------- Sturm (Wind, Gewitter, Regen, Orkan) – Wind und Regen laufen nahtlos als Loop
+function storm(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
+  const gust = cg(p.c.gust, g(1)), pink = pinkNoise(r);
+  const wind = (amt, howl) => {
+    const bands = [[lerp(250, 500, g(2)), 3], [lerp(700, 1300, g(3)), 6], [lerp(1600, 3000, g(4)), lerp(8, 22, howl)]].map(([f, q], k) => ({ f, q, sv: new SVF(), n: 1 + ((k + Math.floor(g(5) * 3)) % 3), ph: g(6 + k) }));
+    for (let i = 0; i < N; i++) {
+      const t = i / N, w = r() * 2 - 1;
+      let s = 0;
+      for (const b of bands) {
+        const m = Math.sin(TAU * (b.n * t + b.ph));
+        b.sv.run(w, b.f * Math.pow(2, gust * 1.4 * m), b.q);
+        s += (b.sv.bp / b.q) * (0.6 + 0.4 * m) * (b.q > 6 ? 1.6 : 1);
+      }
+      const swell = 0.55 + 0.45 * Math.sin(TAU * (Math.max(1, Math.round(p.len)) * t + g(9)));
+      out[i] += s * amt * lerp(1, swell, gust);
+    }
+  };
+  if (p.style === 0 || p.style === 3) {
+    wind(1, p.style === 3 ? 0.9 : 0.4);
+    if (p.style === 3) { // Orkan: Rumpeln und herumfliegender Kram
+      const lp = new SVF();
+      for (let i = 0; i < N; i++) out[i] += lp.run(pink(), 120, 0.8) * 3;
+      for (let k = 0; k < p.len * 6; k++) if (r() < gust) metalHit(out, r() * N * 0.95, RATE * 0.25, Math.floor(r() * METAL.length), lerp(200, 900, r()), 0.08, p, r, 0.3);
+    }
+    return tail(out, p, { verb: 0.5, size: 0.85 });
+  }
+  if (p.style === 2) { // Regen: viele kleine Tropfen + Rauschteppich
+    const hp = new SVF(), rate = lerp(300, 2500, gust) / RATE;
+    for (let i = 0; i < N; i++) {
+      hp.run(pink(), 3000, 0.7); out[i] += hp.hp * 0.5;
+      if (r() < rate) {
+        const f = expi(1500, 6000, r()), n = Math.round(RATE * 0.006), a = lerp(0.05, 0.4, r() * r());
+        for (let j = 0; j < n; j++) out[(i + j) % N] += Math.sin((TAU * f * (1 + j / n) * j) / RATE) * a * Math.exp(-j / (n * 0.3));
+      }
+    }
+    return tail(out, p, { verb: 0.4 });
+  }
+  // Gewitter: Krachen, dann langes Rollen, darunter Regen
+  const at = Math.round(N * lerp(0.02, 0.3, g(10))), lp = new SVF(), lp2 = new SVF(), hp = new SVF();
+  const rolls = Array.from({ length: 3 + Math.floor(gust * 5) }, () => [at + r() * (N - at) * 0.7, lerp(0.3, 1, r())]);
+  for (let i = 0; i < N; i++) {
+    hp.run(pink(), 4000, 0.7);
+    let s = hp.hp * 0.15;
+    if (i >= at) {
+      const t = (i - at) / RATE;
+      const crack = Math.exp(-t / 0.04) * (r() * 2 - 1) * 1.5;
+      let rum = 0;
+      for (const [ra, a] of rolls) if (i >= ra) rum += a * Math.exp(-(i - ra) / (RATE * lerp(0.5, 1.5, g(11))));
+      rum = Math.min(1.5, rum) * Math.exp(-t / (N / RATE));
+      s += lp2.run(crack, 6000, 0.6) + lp.run(r() * 2 - 1, lerp(90, 220, p.bright), 0.8) * rum * 6;
+    }
+    out[i] = sat(s, 0.3);
+  }
+  return tail(out, p, { verb: 0.6, size: 0.9 });
+}
+
+// ---------------------------------------------------------------- Dröhnen (Abgrund, Schwebung, Kathedrale) – laufen nahtlos als Loop
+function drone(p, g, r) {
+  const N = barsLen(p.len, p.bpm), out = new Float32Array(N);
+  const move = cg(p.c.move, g(1)), det = cg(p.c.det, g(2));
+  const cyc = Math.max(1, Math.round(p.len * lerp(0.5, 2, move)));
+  if (p.style === 0) { // Abgrund: tiefe, verstimmte Sägezähne durch einen langsam atmenden Ladder-Filter
+    const vs = [[-24, -1], [-24, 1], [-12, -1], [-12, 1]].map(([o, s]) => ({ o: new Saw(r()), f: mtof(p.root + o) * Math.pow(2, (s * det * 25) / 1200) }));
+    const sub = new Sine(), lad = new Ladder(), fs = mtof(p.root - 36);
+    for (let i = 0; i < N; i++) {
+      const t = i / N, m = 0.5 - 0.5 * Math.cos(TAU * cyc * t);
+      let s = 0; for (const v of vs) s += v.o.next(v.f) * 0.3;
+      const fc = expi(90, lerp(300, 1500, p.bright), m * move + (1 - move) * 0.4);
+      out[i] = lad.run(s, fc, 0.45) * 1.4 + sub.next(fs) * 0.5;
+    }
+    return tail(out, p, { verb: 0.6, size: 0.88 });
+  }
+  if (p.style === 1) { // Schwebung: Sinus-Paare, die im Tempo gegeneinander schweben
+    const bh = p.bpm / 60, pairs = [[-12, 0.5], [-5, 1], [0, 2], [7, 0.25], [12, 4]];
+    const osc = pairs.map(([iv, b]) => ({ a: new Sine(r()), b: new Sine(r()), f: mtof(p.root + iv), d: bh * b * lerp(0.5, 1.5, det) }));
+    for (let i = 0; i < N; i++) {
+      const t = i / N;
+      let s = 0;
+      osc.forEach((o, k) => { s += (o.a.next(o.f) + o.b.next(o.f + o.d)) * (k === 2 ? 0.35 : 0.22) * (1 - move * 0.5 * (0.5 + 0.5 * Math.sin(TAU * (cyc * t + k / 5)))); });
+      out[i] = s;
+    }
+    return tail(out, p, { verb: 0.7, size: 0.9 });
+  }
+  // Kathedrale: Orgel-Akkord mit Zugriegeln, Akkord wechselt pro Takt
+  const draw = [[1, 1], [2, 0.6], [3, 0.4], [4, 0.35], [6, 0.2], [8, 0.25]], prog = [0, 5, 3, 4].map((d) => MOLL[d]);
+  const voices = [0, 3, 7, 12].map(() => draw.map(() => new Sine(r())));
+  for (let i = 0; i < N; i++) {
+    const bar = Math.floor(i / barsLen(1, p.bpm)), root = p.root + (p.mel > 0.3 ? prog[bar % 4] : 0) - 12;
+    let s = 0;
+    [0, 3, 7, 12].forEach((iv, v) => draw.forEach(([h, a], k) => { s += voices[v][k].next(mtof(root + iv) * h * (1 + (v - 1.5) * det * 0.002)) * a; }));
+    out[i] = s * 0.07 * Math.min(1, i / (RATE * 0.3));
+  }
+  return tail(out, p, { verb: 1.2, size: 0.94, damp: 0.4 });
+}
+
 // ---------------------------------------------------------------- Gerät: der Dreck von damals
 export const ERAS = [
   { id: 'clean', label: 'Sauber', desc: 'Ohne Bearbeitung' },
@@ -1255,61 +1699,12 @@ function applyEra(x, era, g, r) {
   }
 }
 
-// ---------------------------------------------------------------- Nachbearbeitung (globale Regler)
-/**
- * Läuft nach jedem Effekt: Geräusch (Ton → Rauschen), Röhre (warm sättigen + leicht zusammendrücken),
- * Druck (unten anheben + verdichten), Zerhacken (Gate im Takt), Ausklang (kürzen), Rückwärts.
- */
-function post(x, p, g, r) {
-  const N = x.length;
-  let pk = 0;
-  for (let i = 0; i < N; i++) { const v = Math.abs(x[i]); if (v > pk) pk = v; }
-  if (!(pk > 1e-6)) return;
-  const k = 1 / pk;
-  for (let i = 0; i < N; i++) x[i] *= k;
-  if (p.noise > 0.01) { // Ringmodulation mit tiefem Rauschen: Töne zerfasern zu Rauschbändern, die Hüllkurve bleibt
-    const f = new SVF(), a = p.noise, fc = lerp(250, 1400, a);
-    for (let i = 0; i < N; i++) { f.run(r() * 2 - 1, fc, 0.6); x[i] = x[i] * (1 - a) + x[i] * f.lp * 7 * a; }
-  }
-  if (p.tube > 0.01) { // Röhre: weich, asymmetrisch, mit „Durchhängen“ bei lauten Stellen
-    const lp = new SVF(), a = p.tube;
-    let env = 0;
-    for (let i = 0; i < N; i++) {
-      const e = Math.abs(x[i]); env += (e - env) * (e > env ? 0.003 : 0.0002);
-      x[i] = lp.run(tubeSat((x[i] * (0.3 + a * 1.1)) / (1 + env * Math.max(0, a - 0.5) * 2), a * 0.6), lerp(18000, 7000, a), 0.6); // erst ab der Hälfte „hängt“ sie durch
-    }
-  }
-  if (p.press > 0.01) { // Druck: Tiefen anheben, dann verdichten
-    const lp = new SVF(), a = p.press;
-    let env = 0;
-    for (let i = 0; i < N; i++) {
-      const y = x[i] + lp.run(x[i], 110, 0.7) * a * 2.5, e = Math.abs(y);
-      env += (e - env) * (e > env ? 0.01 : 0.0004);
-      x[i] = y / (1 + a * 1.6 * env);
-    }
-  }
-  if (p.gate) { // Zerhacken im Takt: 1/8, 1/16, 1/32 oder Zufallsmuster
-    const beat = beatLen(p.bpm), st = beat / [0, 2, 4, 8, 4][p.gate], duty = lerp(0.35, 0.7, g(27));
-    const pat = p.gate === 4 ? Array.from({ length: 16 }, (_, j) => j % 4 === 0 || r() < 0.55) : null;
-    let gg = 1;
-    for (let i = 0; i < N; i++) {
-      const kk = Math.floor(i / st), on = (i / st) % 1 < duty && (!pat || pat[kk % 16]);
-      gg += ((on ? 1 : 0) - gg) * 0.02;
-      x[i] *= gg;
-    }
-  }
-  if (p.decay < 0.99) { // Ausklang: kürzer machen
-    const tau = N * expi(0.02, 1.2, p.decay);
-    for (let i = 0; i < N; i++) x[i] *= Math.exp(-i / tau);
-  }
-  if (p.rev) x.reverse();
-}
-
 // ---------------------------------------------------------------- Katalog
 export const FX_CATS = [
   { id: 'rave', label: 'Rave-Klassiker', short: 'Rave' },
   { id: 'krach', label: 'Krach & Maschinen', short: 'Krach' },
   { id: 'trans', label: 'Übergänge', short: 'Übergänge' },
+  { id: 'atmo', label: 'Weltraum & Atmo', short: 'Atmo' },
   { id: 'drums', label: 'Kick, Bass & Rolls', short: 'Kick & Bass' },
 ];
 // ctl: eigene Regler pro Typ [Schlüssel, links, rechts, Standard]
@@ -1329,6 +1724,8 @@ export const FX_TYPES = [
   { id: 'whistle', cat: 'rave', label: 'Triller­pfeife', short: 'Pfeife', desc: 'Wie auf jedem Teknival – mit rasselnder Kugel', mode: 'bars', lens: [1, 2], len: 1, styles: ['Trillern', 'Im Takt', 'Wild', 'Signal'], tonal: true, fn: whistle,
     ctl: [['trill', 'Ruhig', 'Rasselt', 0.5], C.dens] },
   { id: 'horn', cat: 'rave', label: 'Air Horn', short: 'Horn', desc: 'Tröte im Takt', mode: 'bars', lens: [1, 2], len: 1, styles: ['Da-da-daaa', 'Da-dadada', 'Daa-daa-daaa', 'Stakkato', 'Maschinengewehr', 'Lang'], tonal: true, fn: horn },
+  { id: 'vox', cat: 'rave', label: 'Rave-Ruf', short: 'Ruf', desc: '„Hey!“, „Oi! Oi! Oi!“, Chor oder Roboter – Stimmen aus Formanten, ganz ohne Aufnahme', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Hey!', 'Oi Oi', 'Aaah-Chor', 'Roboter'], loop: [3], tonal: true, fn: vox,
+    ctl: [['form', 'Tief', 'Hell', 0.5], ['rasp', 'Sauber', 'Heiser', 0.4]] },
   { id: 'bass', cat: 'drums', label: 'Tekk-Bass', short: 'Bass', desc: 'Brrr statt Ton: tief, zerhackt, durch die Röhre – Druck ohne hohe Spitzen', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Brrr', 'Rollbass', 'Offbeat', 'Rumble', 'Drone'], loop: [0, 1, 2, 3, 4], tonal: true, fn: bass,
     ctl: [['rough', 'Glatt', 'Brrr', 0.65], ['body', 'Tief', 'Knurrig', 0.45], ['kick', 'Ohne Kick', 'Kick laut', 0.5], C.decay] },
   { id: 'kick', cat: 'drums', label: 'Tekk-Kick', short: 'Kick', desc: 'Kurze Bassdrum durch die Röhre – gestimmt auf den Grundton', mode: 'sec', lens: [0.2, 0.3, 0.5, 0.8], len: 0.3, styles: ['Tok', 'Bumm', 'Schredder', 'Pappe', 'Druck', 'Rumpel'], tonal: true, fn: kick,
@@ -1345,6 +1742,12 @@ export const FX_TYPES = [
     ctl: [C.speed, C.dens] },
   { id: 'screech', cat: 'krach', label: 'Screech', short: 'Screech', desc: 'Höllisches Quietschen oder dreckiger Reese', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Höllisch', 'Reese'], tonal: true, fn: screech,
     ctl: [['jump', 'Ruhig', 'Springt', 0.5]] },
+  { id: 'heli', cat: 'krach', label: 'Hubschrauber', short: 'Heli', desc: 'Rotor, Turbine, Anflug – oder Rotorblätter genau im Takt', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Anflug', 'Schwebt', 'Rotor im Takt'], loop: [1, 2], fn: heli,
+    ctl: [['rpm', 'Langsam', 'Schnell', 0.5], ['dist', 'Fern', 'Nah', 0.6]] },
+  { id: 'glitch', cat: 'krach', label: 'Glitch', short: 'Glitch', desc: 'Datenfehler, zerstückelter Puffer, Computer-Bleeps', mode: 'bars', lens: [1, 2], len: 1, styles: ['Fehler', 'Buffer', 'Bleeps'], loop: [0, 1, 2], tonal: true, fn: glitch,
+    ctl: [C.dens, ['chaos', 'Ordentlich', 'Chaos', 0.5]] },
+  { id: 'strom', cat: 'krach', label: 'Hochspannung', short: 'Strom', desc: 'Singende Tesla-Spule, Kurzschluss, Netzbrummen mit Relais', mode: 'bars', lens: [1, 2, 4], len: 1, styles: ['Tesla-Spule', 'Kurzschluss', 'Brummen'], loop: [0, 2], tonal: true, fn: strom,
+    ctl: [['arc', 'Ruhig', 'Funkt', 0.5]] },
   { id: 'riser', cat: 'trans', label: 'Riser', short: 'Riser', desc: 'Baut Spannung auf bis zum Drop', mode: 'bars', lens: [1, 2, 4, 8], len: 4, styles: ['Rauschen', 'Sirene', 'Acid', 'Snare + Rauschen'], tonal: true, hardEnd: [0, 1, 2, 3], fn: riser,
     ctl: [C.curve] },
   { id: 'down', cat: 'trans', label: 'Downlifter', short: 'Down', desc: 'Fällt nach dem Drop runter', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Rauschen', 'Sirene runter', 'Hoover-Absturz'], tonal: true, fn: downlifter,
@@ -1358,18 +1761,23 @@ export const FX_TYPES = [
     ctl: [['drop', 'Flach', 'Tief', 0.5]] },
   { id: 'sweep', cat: 'trans', label: 'Noise-Sweep', short: 'Sweep', desc: 'Whoosh hoch, runter oder hin und zurück', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Hoch', 'Runter', 'Hin & zurück'], fn: sweep,
     ctl: [['q', 'Breit', 'Pfeift', 0.4]] },
+  { id: 'jet', cat: 'trans', label: 'Vorbeiflug', short: 'Flyby', desc: 'Düsenjet, Rakete oder Rennwagen rauscht vorbei – mit Doppler', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Düsenjet', 'Rakete', 'Rennwagen'], fn: jet,
+    ctl: [C.speed, ['pass', 'Früh', 'Spät', 0.5]] },
+  { id: 'ufo', cat: 'atmo', label: 'Ufo & Weltraum', short: 'Ufo', desc: 'Landendes Ufo, Theremin, endlos steigendes Sternentor, Sonar', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Landung', 'Theremin', 'Sternentor', 'Sonar'], loop: [1, 2, 3], tonal: true, fn: ufo,
+    ctl: [['wob', 'Ruhig', 'Eiert', 0.5], ['depth', 'Eng', 'Weit', 0.5]] },
+  { id: 'bell', cat: 'atmo', label: 'Glocke', short: 'Glocke', desc: 'Kirchenglocke, FM-Glocke, Gong, Glockenspiel-Arpeggio', mode: 'bars', lens: [1, 2, 4], len: 2, styles: ['Kirchenglocke', 'FM-Glocke', 'Gong', 'Glockenspiel'], loop: [1, 3], tonal: true, fn: bell,
+    ctl: [['ring', 'Kurz', 'Lang', 0.5], ['metal', 'Rund', 'Metallisch', 0.5]] },
+  { id: 'storm', cat: 'atmo', label: 'Sturm', short: 'Sturm', desc: 'Heulender Wind, Gewitter, Regen, Orkan', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Wind', 'Gewitter', 'Regen', 'Orkan'], loop: [0, 2, 3], fn: storm,
+    ctl: [['gust', 'Ruhig', 'Böig', 0.5]] },
+  { id: 'drone', cat: 'atmo', label: 'Dröhnen', short: 'Drone', desc: 'Abgrund, Schwebung im Tempo, Kathedralen-Orgel – Teppich unter allem', mode: 'bars', lens: [1, 2, 4, 8], len: 2, styles: ['Abgrund', 'Schwebung', 'Kathedrale'], loop: [0, 1, 2], tonal: true, fn: drone,
+    ctl: [['move', 'Still', 'Bewegt', 0.5], ['det', 'Rein', 'Schief', 0.4]] },
 ];
 export const fxType = (id) => FX_TYPES.find((t) => t.id === id) || FX_TYPES[0];
 
-/** Globale Regler (für alle Typen) mit Standardwerten */
-export const GLOBALS = {
-  pitch: 0, mel: 0.3, noise: 0, tube: 0.35, press: 0.4, echo: 0.5, decay: 1, gate: 0, rev: false,
-};
-export const GATES = ['Aus', '1/8', '1/16', '1/32', 'Zufall'];
-
 /** Szene-Kit: von jedem wichtigen FX-Typ eine Variante (ohne Kick und Bass) ([Typ, Art]; −1 = Zufall) */
-export const KIT = [['siren', 0], ['siren', 1], ['horn', -1], ['whistle', 1], ['acid', 0], ['acid', 3], ['hoover', 0], ['stab', 0], ['laser', 1],
-  ['screech', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['riser', -1], ['down', 0], ['tape', 2], ['revcrash', 0], ['impact', 0]];
+export const KIT = [['siren', 0], ['siren', 1], ['horn', -1], ['whistle', 1], ['vox', 0], ['vox', 1], ['acid', 0], ['acid', 3], ['hoover', 0], ['stab', 0], ['laser', 1],
+  ['screech', 0], ['metal', 2], ['radio', 3], ['shred', 0], ['heli', 2], ['glitch', 0], ['strom', 0], ['ufo', 0], ['bell', 0], ['riser', -1], ['down', 0], ['jet', 0],
+  ['tape', 2], ['revcrash', 0], ['impact', 0]];
 
 /** Grundton (MIDI) aus Notenname der Oktave 3 – Effekte legen ihre Lage selbst fest */
 export const NOTE_NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'H'];
@@ -1379,8 +1787,8 @@ export const ctlDefaults = (T) => Object.fromEntries((T.ctl || []).map(([k, , , 
 
 /**
  * Rezept rendern → Float32Array (Mono, 48 kHz, Spitze −1 dB).
- * recipe = { type, genes, params: { bpm, len, key (0–11), bright, drive, space, style (−1 = Zufall), era (0–4),
- *            pitch, mel, noise, tube, press, echo, decay, gate, rev, c: { eigene Regler des Typs } } }
+ * recipe = { type, genes, params: { bpm, len, key (0–11), style (−1 = Zufall), c: { eigene Regler des Typs }, v: Klangweg (fxvoice.js) } }
+ * Ältere Rezepte mit flachen Reglern (bright, drive, tube, gate …) werden automatisch übernommen.
  */
 export function render(recipe) {
   const T = fxType(recipe.type);
@@ -1391,27 +1799,21 @@ export function render(recipe) {
   const num = (v, d, a = 0, b = 1) => clamp(Number.isFinite(+v) && v !== null && v !== '' ? +v : d, a, b);
   const c = ctlDefaults(T);
   for (const k of Object.keys(c)) c[k] = num(pr.c?.[k], c[k]);
+  const v = voiceOf(pr), gp = genParams(v);
   const p = {
     bpm: clamp(pr.bpm || 150, 60, 250),
     len: T.lens.includes(pr.len) ? pr.len : T.len,
-    root: 48 + (((pr.key ?? 9) % 12) + 12) % 12 + Math.round(num(pr.pitch, 0, -12, 12)), // C3…H3, ± Tonhöhe
-    bright: num(pr.bright, 0.5),
-    drive: num(pr.drive, 0.4),
-    space: num(pr.space, 0.3),
-    mel: num(pr.mel, GLOBALS.mel),
-    echo: num(pr.echo, GLOBALS.echo),
+    root: 48 + (((pr.key ?? 9) % 12) + 12) % 12 + gp.pitch, // C3…H3, ± Tonhöhe
+    bright: gp.bright, drive: gp.drive, space: gp.space, mel: gp.mel, echo: gp.echo,
     echoMul: pick([1, 1, 2 / 3, 4 / 3, 2], g(28)), // Echo-Zeit variiert pro Variante
-    sizeJ: lerp(-0.06, 0.05, g(29)),
-    noise: num(pr.noise, GLOBALS.noise), tube: num(pr.tube, GLOBALS.tube), press: num(pr.press, GLOBALS.press),
-    decay: num(pr.decay, GLOBALS.decay), gate: Math.round(num(pr.gate, 0, 0, GATES.length - 1)), rev: !!pr.rev,
+    sizeJ: lerp(-0.06, 0.05, g(29)) + gp.sizeShift,
     style, c,
   };
   const seed = Math.floor(genes.reduce((a, x, i) => a + x * (i + 1) * 7919, 0) * 1000) >>> 0;
   const r = rng(seed);
   const out = T.fn(p, g, r);
-  post(out, p, g, r);
-  applyEra(out, clamp(Math.round(pr.era ?? 0), 0, ERAS.length - 1), g, r);
-  finish(out, p.rev || (T.hardEnd || []).includes(style));
+  applyVoice(out, v, p.bpm, g, r);
+  finish(out, v.amp.dir === 1 || (T.hardEnd || []).includes(style));
   return out;
 }
 /** Welche Art kam bei „Zufall“ heraus? (für den Namen) */
@@ -1420,7 +1822,7 @@ export function styleOf(recipe) {
   return s >= 0 && s < T.styles.length ? s : Math.floor(recipe.genes[0] * T.styles.length) % T.styles.length;
 }
 /** Soll die Variante auf dem Electribe als Loop laufen? */
-export const loopsByDefault = (recipe) => !recipe.params?.rev && (fxType(recipe.type).loop || []).includes(styleOf(recipe));
+export const loopsByDefault = (recipe) => voiceOf(recipe.params || {}).amp.dir === 0 && (fxType(recipe.type).loop || []).includes(styleOf(recipe));
 
 /** Gleichanteil raus, Klicks an den Enden vermeiden, auf −1 dB normalisieren */
 export function finish(x, hardEnd, fades = true) {

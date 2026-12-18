@@ -19,18 +19,25 @@ function paths(v, bi) {
 }
 /** Anzeige beim Drehen */
 export function knobText(v, fmt) {
+  const sg = (d) => (d > 0 ? `+${d}` : d < 0 ? `−${-d}` : '0');
   if (fmt === 'bi') { const d = Math.round((v - 0.5) * 200); return Math.abs(d) < 4 ? 'aus' : d < 0 ? `TP ${-d}` : `HP ${d}`; }
+  if (fmt === 'pm') return sg(Math.round((v - 0.5) * 100));
+  if (fmt === 'st') return sg(Math.round((v - 0.5) * 24));
+  if (fmt === 'rd') return sg(Math.round((v - 0.5) * 48));
   return String(Math.round(v * 100));
 }
+/** Formate, die von der Mitte aus zeichnen */
+const BI_FMT = ['bi', 'pm', 'st', 'rd'];
 
 /**
  * HTML für einen Regler.
  * attr: Daten-Attribut (z. B. 'data-p="bright"'), label: Name darunter, lo/hi: Bedeutung links/rechts (Screenreader, Anzeige),
  * cls: zusätzliche Klasse (z. B. 'own' für orange), bi: von der Mitte aus, size: 'sm' ohne Beschriftung
  */
-export function knob({ attr, value, def = 0.5, label = '', lo = '', hi = '', cls = '', bi = false, fmt = '' }) {
+export function knob({ attr, value, def = 0.5, label = '', lo = '', hi = '', cls = '', bi = false, fmt = '', style = '' }) {
+  bi = bi || BI_FMT.includes(fmt);
   const v = Math.max(0, Math.min(1, +value || 0)), p = paths(v, bi);
-  return `<div class="knob ${cls}" role="slider" tabindex="0" ${attr} data-v="${v}" data-def="${def}"${bi ? ' data-bi="1"' : ''}${fmt ? ` data-fmt="${fmt}"` : ''}
+  return `<div class="knob ${cls}" role="slider" tabindex="0" ${attr}${style ? ` style="${style}"` : ''} data-v="${v}" data-def="${def}"${bi ? ' data-bi="1"' : ''}${fmt ? ` data-fmt="${fmt}"` : ''}
     aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(v * 100)}" aria-label="${esc(label || hi)}${lo ? ` (${esc(lo)} bis ${esc(hi)})` : ''}" title="${esc(lo && hi ? `${lo} ↔ ${hi}` : label)}">
     <svg viewBox="0 0 40 40" aria-hidden="true"><path class="k-track" d="${arc(A0, A1)}"/><path class="k-val" d="${p.val}"/><circle class="k-cap" cx="20" cy="20" r="10.5"/><path class="k-ptr" d="${p.ptr}"/></svg>
     ${label ? `<span class="k-l">${esc(label)}</span>` : ''}<span class="k-v">${knobText(v, fmt)}</span>
