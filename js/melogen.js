@@ -236,6 +236,59 @@ export const MOODS = [
     cells: { q: 2, e: 2.5, d: 2, s3b: 1.5, s3a: 1, t: 1.5, q2: 1 }, tpl: [['synk', 1], ['dreier', 1]], tplP: 0.25,
     iv: [0.5, 3.4, 1.2, 0.6, 0.5, 0.15, 0.1, 0.25], aug2: true, contours: { wave: 2.5, arch: 2, valley: 1.5 }, reg: 5, gate: 0.95, slide: 0.3, chrom: 0.05, grace: 0.3, trill: 0.2,
     lead: ['theremin', 'gleit', 'tekkpfeife', 'sehnsucht', 'sinus', 'hoover'], stab: { style: 'liegend', inst: 'dunkelpad', on: true } }),
+  mood({ id: 'ritual', name: 'Ritual', color: '#c7683a', desc: 'Stampfende Beschwörung im Kreis',
+    deg: { 0: 1.45, 1: 1.15, 7: 1.1, 3: 0.9 }, oscC: 0.1, temp: 0.7,
+    scales: [['phrdom', 2], ['phryg', 2], ['ungar', 0.7]], progs: [[m_(0), m_(0), m_(0), M_(1)], [m_(0), M_(1), m_(0), m_(0)], [m_(0), m_(0), M_(10), M_(1)]],
+    type: 'ostinato', hr: [[2, 2], [1, 1]], unit: [[1, 3], [2, 1]], forms: [['aaab', 2], ['aaaa', 1.5]], d0: 0.6,
+    cells: { es: 2.5, s3a: 2, os: 1.5, sx: 1.5, q2: 1.5, e: 1, d2: 1 }, tpl: [['stoss', 1.5], ['galopp', 1], ['dreier', 1]], tplP: 0.4,
+    iv: [1.4, 2.6, 1.4, 0.8, 1.1, 0.15, 0.1, 1.2], ct: 0.8, contours: { pendel: 1.5, flat: 2, valley: 1.5 }, span: 9, reg: -2, bLift: 0, adapt: 'seq', gate: 0.55, chrom: 0.2, aug2: true, maxRep: 4, stepT: 0.4,
+    fx: [[2, 0.2, 'end'], [4, 0.05, 'any']],
+    lead: ['zerrsaite', 'knarz', 'fmhammer', 'tekktom', 'roboquaek', 'amboss'], stab: { style: 'halbe', inst: 'dunkelpad', on: true }, bass: { style: 'offbeat', inst: 'bunkerbass' } }),
+  mood({ id: 'nachtfahrt', name: 'Nachtfahrt', color: '#3a7bff', desc: 'Kalte Arps, leere Autobahn, vier Uhr früh',
+    deg: { 0: 1.3, 3: 1.1, 7: 1.15, 10: 0.9 }, oscC: 0.1, temp: 0.65,
+    scales: [['moll', 2], ['dor', 1.5], ['harm', 0.6]], progs: [[m_(0), M_(8), M_(3), M_(10)], [m_(0), m_(5), M_(8), M_(10)], [m_(0), M_(10), M_(8), M_(7)], [m_(0), m_(0), M_(8), M_(10)]],
+    type: 'ostinato', hr: [[1, 2], [2, 2]], unit: [[1, 2], [2, 2]], forms: [['aaab', 2], ['abab', 1.5], ['aaaa', 1]], d0: 0.8,
+    cells: { s4: 2.5, sx: 2, xs: 2, s3a: 1.5, e: 1, es: 1 }, tpl: [['sechzehntel', 1.5], ['pedal8', 1.5], ['dreier2', 1]], tplP: 0.45,
+    iv: IV_ARP, ct: 0.9, contours: { arpup: 3, arpdown: 2, pendel: 1.5, wave: 1 }, span: 14, reg: 5, bLift: 0, adapt: 'seq', gate: 0.55, slide: 0.03, chrom: 0.02, maxRep: 3, stepT: 0.3,
+    lead: ['kristall', 'nadel', 'arpsaw', 'tekkpluck', 'synthpluck', 'pulslead'], stab: { style: 'liegend', inst: 'aether', on: true }, bass: { style: 'rollend', inst: 'rollingbass', on: true } }),
+  mood({ id: 'gaensehaut', name: 'Gänsehaut', color: '#ff8fb1', desc: 'Lange Töne, großes Gefühl, Arme hoch',
+    deg: { 3: 1.1, 7: 1.15, 2: 0.95, 10: 0.9 }, cw: 0.45, temp: 0.7,
+    scales: [['moll', 3], ['dor', 1]], progs: [[M_(8), M_(10), m_(0), m_(0)], [m_(0), M_(8), M_(3), M_(10)], [m_(5), M_(8), M_(10), m_(0)], [m_(0), M_(10), M_(8), M_(7)]],
+    hr: [[2, 3], [1, 1]], unit: [[2, 4], [1, 1]], forms: [['aaba', 2], ['abac', 1.5]], d0: 0.25,
+    cells: { t: 3, q: 3, d: 2, q2: 1.5, e: 1.5, o: 1 }, tpl: [['lang', 2], ['hymne', 2], ['hymne2', 1]], tplP: 0.45,
+    iv: [0.3, 3, 2.2, 1.2, 1, 0.3, 0.2, 0.6], ct: 0.97, contours: { arch: 3, rise: 2.5, wave: 1 }, span: 15, reg: 7, bLift: 5, gate: 1, slide: 0.3, chrom: 0.02, app: 0.25, fx: [[1, 0.15, 'start'], [9, 0.25, 'long']],
+    lead: ['nebelfloete', 'harfe', 'choreeh', 'traenen', 'sehnsucht', 'hymnenwand'], layer: { style: 'okt', on: true }, stab: { style: 'liegend', inst: 'choraah', on: true } }),
+  mood({ id: 'alarm', name: 'Alarm', color: '#ff3b30', desc: 'Signal-Riff, Halbton-Reibung, Sirene',
+    deg: { 0: 1.5, 1: 1.35, 11: 0.9, 6: 0.7 }, oscC: 0.05, temp: 0.75, cw: 0.15,
+    scales: [['phryg', 2], ['lokr', 1], ['phrdom', 1]], progs: [[m_(0), m_(0), M_(1), m_(0)], [m_(0), M_(1), m_(0), M_(1)], [m_(0), m_(0), m_(0), M_(1)]],
+    type: 'riff', hr: [[1, 1], [2, 2]], unit: [[1, 3], [2, 1]], forms: [['aaab', 2], ['aaaa', 1.5], ['abab', 1]], d0: 0.65,
+    cells: { es: 3, s4: 2, os: 2, sx: 1.5, o: 1.5, q2: 1 }, tpl: [['stoss', 2], ['offs', 1.5], ['pedal8', 1]], tplP: 0.4,
+    iv: [2, 2.8, 1.2, 0.6, 0.8, 0.2, 0.3, 1.4], ct: 0.7, contours: { pendel: 3, flat: 2, zigzag: 1 }, span: 8, reg: 4, bLift: 0, adapt: 'seq', gate: 0.5, chrom: 0.45, tritone: true, maxRep: 5, maxRun: 3, stepT: 0.35,
+    fx: [[6, 0.2, 'end'], [9, 0.15, 'long']],
+    lead: ['alarm', 'heuler', 'sirene', 'hooverwand', 'signalhorn', 'kreischer'], stab: { style: 'offbeat', inst: 'sirenstab', on: true } }),
+  mood({ id: 'endzeit', name: 'Endzeit', color: '#6e6e73', desc: 'Halbe Kraft, alles bricht zusammen',
+    deg: { 0: 1.35, 1: 1.1, 6: 0.85, 8: 1.0 }, temp: 0.8,
+    scales: [['phryg', 2], ['lokr', 1.2], ['moll', 1]], progs: [[m_(0), m_(0), M_(8), M_(8)], [m_(0), M_(1), m_(0), M_(8)], [m_(0), m_(0), M_(1), M_(1)]],
+    hr: [[2, 2], [4, 1]], unit: [[2, 3], [4, 1]], forms: [['aaba', 2], ['aaab', 1.5]], d0: 0.15,
+    cells: { t: 3, q: 2.5, q2: 2, r: 1, d: 1.5, o: 1 }, tpl: [['lang', 2], ['hymne', 1]], tplP: 0.4,
+    iv: [1.2, 3, 1.4, 0.6, 0.5, 0.4, 0.3, 0.8], ct: 0.9, contours: { fall: 3, valley: 2, flat: 1 }, span: 10, reg: -3, bLift: 0, gate: 1, slide: 0.4, chrom: 0.2, maxRep: 3,
+    fx: [[2, 0.5, 'end'], [5, 0.15, 'end'], [9, 0.15, 'long']],
+    lead: ['tiefhoover', 'gruftorgel', 'hooverwand', 'glocke', 'kettensaege', 'dunkelpad'], stab: { style: 'halbe', inst: 'detunestab', on: true }, bass: { style: 'offbeat', inst: 'bunkerbass', on: true } }),
+  mood({ id: 'rave', name: 'Oldschool', color: '#34c759', desc: 'Orgel-Hooks, Hoover, Rave-Pianos',
+    deg: { 0: 1.3, 7: 1.15, 3: 1.0, 10: 0.95 }, oscC: 0.3,
+    scales: [['moll', 2], ['dor', 1.5], ['mixo', 0.6]], progs: [[m_(0), M_(10), M_(8), M_(10)], [m_(0), m_(0), M_(10), M_(10)], [m_(0), M_(8), M_(10), m_(0)], [m_(0), m_(5), M_(10), m_(0)]],
+    type: 'riff', hr: [[1, 2], [2, 2]], unit: [[1, 2], [2, 2]], forms: [['abab', 2], ['aaab', 1.5], ['aaba', 1]], d0: 0.55,
+    cells: { e: 2.5, o: 2, os: 2, d: 1.5, es: 1.5, ox: 1, s3b: 1 }, tpl: [['ruf', 2], ['synk', 1.5], ['offbeat', 1]], tplP: 0.45,
+    iv: [1, 2.4, 1.8, 1, 1.2, 0.15, 0.1, 1.1], ct: 0.9, contours: { pendel: 2, wave: 2, arch: 1.5 }, span: 12, reg: 4, bLift: 2, gate: 0.65, chrom: 0.05, maxRep: 3, stepT: 0.45, fx: [[1, 0.1, 'start']],
+    lead: ['rave91', 'ravehorn', 'hoover', 'orgel', 'klavier', 'hooverwand'], stab: { style: 'puls', inst: 'orgelstab', on: true }, bass: { style: 'offbeat', on: true } }),
+  mood({ id: 'hammer', name: 'Hammer', color: '#d1d1d6', desc: 'Ein Ton, voller Druck, keine Gnade',
+    deg: { 0: 1.8, 7: 1.0, 1: 1.0, 3: 0.7 }, oscC: 0.05, temp: 0.6, cw: 0.1,
+    scales: [['phryg', 2], ['moll', 1]], progs: [[m_(0), m_(0), m_(0), m_(0)], [m_(0), m_(0), M_(1), m_(0)], [m_(0), m_(0), M_(8), m_(0)]],
+    type: 'riff', hr: [[1, 1], [2, 2]], unit: [[1, 3], [2, 1]], forms: [['aaaa', 2], ['aaab', 2]], d0: 0.7,
+    cells: { es: 3, s3a: 2, sx: 2, os: 1.5, e: 1.5, s4: 1 }, tpl: [['stoss', 2], ['acid1', 1], ['pedal8', 1.5]], tplP: 0.5,
+    iv: [3.2, 1.6, 0.8, 0.5, 0.8, 0.1, 0.1, 2.2], ct: 0.6, contours: { flat: 3, pendel: 2 }, span: 7, reg: -2, bLift: 0, adapt: 'seq', gate: 0.45, chrom: 0.15, maxRep: 7, maxRun: 3, stepT: 0.5,
+    fx: [[4, 0.08, 'any'], [2, 0.2, 'end']],
+    lead: ['gabba', 'kettensaege', 'ravestabdreck', 'hackbass', 'fmhammer', 'hardbass'], stab: { style: 'offbeat', inst: 'ravestabdreck' }, bass: { style: 'doppel', inst: 'hackbass' } }),
 ];
 export const moodById = (id) => MOODS.find((m) => m.id === id) || MOODS[0];
 const FORMS = { aaba: ['A', 'A~', 'B', 'A$'], abab: ['A', 'B~', 'A', 'B$'], abac: ['A', 'B~', 'A', 'C$'], aaab: ['A', 'A', 'A~', 'B$'], aaaa: ['A', 'A', 'A', 'A$'] };
@@ -252,7 +305,7 @@ function formTokens(id, nU, U) {
 // ---------------------------------------------------------------- Einstellungen einer Melodie
 export function defaultGen(moodId = 'duester', seed = 1) {
   const R = rng(seed * 7717 + 3), P = moodById(moodId);
-  return { v: 1, mood: P.id, rs: newSeed(R), ps: newSeed(R), cs: newSeed(R), fs: newSeed(R), es: newSeed(R), dens: 0, reg: 0, locks: [], chords: null, layer: P.layer.on, stab: P.stab.on, bass: P.bass.on };
+  return { v: 1, mood: P.id, rs: newSeed(R), ps: newSeed(R), cs: newSeed(R), fs: newSeed(R), es: newSeed(R), dens: 0, reg: 0, flip: false, locks: [], chords: null, layer: P.layer.on, stab: P.stab.on, bass: P.bass.on };
 }
 const seedOk = (v, d) => (Number.isFinite(+v) && +v >= 1 ? Math.round(+v) % 1000000007 : d);
 export function cleanGen(g0, bars = 8) {
@@ -261,6 +314,7 @@ export function cleanGen(g0, bars = 8) {
   for (const k of ['rs', 'ps', 'cs', 'fs', 'es']) out[k] = seedOk(g[k], D[k]);
   out.dens = clamp(Math.round(+g.dens || 0), -2, 2);
   out.reg = clamp(Math.round(+g.reg || 0), -2, 2);
+  out.flip = !!g.flip;
   out.locks = [...new Set((Array.isArray(g.locks) ? g.locks : []).map((b) => Math.round(+b)).filter((b) => b >= 0 && b < bars))].sort((a, b) => a - b);
   out.chords = Array.isArray(g.chords) ? g.chords.slice(0, 16).map((c) => (Array.isArray(c) && QUAL[c[1]] ? [mod(Math.round(+c[0] || 0), 12), c[1]] : [0, 'm'])) : null;
   for (const k of ['layer', 'stab', 'bass']) out[k] = g[k] === undefined ? D[k] : !!g[k];
@@ -425,7 +479,7 @@ function solvePhrase(R, slots, P, o, tries = 4) {
   if (!slots.length) return [];
   const cf = CONTOURS[o.contour] || CONTOURS.arch, amp = o.span / 12, ped = o.contour === 'pendel';
   slots.forEach((sl, i) => {
-    sl.tgt = o.center + cf(sl.u, i) * amp;
+    sl.tgt = o.center + (o.flip ? -1 : 1) * cf(sl.u, i) * amp;
     if (ped && i % 2 === 0 && sl.fixed == null && !sl.endSet) { sl.fixed = nearestIn(o.pedal, sl.ctx.ct, 1); sl.ped = true; }
   });
   const oo = { ...o, allCT: P.type === 'ostinato' && String(o.contour).startsWith('arp') };
@@ -465,7 +519,7 @@ function buildLead(d, g, P, ctxs, lockNotes = null) {
   const dens = (P.d0 - 0.5) * 2 + g.dens * 1.1;
   const center = T.tonicOf(d.root) + P.reg + g.reg * 4;
   const th = theory(d, P), tonic = mod(d.root, 12);
-  const base = { ...th, span: P.span, lo: center - Math.round(P.span / 2) - 2, hi: center + Math.round(P.span / 2) + 2 };
+  const base = { ...th, span: P.span, lo: center - Math.round(P.span / 2) - 2, hi: center + Math.round(P.span / 2) + 2, flip: g.flip };
   const contourList = entries(P.contours);
   const motifs = {}, out = [];
   const locked = new Set(lockNotes ? Object.keys(lockNotes).map(Number) : []);
@@ -487,7 +541,7 @@ function buildLead(d, g, P, ctxs, lockNotes = null) {
       const notA = contourList.filter(([c]) => !motifs.A || c !== motifs.A.contour);
       const contour = wpick(Rp, L === 'A' || !notA.length ? contourList : notA);
       const lift = L === 'A' ? 0 : L === 'B' ? P.bLift : P.bLift + 2;
-      o = { ...base, center: center + lift, lo: base.lo + Math.min(lift, 2), hi: base.hi + Math.min(lift, 3), contour, pedal: center + lift + 5 };
+      o = { ...base, center: center + lift, lo: base.lo + Math.min(lift, 2), hi: base.hi + Math.min(lift, 3), contour, pedal: center + lift + (g.flip ? -7 : 5) };
     } else o = M.o;
     // 3) Anschläge; gesperrte Takte werden feste Punkte
     let slots = mkSlots(rh, b0, cx, U).filter((sl) => !locked.has(Math.floor(sl.s / SPB)));
@@ -670,10 +724,13 @@ export const MODS = [
   ['toene', 'Neue Töne', 'Gleicher Rhythmus, andere Tonfolge'], ['rhythmus', 'Neuer Rhythmus', 'Andere Figur, ähnlicher Verlauf'],
   ['akkorde', 'Andere Akkorde', 'Neue Folge, Melodie passt sich an'], ['ende', 'Neues Ende', 'Nur die Phrasen-Enden'],
   ['dichter', 'Dichter', 'Mehr Töne'], ['luftiger', 'Luftiger', 'Weniger Töne, mehr Luft'],
+  ['form', 'Neue Form', 'Andere Abfolge der Teile'], ['umkehren', 'Umkehren', 'Verlauf auf den Kopf: steigt statt fällt'], ['skala', 'Andere Skala', 'Gleiche Stimmung, andere Tonleiter'],
 ];
-/** Ändern mit einem Tipp. what: neu | toene | rhythmus | akkorde | ende | dichter | luftiger | hoeher | tiefer */
+const SKALA_ALT = ['moll', 'phryg', 'harm', 'dor', 'phrdom'];
+/** Ändern mit einem Tipp. what: neu | toene | rhythmus | akkorde | ende | dichter | luftiger | form | umkehren | skala | hoeher | tiefer */
 export function modify(d0, what, seed = 1) {
   const g = cleanGen(d0.gen || defaultGen(), d0.bars), R = rng(seed * 6007 + 13);
+  let d = d0;
   switch (what) {
     case 'neu': for (const k of ['rs', 'ps', 'cs', 'fs', 'es']) g[k] = newSeed(R); break;
     case 'toene': g.ps = newSeed(R); break;
@@ -688,9 +745,17 @@ export function modify(d0, what, seed = 1) {
     case 'luftiger': g.dens = Math.max(-2, g.dens - 1); break;
     case 'hoeher': g.reg = Math.min(2, g.reg + 1); break;
     case 'tiefer': g.reg = Math.max(-2, g.reg - 1); break;
+    case 'form': g.fs = newSeed(R); break;
+    case 'umkehren': g.flip = !g.flip; break;
+    case 'skala': {
+      const P = moodById(g.mood), own = P.scales.map(([id]) => id).filter((id) => id !== d0.scale);
+      const alt = own.length ? own : SKALA_ALT.filter((id) => id !== d0.scale);
+      d = { ...clone(d0), scale: pick(R, alt) };
+      break;
+    }
     default:
   }
-  return generate(d0, g);
+  return generate(d, g);
 }
 /** Begleitung an/aus (Layer, Akkorde, Bass) – die Melodie bleibt */
 export function setPart(d0, part, on) {
@@ -731,7 +796,7 @@ export function rerollBar(d0, b, seed = 1) {
   const center = T.tonicOf(d.root) + P.reg + g.reg * 4, prev = before.length ? before[before.length - 1].m : null;
   const nxt = after.length ? after[0].m : (L.notes[0]?.m ?? null);
   if (nxt != null && slots.length) { slots[slots.length - 1].near = nxt; slots[slots.length - 1].nearW = 0.35; }
-  const o = { ...theory(d, P), span: P.span, center, lo: center - Math.round(P.span / 2) - 2, hi: center + Math.round(P.span / 2) + 2, contour: wpick(R, entries(P.contours)), pedal: center + 5, start: prev };
+  const o = { ...theory(d, P), span: P.span, center, lo: center - Math.round(P.span / 2) - 2, hi: center + Math.round(P.span / 2) + 2, contour: wpick(R, entries(P.contours)), pedal: center + (g.flip ? -7 : 5), start: prev, flip: g.flip };
   const ms = solvePhrase(R, slots, P, o, 5);
   const ns = polish(slots.map((x, i) => ({ s: x.s, l: x.l, m: ms[i], v: 0.8, sl: false, fx: 0, first: i === 0 })), ctxs, P, R);
   T.replaceBars(L, [b], ns.map((n) => T.cleanNote(n, d.bars * SPB)));

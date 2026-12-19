@@ -1,6 +1,6 @@
 // melo.js — Tab „Melo“: Melodie-Generator nach Stimmungen.
-//  Melo (Stimmung wählen, würfeln, Takte sperren, mit einem Tipp ändern) · Editor (Ton für Ton) · Klang (Quellen, Mix) · Live (Szenen, Aufnahme)
-//  Export liegt als Blatt über allem. Logik: melogen.js (Melodien), melotheory.js (Modell), melosynth.js/melorender.js (Klang, im Worker).
+//  Eine Seite mit aufklappbaren Bereichen: Melodie (Stimmung, würfeln, sperren, ändern) · Noten (Ton für Ton) · Klang (Quellen, Mix) · Live (Szenen, Aufnahme).
+//  Mehrere Bereiche dürfen gleichzeitig offen sein – kein Hin und Her. Export und Tonart liegen als Blatt über allem. Logik: melogen.js (Melodien), melotheory.js (Modell), melosynth.js/melorender.js (Klang, im Worker).
 import * as E from './e2s.js';
 import * as T from './melotheory.js';
 import * as MG from './melogen.js';
@@ -16,13 +16,14 @@ import { audioCtx } from './audio.js';
 import { knob, initKnobs, addKnobFormat } from './knob.js';
 import { $, $$, esc, toast, modal, ic } from './ui.js';
 
-const KEY = 'msm.melo', KEEP = 'msm.melo.keep';
-export const STEPS = [
-  { id: 'melo', label: 'Melo' },
-  { id: 'editor', label: 'Editor' },
-  { id: 'klang', label: 'Klang' },
-  { id: 'live', label: 'Live' },
+const KEY = 'msm.melo', KEEP = 'msm.melo.keep', HIST = 'msm.melo.hist';
+export const SECS = [
+  { id: 'melo', label: 'Melodie', short: 'Melo', icon: 'sparkle', color: '#ff9f0a' },
+  { id: 'editor', label: 'Noten', icon: 'pencil', color: '#64d2ff' },
+  { id: 'klang', label: 'Klang', icon: 'sliders', color: '#bf8cff' },
+  { id: 'live', label: 'Live', icon: 'layers', color: '#ff375f' },
 ];
+const SEC_IDS = SECS.map((x) => x.id);
 const PARTS = [['lead', 'Lead'], ['melo', 'Melo'], ['mix', 'Mit Kick']];
 const COL = { lead: '#ff9f0a', konter: '#64d2ff', stab: '#bf8cff', bass: '#ff375f', fx: '#30d158', perc: '#ffd60a', kick: '#8e8e93', melo: '#30d158', mix: '#bf8cff', ton: '#ffd60a' };
 const TOOLS = [['pen', 'Stift', 'pencil'], ['erase', 'Radierer', 'x'], ['slide', 'Slide', 'loop'], ['accent', 'Akzent', 'bolt'], ['fx', 'Pitch-FX', 'sparkle']];
@@ -30,24 +31,28 @@ const LENS = [[1, '1/16'], [2, '1/8'], [3, '1/8.'], [4, '1/4'], [8, '1/2'], [16,
 const FX_SYM = T.FX.map((f) => f[2]);
 const TONAL_FX = FX_TYPES.filter((t) => t.tonal);
 
-const DEF = { v: 4, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, mood: 'duester', tap: 'lock', more: false, flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', rec: [], d: T.defaultDesign() };
+const DEF = { v: 5, open: { melo: true }, dets: {}, hcur: '', part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, mood: 'duester', tap: 'lock', more: false, flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', rec: [], d: T.defaultDesign() };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S };
-if ((S.v | 0) < 4) { S.step = [0, 1, 2, 3, 0][S.step | 0] ?? 0; S.v = 4; delete S.want; delete S.sugg; delete S.autoSnd; }
+if ((S.v | 0) < 4) { S.step = [0, 1, 2, 3, 0][S.step | 0] ?? 0; delete S.want; delete S.sugg; delete S.autoSnd; }
+if ((S.v | 0) < 5) { S.open = { melo: true, [SEC_IDS[S.step | 0] || 'melo']: true }; delete S.step; S.v = 5; }
+S.open = Object.fromEntries(SEC_IDS.map((id) => [id, !!S.open?.[id]]));
+if (!S.dets || typeof S.dets !== 'object') S.dets = {};
 if (!['lock', 'roll', 'edit'].includes(S.tap)) S.tap = 'lock';
 S.d = T.sanitize(migrate(S.d), M.PRESET_IDS);
-S.step = Math.max(0, Math.min(STEPS.length - 1, S.step | 0));
 S.bar = Math.max(0, Math.min(S.d.bars - 1, S.bar | 0));
 if (!T.ROLE_IDS.includes(S.trk)) S.trk = 'lead';
 if (!Array.isArray(S.flow)) S.flow = LS.DEFAULT_FLOW.slice();
 S.flow = S.flow.filter((id) => LS.SCENES.some((x) => x.id === id)).slice(0, 24);
 S.rec = (Array.isArray(S.rec) ? S.rec : []).filter((g) => g && LS.SCENES.some((x) => x.id === g.id) && g.bars > 0).slice(0, 400);
 let keep = load(KEEP, []).filter((k) => k && k.d);
+let hist = load(HIST, []).filter((h) => h && h.d && h.id).slice(0, 10);
 let R = null, gen = 0, timer = 0, raf = 0, switchTab = () => {}, shown = false, wantPlay = false;
 let undo = [], redo = [], lastSnap = JSON.stringify(S.d);
 
 function load(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* voll */ } }
+function saveHist() { try { localStorage.setItem(HIST, JSON.stringify(hist)); } catch (e) { hist = hist.slice(0, 4); } }
 function saveKeep() { try { localStorage.setItem(KEEP, JSON.stringify(keep)); } catch (e) { /* voll */ } }
 const kickDesign = () => { try { return JSON.parse(localStorage.getItem('msm.kick'))?.d || null; } catch (e) { return null; } };
 /** Alte Melo-Builder-Projekte (eine Lead-Spur) ins Spur-Modell übernehmen */
@@ -155,20 +160,36 @@ const keyLabel = () => `${T.NOTE_NAMES[S.d.root]} ${scaleOf().short || scaleOf()
 // ---------------------------------------------------------------- Melodie bauen
 const mood = () => MG.moodById(S.d.gen?.mood || S.mood);
 function applyD(d, play = true) { setD(d); if (play) wantPlay = true; commit(); }
+/** Verlauf: die letzten Würfe als Mini-Vorschau – ein Tipp holt einen zurück */
+function pushHist() {
+  const d = S.d;
+  if (!d.gen || !d.tracks.lead.notes.length) return;
+  const sig = JSON.stringify(d.tracks.lead.notes);
+  hist = hist.filter((h) => JSON.stringify(h.d.tracks.lead.notes) !== sig);
+  const id = Math.random().toString(36).slice(2, 9);
+  hist.unshift({ id, mood: d.gen.mood, d: JSON.parse(JSON.stringify(d)) });
+  hist = hist.slice(0, 10); S.hcur = id; saveHist();
+}
+function genD(d) { setD(d); pushHist(); wantPlay = true; commit(); }
 function doMood(id) {
+  if (id === 'zufall') {
+    const pool = MG.MOODS.filter((m) => m.id !== S.d.gen?.mood);
+    id = pool[Math.floor(Math.random() * pool.length)].id;
+    toast(MG.moodById(id).name, 800);
+  }
   S.mood = id;
-  applyD(S.d.gen?.mood === id ? MG.modify(S.d, 'neu', S.seed++) : MG.applyMood(S.d, id, S.seed++));
+  genD(S.d.gen?.mood === id ? MG.modify(S.d, 'neu', S.seed++) : MG.applyMood(S.d, id, S.seed++));
 }
 const MOD_LBL = { neu: 'Neue Melodie', hoeher: 'Höher', tiefer: 'Tiefer' };
 function doMod(what) {
   if (!S.d.gen) return doMood(S.mood);
-  applyD(MG.modify(S.d, what, S.seed++));
+  genD(MG.modify(S.d, what, S.seed++));
   toast(MOD_LBL[what] || MG.MODS.find((x) => x[0] === what)?.[1] || '', 700);
 }
 /** Takt in der Melodie-Ansicht angetippt */
 function barAction(b) {
   const D = S.d;
-  if (S.tap === 'edit') { S.bar = b; S.step = 1; S.trk = 'lead'; save(); return view(); }
+  if (S.tap === 'edit') { S.bar = b; S.trk = 'lead'; return openSec('editor'); }
   if (!D.gen) return toast('Erst eine Stimmung wählen', 900);
   if (S.tap === 'roll') { applyD(MG.rerollBar(D, b, S.seed++)); return toast(`Takt ${b + 1} neu – und gesperrt`, 1000); }
   const was = D.gen.locks.includes(b);
@@ -179,7 +200,7 @@ function barAction(b) {
 // ---------------------------------------------------------------- Bausteine
 const chips = (attr, list, cur, cls = '') => `<div class="fx-chips ${cls}">${list.map(([v, l, st]) => `<button class="fx-chip${String(v) === String(cur) ? ' on' : ''}" ${attr}="${v}"${st ? ` style="${st}"` : ''}>${l}</button>`).join('')}</div>`;
 const card = (title, inner, cls = '') => `<div class="kb-card ${cls}">${title ? `<h3>${title}</h3>` : ''}${inner}</div>`;
-const det = (title, inner, cls = '') => `<details class="kb-card ml-det ${cls}"><summary>${title}</summary>${inner}</details>`;
+const det = (title, inner, key, cls = '') => `<details class="kb-card ml-det ${cls}" data-det="${key}"${S.dets[key] ? ' open' : ''}><summary>${title}</summary>${inner}</details>`;
 const seg = (attr, list, cur) => `<div class="seg seg-full">${list.map(([v, l]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" ${attr}="${v}">${l}</button>`).join('')}</div>`;
 function trackChips() {
   return `<div class="mk-tracks">${T.ROLES.map((r) => { const t = S.d.tracks[r.id]; return `<button class="mk-trk${S.trk === r.id ? ' on' : ''}${t.on ? '' : ' off'}" data-trk="${r.id}" style="--c:${r.color}"><b>${esc(r.name)}</b><small>${t.on ? t.notes.length + ' Töne' : 'aus'}${t.mute ? ' · M' : ''}${t.solo ? ' · S' : ''}</small></button>`; }).join('')}</div>`;
@@ -190,12 +211,26 @@ const srcName = (t) => (t.src.type === 'synth' ? M.presetById(t.src.inst).name :
 const SWINGS = [[0, 'Gerade'], [0.08, 'Leicht'], [0.16, 'Mittel'], [0.25, 'Stark']];
 const PUMPS = [[0, 'Aus'], [0.35, 'Leicht'], [0.6, 'Mittel'], [0.85, 'Hart']];
 const nearest = (list, v) => list.reduce((a, x) => (Math.abs(x[0] - (v || 0)) < Math.abs(a[0] - (v || 0)) ? x : a))[0];
-const MOD_IC = { toene: 'note', rhythmus: 'wave', akkorde: 'layers', ende: 'target', dichter: 'plus', luftiger: 'minus' };
+const MOD_IC = { toene: 'note', rhythmus: 'wave', akkorde: 'layers', ende: 'target', dichter: 'plus', luftiger: 'minus', form: 'grid', umkehren: 'sort', skala: 'key' };
 const keepBlock = () => `<div class="rf-row"><small>Meine Patterns</small><button class="btn small" data-act="keep">${ic('heart')}Aktuelles merken</button></div>
   ${keep.length ? `<div class="kb-keep">${keep.map((k) => `<div class="kb-keep-row"><button class="kb-keep-load" data-load="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.d.gen ? MG.moodById(k.d.gen.mood).name : 'Von Hand')} · ${k.d.bpm} BPM · ${esc(T.NOTE_NAMES[k.d.root] || '')} ${esc(T.scaleById(k.d.scale).name)} · ${k.d.bars} T.</small></button><button class="icon-btn" data-del="${k.id}" aria-label="Löschen">${ic('trash')}</button></div>`).join('')}</div>` : ''}`;
+const histBlock = () => (hist.length > 1 ? `<div class="mg-hist"><small>Verlauf</small><div class="mg-hrow">${hist.map((h, i) => `<button class="mg-hbtn${h.id === S.hcur ? ' on' : ''}" data-hist="${h.id}" style="--c:${MG.moodById(h.mood).color}" aria-label="Wurf ${i + 1}: ${esc(MG.moodById(h.mood).name)}"><canvas data-hc="${h.id}"></canvas></button>`).join('')}</div></div>` : '');
+function drawHist() {
+  for (const cv of $$('#mlPage canvas[data-hc]')) {
+    const h = hist.find((x) => x.id === cv.dataset.hc), c = h && prepCanvas(cv);
+    if (!c) continue;
+    const { g, w, h: H } = c, ns = h.d.tracks.lead.notes, L = h.d.bars * T.SPB;
+    g.clearRect(0, 0, w, H);
+    let lo = 200, hi = 0;
+    for (const n of ns) { lo = Math.min(lo, n.m); hi = Math.max(hi, n.m); }
+    if (hi - lo < 8) { const m = (hi + lo) / 2; lo = m - 4; hi = m + 4; }
+    g.fillStyle = MG.moodById(h.mood).color;
+    for (const n of ns) g.fillRect(3 + (n.s / L) * (w - 6), 3 + (1 - (n.m - lo) / (hi - lo)) * (H - 8), Math.max(1.5, (n.l / L) * (w - 6) - 0.5), 2);
+  }
+}
 function pageMelo() {
   const D = S.d, g = D.gen, P = mood();
-  const moods = `<div class="mg-moods">${MG.MOODS.map((m) => `<button class="mg-mood${g?.mood === m.id ? ' on' : ''}" data-mood="${m.id}" style="--c:${m.color}"><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>`;
+  const moods = `<div class="mg-moods"><button class="mg-mood mg-zufall" data-mood="zufall" style="--c:#ffffff"><b>${ic('sparkle')} Zufall</b><small>Überrasch mich – irgendeine Stimmung</small></button>${MG.MOODS.map((m) => `<button class="mg-mood${g?.mood === m.id ? ' on' : ''}" data-mood="${m.id}" style="--c:${m.color}"><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>`;
   const chordsTxt = MG.chordNames(D).filter((c, i, a) => !i || c !== a[i - 1]).slice(0, 8).join(' – ');
   const info = g ? `<div class="mg-info"><b style="color:${P.color}">${esc(P.name)}</b><span>${esc(chordsTxt)}${g.form ? ' · ' + esc(MG.FORM_NAMES[g.form] || '') : ''}</span></div>`
     : '<div class="mg-info"><b>Stimmung wählen</b><span>Antippen baut sofort eine Melodie</span></div>';
@@ -204,6 +239,7 @@ function pageMelo() {
     <div class="mg-tapl"><small>Takt antippen:</small>${seg('data-tap', [['lock', 'Sperren'], ['roll', 'Würfeln'], ['edit', 'Bearbeiten']], S.tap)}</div></div>`;
   const mods = `<button class="btn primary large kb-wide mg-new" data-mod="neu">${ic('sparkle')}<span>Neue Melodie</span></button>
     <div class="mg-mods">${MG.MODS.map(([id, l]) => `<button class="mg-mod" data-mod="${id}">${ic(MOD_IC[id])}<span>${esc(l)}</span></button>`).join('')}</div>
+    ${histBlock()}
     ${g?.locks.length ? `<p class="fx-hint mg-lockhint">${g.locks.length} ${g.locks.length === 1 ? 'Takt bleibt' : 'Takte bleiben'} beim Würfeln, wie ${g.locks.length === 1 ? 'er ist' : 'sie sind'}.</p>` : ''}`;
   const lead = D.tracks.lead, cur = lead.src.type === 'synth' ? lead.src.inst : '';
   const list = P.lead.includes(cur) || !cur ? P.lead : [cur, ...P.lead.slice(0, 5)];
@@ -295,13 +331,13 @@ function pageEditor() {
       <button class="ml-tbtn" data-ai="bar"${D.gen ? '' : ' disabled'}>${ic('sparkle')}<span>Neu würfeln</span></button>
       <button class="ml-tbtn" data-ai="copy"${S.bar ? '' : ' disabled'}>${ic('copy')}<span>Wie Takt 1</span></button>
       <button class="ml-tbtn${D.gen?.locks.includes(S.bar) ? ' hot' : ''}" data-ai="lock"${D.gen ? '' : ' disabled'}>${ic('key')}<span>${D.gen?.locks.includes(S.bar) ? 'Entsperren' : 'Sperren'}</span></button></div>
-    <p class="fx-hint">Von Hand gebaute Takte sperren – dann bleiben sie, wenn du auf der Melo-Seite würfelst.</p>`)}
+    <p class="fx-hint">Von Hand gebaute Takte sperren – dann bleiben sie, wenn du oben bei „Melodie“ würfelst.</p>`)}
   ${det('Bearbeiten', `${chips('data-scope', [['bar', `Nur Takt ${S.bar + 1}`], ['all', 'Alle Takte']], S.scope, 'kb-center')}
     <div class="ml-grid">${T.EDITS.map(([id, l]) => `<button class="ml-tbtn" data-edit="${id}"><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="ml-grid ml-grid3">${T.PB_PRESETS.map((p) => `<button class="ml-tbtn" data-pbp="${p.id}">${ic('sliders')}<span>${esc(p.name)}</span></button>`).join('')}<button class="ml-tbtn" data-pbp="clear">${ic('minus')}<span>Pitch gerade</span></button></div>
-    <button class="btn small danger-text" data-edit="clear">${ic('trash')}${S.scope === 'all' ? `${esc(r.name)} leeren` : `Takt ${S.bar + 1} leeren`}</button>`)}
+    <button class="btn small danger-text" data-edit="clear">${ic('trash')}${S.scope === 'all' ? `${esc(r.name)} leeren` : `Takt ${S.bar + 1} leeren`}</button>`, 'edit')}
   ${det('Kick-Muster', `<div class="ml-kpats">${T.KICK_PATS.map((k) => `<button class="ml-kpat" data-kpat="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.desc)}</small><canvas data-kpre="${k.id}"></canvas></button>`).join('')}</div>
-    <p class="fx-hint">Gilt für ${S.scope === 'all' ? 'alle Takte' : `Takt ${S.bar + 1}`}. „Halb-halb“ ist das halbe Pattern: vorne Kick, hinten Melo.</p>`)}`;
+    <p class="fx-hint">Gilt für ${S.scope === 'all' ? 'alle Takte' : `Takt ${S.bar + 1}`}. „Halb-halb“ ist das halbe Pattern: vorne Kick, hinten Melo.</p>`, 'kick')}`;
 }
 function prepCanvas(cv, cssH) {
   const dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -783,7 +819,7 @@ function flowPcm(key = 'mix') {
 }
 const fmtTime = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
 function pageLive() {
-  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) return card('', `<p class="fx-hint">Erst eine Melodie bauen – dann zerlege ich sie in Szenen.</p><button class="btn primary" data-go="0">${ic('chev-l')}Zum Riff</button>`);
+  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) return card('', `<p class="fx-hint">Erst eine Melodie bauen – dann zerlege ich sie in Szenen.</p><button class="btn primary" data-jump="melo">${ic('up')}Zur Melodie</button>`);
   liveScenes();
   const secs = LS.flowSeconds(S.d, S.flow);
   return `<div class="kb-card ls-deck">
@@ -876,38 +912,76 @@ function renderHead() {
     <button class="lcd lcd-btn kb-undo" data-act="undo" aria-label="Rückgängig"${undo.length ? '' : ' disabled'}><small>Zurück</small><b>↶</b></button>
     <button class="lcd lcd-btn ml-exp" data-sheet="export"><small>Export</small><b>${ic('download')}</b></button>`;
 }
+const isOpen = (id) => !!S.open[id];
+/** Kurzinfo im Kopf eines Bereichs – auch zugeklappt sieht man, was drin ist */
+function secSum(id) {
+  const D = S.d;
+  if (id === 'melo') return D.gen ? `${mood().name} · ${MG.chordNames(D).filter((c, i, a) => !i || c !== a[i - 1]).slice(0, 4).join(' – ')}${D.gen.locks.length ? ` · ${D.gen.locks.length} gesperrt` : ''}` : 'Stimmung wählen';
+  if (id === 'editor') return `${role().name} · Takt ${S.bar + 1} · ${TOOLS.find((x) => x[0] === S.tool)?.[1] || ''}`;
+  if (id === 'klang') return `${srcName(D.tracks.lead)} · ${T.ROLE_IDS.filter((r) => D.tracks[r].on && D.tracks[r].notes.length).length} Spuren${D.kick.on ? ' + Kick' : ''}`;
+  return `${S.flow.length} Blöcke · ${fmtTime(LS.flowSeconds(D, S.flow))}${S.rec.length ? ` · Aufnahme ${recBars()} T.` : ''}`;
+}
+function secHead(x) {
+  const on = isOpen(x.id);
+  return `<button class="ml-sechead" data-sec="${x.id}" aria-expanded="${on}"><span class="ml-secic">${ic(x.icon)}</span><span class="ml-sect"><b>${x.label}</b><small>${esc(secSum(x.id))}</small></span><span class="ml-secchev">${ic('chev-r')}</span></button>`;
+}
+function section(x) {
+  const on = isOpen(x.id);
+  return `<section class="ml-sec${on ? ' open' : ''}" id="sec-${x.id}" style="--c:${x.color}">${secHead(x)}${on ? `<div class="ml-secbody">${PAGES[x.id]()}</div>` : ''}</section>`;
+}
+function renderSec(id) {
+  const el = $('#sec-' + id), x = SECS.find((y) => y.id === id);
+  if (el && x) el.outerHTML = section(x);
+}
 function renderSteps() {
-  $('#mlSteps').innerHTML = STEPS.map((s, i) => `<button class="${i === S.step ? 'on' : ''}" data-go="${i}">${esc(s.label)}</button>`).join('');
+  $('#mlSteps').innerHTML = SECS.map((x) => `<button class="ml-jbtn${isOpen(x.id) ? ' on' : ''}" data-jump="${x.id}" style="--c:${x.color}">${ic(x.icon)}<span>${x.short || x.label}</span></button>`).join('');
 }
 function view() {
   if (!$('#mlHead')) return;
   renderHead(); renderSteps();
-  const s = STEPS[S.step];
-  $('#tab-melo').classList.toggle('ml-edit', s.id === 'editor');
-  $('#mlPage').innerHTML = PAGES[s.id]();
+  $('#mlPage').innerHTML = SECS.map(section).join('');
   renderPlayer();
   afterRender();
   drawPage();
   if (sheet) renderSheet();
 }
 function drawPage() {
-  const id = STEPS[S.step].id;
-  if (id === 'editor') { roll.layout(); drawMini(); klane.draw(); vlane.draw(); pblane.draw(); drawKickPreviews(); }
-  if (id === 'melo') drawMel();
-  if (id === 'live') { drawPads(); renderScenes(); if (LP.src) liveTick(); }
+  if (isOpen('editor')) { roll.layout(); drawMini(); klane.draw(); vlane.draw(); pblane.draw(); drawKickPreviews(); }
+  if (isOpen('melo')) { drawMel(); drawHist(); }
+  if (isOpen('live')) { drawPads(); renderScenes(); if (LP.src) liveTick(); }
 }
-/** Nach kleinen Änderungen: nur Zeichnungen und Kopf auffrischen, Seite bleibt (Scroll-Position, Eingaben) */
+/** Nach kleinen Änderungen: der Noten-Bereich bleibt stehen (Scroll-Position, Eingaben), die anderen Bereiche werden aufgefrischt */
 function refreshPage() {
   renderHead();
-  const id = STEPS[S.step].id;
-  if (id === 'editor') {
-    drawPage();
-    const u = $('#mlPage [data-act="undo"]'), r = $('#mlPage [data-act="redo"]');
+  for (const x of SECS) {
+    if (x.id !== 'editor' || !isOpen('editor')) { renderSec(x.id); continue; }
+    const h = $('#sec-editor .ml-sechead'); if (h) h.outerHTML = secHead(x);
+    const u = $('#sec-editor [data-act="undo"]'), r = $('#sec-editor [data-act="redo"]');
     if (u) u.disabled = !undo.length;
     if (r) r.disabled = !redo.length;
-    const tc = $('#mlPage .mk-tracks'); if (tc) tc.outerHTML = trackChips();
-  } else view();
+    for (const tc of $$('#mlPage .mk-tracks')) tc.outerHTML = trackChips();
+  }
+  drawPage();
   afterRender(); renderPlayer();
+}
+/** Bereich öffnen (falls zu) und hinscrollen – unter den klebenden Player */
+function openSec(id, scroll = true) {
+  if (!SEC_IDS.includes(id)) return;
+  S.open[id] = true; save(); view();
+  if (!scroll) return;
+  requestAnimationFrame(() => {
+    const el = $('#sec-' + id), pl = $('#tab-melo .ml-player');
+    if (!el) return;
+    const off = pl ? (parseFloat(window.getComputedStyle(pl).top) || 0) + pl.offsetHeight + 8 : 90;
+    window.scrollTo({ top: Math.max(0, el.getBoundingClientRect().top + window.scrollY - off), behavior: 'smooth' });
+  });
+}
+function toggleSec(id) {
+  if (!SEC_IDS.includes(id)) return;
+  S.open[id] = !S.open[id]; save();
+  renderSec(id); renderSteps();
+  if (S.open[id]) { drawPage(); renderPlayer(); }
+  else if (id === 'live' && LP.src) lpStop();
 }
 function renderPlayer() {
   $('#mlParts').innerHTML = PARTS.map(([k, l]) => `<button class="${S.part === k ? 'on' : ''}" data-part="${k}">${l}</button>`).join('');
@@ -929,9 +1003,10 @@ function tick() {
   cancelAnimationFrame(raf);
   const loop = () => {
     drawPlayer();
-    const id = STEPS[S.step].id;
-    if (id === 'editor') { roll.draw(); drawMini(); } else if (id === 'melo') drawMel();
-    if (playingKey()?.startsWith('ml:')) raf = requestAnimationFrame(loop); else { renderPlayer(); drawPlayer(); if (id === 'editor') roll.draw(); else if (id === 'melo') drawMel(); }
+    const ed = isOpen('editor'), me = isOpen('melo');
+    if (ed) { roll.draw(); drawMini(); }
+    if (me) drawMel();
+    if (playingKey()?.startsWith('ml:')) raf = requestAnimationFrame(loop); else { renderPlayer(); drawPlayer(); if (ed) roll.draw(); if (me) drawMel(); }
   };
   raf = requestAnimationFrame(loop);
 }
@@ -969,12 +1044,6 @@ function midiExport() {
 }
 
 // ---------------------------------------------------------------- Ereignisse
-function go(i) {
-  i = +i;
-  if (!(i >= 0 && i < STEPS.length)) return;
-  S.step = i; save(); view();
-  $('#tab-melo').scrollIntoView({ block: 'start' });
-}
 function setBpm(v) { S.d.bpm = Math.max(120, Math.min(230, Math.round(+v) || 190)); }
 const scopeBars = () => (S.scope === 'all' ? [...Array(S.d.bars).keys()] : [S.bar]);
 function setSrc(type) {
@@ -990,9 +1059,11 @@ async function onClick(e) {
   if (!b || b.disabled) return;
   if (b.type === 'submit' && b.closest('form')) return;
   const d = b.dataset, D = S.d;
-  if (d.go != null) return go(d.go);
+  if (d.sec) return toggleSec(d.sec);
+  if (d.jump) return openSec(d.jump);
   if (d.sheet) return openSheet(d.sheet);
   if (d.mood) return doMood(d.mood);
+  if (d.hist) { const h = hist.find((x) => x.id === d.hist); if (!h) return; S.hcur = h.id; setD(JSON.parse(JSON.stringify(h.d))); wantPlay = true; return commit(); }
   if (d.mod) return doMod(d.mod);
   if (d.tap) { S.tap = d.tap; save(); for (const x of $$('[data-tap]')) x.classList.toggle('on', x === b); return; }
   if (d.part) { const was = playingKey()?.startsWith('ml:'); S.part = d.part; save(); if (was) playPart(d.part); renderPlayer(); afterRender(); return; }
@@ -1021,7 +1092,7 @@ async function onClick(e) {
   if (d.quant) { S.quant = d.quant; save(); for (const x of $$('[data-quant]')) x.classList.toggle('on', x === b); return; }
   if (d.flowdel != null) { S.flow.splice(+d.flowdel, 1); save(); return view(); }
   if (d.flowadd) { if (S.flow.length < 24) S.flow.push(d.flowadd); save(); return view(); }
-  if (d.gobar != null) { S.bar = +d.gobar; S.step = 1; save(); return view(); }
+  if (d.gobar != null) { S.bar = +d.gobar; return openSec('editor'); }
   if (d.trk) { S.trk = d.trk; save(); return view(); }
   if (d.tool) { S.tool = d.tool; save(); return view(); }
   if (d.len) { S.len = +d.len; save(); for (const x of $$('[data-len]')) x.classList.toggle('on', x === b); return; }
@@ -1083,7 +1154,7 @@ async function onClick(e) {
       return;
     }
     case 'sheetclose': return closeSheet();
-    case 'allsnd': S.trk = 'lead'; S.icat = ''; S.step = 2; save(); return view();
+    case 'allsnd': S.trk = 'lead'; S.icat = ''; return openSec('klang');
     case 'rows': S.rows = S.rows === 'chrom' ? 'scale' : 'chrom'; save(); return view();
     case 'mute': trk().mute = !trk().mute; return commit();
     case 'solo': trk().solo = !trk().solo; return commit();
@@ -1131,8 +1202,8 @@ export function initMelo(opts = {}) {
         <canvas class="fx-mix kb-wave" id="mlWave" aria-label="Wellenform"></canvas>
         <small id="mlInfo">Wird berechnet …</small>
       </div>
+      <nav class="ml-jump" id="mlSteps" aria-label="Bereiche"></nav>
     </div>
-    <div class="seg seg-full ml-tabs" id="mlSteps"></div>
     <div class="kb-page" id="mlPage"></div>
     <div class="modal-backdrop ml-sheet" id="mlSheet" hidden><div class="modal" role="dialog" aria-modal="true"><div class="grabber"></div>
       <div id="mlSheetBody"></div></div></div>`;
@@ -1152,7 +1223,10 @@ export function initMelo(opts = {}) {
   const end = (e) => { if (roll.drag) roll.up(e); if (klane.drag) klane.up(); if (pblane.drag) pblane.up(); if (vlane.drag) vlane.up(); };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
-  el.addEventListener('toggle', (e) => { if (e.target.classList?.contains('mg-more')) { S.more = e.target.open; save(); } }, true);
+  el.addEventListener('toggle', (e) => {
+    if (e.target.classList?.contains('mg-more')) { S.more = e.target.open; save(); }
+    const k = e.target.dataset?.det; if (k) { S.dets[k] = e.target.open; save(); if (e.target.open) drawPage(); }
+  }, true);
   initKnobs(el);
   window.addEventListener('resize', () => { if (shown) drawPage(); });
   view();

@@ -88,14 +88,16 @@ Eigener Tab für Hardtekk-Kicks: **Top-Kick** (Anschlag) und **Kickbass** werden
 
 Eigener Tab für Hardtekk-Melodien nach Stimmung. Alles wird auf dem Gerät berechnet, ohne KI-Dienst.
 
-- **11 Stimmungen:** Düster, Böse, Hymne, Melancholie, Hypnose, Wahnsinn, Horror, Treibend, Euphorie, Acid, Mystisch. Jede bringt eigene Tonleitern, Akkordfolgen, Formen, Rhythmen, Lieblings-Stufen, Intervalle, Verzierungen und passende Klänge mit
+- **18 Stimmungen:** Düster, Böse, Hymne, Melancholie, Hypnose, Wahnsinn, Horror, Treibend, Euphorie, Acid, Mystisch, Ritual, Nachtfahrt, Gänsehaut, Alarm, Endzeit, Oldschool, Hammer – dazu „Zufall“. Jede bringt eigene Tonleitern, Akkordfolgen, Formen, Rhythmen, Lieblings-Stufen, Intervalle, Verzierungen und passende Klänge mit
 - **Wie eine Melodie entsteht:** Akkordfolge → Form (A A′ B A, Frage – Antwort, A B A C …) → Motiv-Rhythmus → Tonhöhen. Die Tonhöhen werden nicht Ton für Ton gewürfelt: Jede mögliche Linie bekommt Kosten (Akkordtöne auf den Schlägen, Lieblings-Stufen der Stimmung, Verlauf der Phrase, Sprünge, die aufgefangen werden, Tonwiederholungen, Leitton, Pendeln) und eine Strahlsuche findet die günstigste Linie über die ganze Phrase. Kehrt ein Motiv auf anderen Akkorden zurück, behält es seine Form und passt sich an. Offene Phrasen enden auf einem Akkordton, die letzte auf dem Grundton
-- **Ein Bildschirm:** Stimmung antippen → fertige Melodie mit Begleitung. Ändern mit einem Tipp: Neue Melodie, Neue Töne, Neuer Rhythmus, Andere Akkorde, Neues Ende, Dichter, Luftiger
-- **Takte sperren:** Takt in der Melodie antippen sperrt ihn – er bleibt bei allen Änderungen, und die neue Linie schließt sauber an ihn an. Im Modus „Würfeln“ wird nur dieser eine Takt neu gebaut (passend zu den Nachbarn), im Modus „Bearbeiten“ geht er im Editor auf
+- **Alles auf einer Seite:** keine Schritte mehr. Die Bereiche Melodie, Noten, Klang und Live liegen untereinander und klappen auf und zu – mehrere gleichzeitig. Die Sprungleiste im Player springt zu jedem Bereich und öffnet ihn; welche offen sind, merkt sich die App
+- **Ändern mit einem Tipp:** Neue Melodie, Neue Töne, Neuer Rhythmus, Andere Akkorde, Neues Ende, Dichter, Luftiger, Neue Form, Umkehren (Verlauf gespiegelt: steigt statt fällt), Andere Skala
+- **Verlauf:** die letzten 10 Würfe als Mini-Vorschau – ein Tipp holt einen früheren zurück
+- **Takte sperren:** Takt in der Melodie antippen sperrt ihn – er bleibt bei allen Änderungen, und die neue Linie schließt sauber an ihn an. Im Modus „Würfeln“ wird nur dieser eine Takt neu gebaut (passend zu den Nachbarn), im Modus „Bearbeiten“ geht er im Noten-Bereich auf
 - **Klang & Begleitung:** Lead-Klänge der Stimmung als Chips (oder alle), Layer, Akkorde, Bass und Kick ein/aus. Unter „Mehr Optionen“: Länge (1–16 Takte), Lage, Groove (Swing, auch im MIDI), Pumpen (Sidechain auf die Kick – direkt in die Loops gerechnet, weil die Electribe kein Sidechain hat), Meine Patterns
 - **Editor:** 6 Spuren mit Raster, Kick-Streifen, Velocity, Pitch-Kurve (±24 Halbtöne, 10 Vorlagen), 20 Bearbeitungen; pro Takt Neu würfeln, Wie Takt 1, Sperren
 - **Live-Set:** das Riff in 7 Szenen zerlegt wie bei einem Live-Act – Intro, Riff, Druck, Halbes Pattern, Break, Eskalation, Absturz. Pads antippen, die Szene wechselt auf dem nächsten Takt oder am Pattern-Ende. Aus den Szenen ein **Ablauf** für einen ganzen Track (anhören, WAV, MIDI); Szenen einzeln in die `.all` (mit oder ohne Kick). **Aufnahme:** mit den Pads live spielen, daraus wird der Track (anhören, WAV, MIDI) – auch Wechsel mitten im Pattern
-- **Klang:** pro Spur Synth (92 Klänge), FX-Ton aus dem FX-Generator, Top-Kick aus dem Kick-Builder oder ein Sample aus der Bibliothek
+- **Klang:** pro Spur Synth (109 Klänge, neu u. a. gezupfte Saiten, Flöten, Hörner, Hoover-Wand, Heuler, Kristall-Arp, Gruft-Orgel), FX-Ton aus dem FX-Generator, Top-Kick aus dem Kick-Builder oder ein Sample aus der Bibliothek
 - **Export:** jede Spur, Melo und Mix als nahtlose Loops in die `.all` (Kategorie Phrase) oder als WAV, Einzelton, MIDI (eine Spur pro Stimme, Pitchbend, Kick auf Kanal 10); „Meine Patterns“
 
 ## Benutzung

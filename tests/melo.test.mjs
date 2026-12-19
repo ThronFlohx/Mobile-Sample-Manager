@@ -370,11 +370,33 @@ for (const p of plain) {
   let d = MG.toggleLock(h1, 2);
   assert.deepEqual(d.gen.locks, [2]);
   const kept = barJ(d, 2), keptStab = barJ(d, 2, 'stab');
-  for (const w of ['neu', 'toene', 'rhythmus', 'akkorde', 'ende', 'dichter', 'luftiger', 'hoeher', 'tiefer']) {
+  for (const w of [...MG.MODS.map((m) => m[0]), 'neu', 'hoeher', 'tiefer']) {
     const x = MG.modify(d, w, 9);
     assert.equal(barJ(x, 2), kept, `Sperre Lead bei ${w}`);
     assert.equal(barJ(x, 2, 'stab'), keptStab, `Sperre Akkorde bei ${w}`);
     validNotes(x, `modify ${w}`);
+  }
+  // Umkehren: Verlauf gespiegelt, zweimal umkehren ergibt wieder das Original
+  {
+    const u1 = MG.modify(h1, 'umkehren', 3), u2 = MG.modify(u1, 'umkehren', 4);
+    assert.ok(u1.gen.flip && !u2.gen.flip);
+    assert.notDeepEqual(u1.tracks.lead.notes, h1.tracks.lead.notes, 'Umkehren ändert die Melodie');
+    assert.deepEqual(u2.tracks.lead.notes, h1.tracks.lead.notes, 'zweimal Umkehren = Original');
+    let fall = 0, rise = 0;
+    for (let s = 1; s <= 12; s++) {
+      const a = MG.applyMood(T.sanitize({ bars: 8 }), 'duester', s), b = MG.modify(a, 'umkehren', s);
+      const slope = (x) => { const ns = x.tracks.lead.notes, h = ns.length >> 1; return ns.slice(h).reduce((q, n) => q + n.m, 0) / (ns.length - h) - ns.slice(0, h).reduce((q, n) => q + n.m, 0) / h; };
+      fall += slope(a); rise += slope(b);
+    }
+    assert.ok(rise > fall, `Umkehren dreht den Verlauf (${fall.toFixed(1)} → ${rise.toFixed(1)})`);
+    // Andere Skala: eine andere Tonleiter, alle Töne gültig
+    const sk = MG.modify(h1, 'skala', 2);
+    assert.notEqual(sk.scale, h1.scale);
+    validNotes(sk, 'skala');
+    // Neue Form: anderer Form-Seed, Akkorde bleiben
+    const fo = MG.modify(h1, 'form', 2);
+    assert.notEqual(fo.gen.fs, h1.gen.fs);
+    assert.deepEqual(fo.gen.chords, h1.gen.chords);
   }
   // Anschluss an gesperrte Takte: kein Sprung über eine Oktave an der Grenze
   for (let s = 1; s <= 8; s++) {

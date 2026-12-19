@@ -1,5 +1,5 @@
 // melosynth.js — Klangerzeuger des Melo-Builders: Leads, Screeches, Hoover, Acid, Quäker, Industrial, Stabs, Bässe, dunkle Flächen und Perc.
-// Engines: Analog (PolyBLEP, Supersaw, Zustandsvariablen-Filter), FM, gezupfte Saite (Karplus-Strong), Additiv, Formant, Atem.
+// Engines: Analog (PolyBLEP, Supersaw, Zustandsvariablen-Filter), FM, gezupfte Saite (Karplus-Strong), Additiv, Formant, Atem (Flöten).
 // Pro Note: Anschlag, Slide und 9 Tonhöhen-Effekte, dazu eine freie Pitch-Kurve. Danach Verzerrer, Bitcrusher, Chorus, Echo, Hall.
 // Dazu ein Sampler: FX-Töne, die Kick-Top oder ein Sample aus der Bibliothek spielen die Noten – gepitcht statt gesynthet.
 // Gerendert wird als nahtloser Loop: Ausklang, Echo und Hall laufen über das Ende auf den Anfang. Plus Führungs-Kick und Mix.
@@ -11,7 +11,7 @@ const hzOf = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
 export const CATS = [
   ['lead', 'Leads & Screeches'], ['hoover', 'Hoover, Acid & Gleiter'], ['squeak', 'Quäken & Quietschen'], ['indus', 'Industrial & Kaputt'],
-  ['stab', 'Stabs & Hits'], ['bass', 'Bass & Sub'], ['dark', 'Dunkel & Emotional'], ['arp', 'Arps & Sequenzen'], ['perc', 'Perc & Metall'],
+  ['stab', 'Stabs & Hits'], ['bass', 'Bass & Sub'], ['dark', 'Dunkel & Emotional'], ['arp', 'Arps & Sequenzen'], ['saite', 'Saiten, Flöten & Hörner'], ['perc', 'Perc & Metall'],
 ];
 
 // Kurzschreibweisen
@@ -119,7 +119,26 @@ export const PRESETS = [
   P('klavier', 'dark', 'Dunkles Klavier', 'Gestimmte Saiten mit Hammer – für die kaputten, ehrlichen Momente', { eng: 'add', parts: [[1, 1, 1.6], [2, 0.55, 1.1], [3, 0.3, 0.7], [4, 0.2, 0.5], [5, 0.12, 0.35], [6, 0.08, 0.25], [7, 0.05, 0.2], [8, 0.03, 0.15]], stretch: 0.0004, click: 0.25, amp: AMP(0.001, 3, 0, 0.25), rev: [0.5, 0.18] }),
   P('orgel', 'dark', 'Orgel', 'Zugriegel-Orgel mit Leslie-Flattern – Kirche im Keller', { eng: 'add', parts: [[0.5, 0.6, 0], [1, 1, 0], [1.5, 0.45, 0], [2, 0.7, 0], [3, 0.4, 0], [4, 0.4, 0], [6, 0.15, 0]], click: 0.15, amp: AMP(0.005, 0.1, 1, 0.05), trem: [6.5, 0.15], chorus: 0.5, drive: 1.3, rev: [0.4, 0.12] }),
   P('glocke', 'dark', 'Glocke', 'Lang klingende, kalte Glocke', { eng: 'fm', oct: 1, fm: [[3.5, 2.6, 1.5, 0.1]], amp: AMP(0.001, 3, 0, 1), rev: [0.7, 0.3] }),
+  // ---------------------------------------------------------------- Saiten, Flöten & Hörner
+  P('zupfsaite', 'saite', 'Dunkle Saite', 'Gezupfte Stahlsaite, hart angerissen – für kalte Riffs', { eng: 'ks', ks: [1.2, 0.7], amp: AMP(0.001, 0.1, 1, 0.15), drive: 1.5, delay: [0.75, 0.3, 0.15], rev: [0.5, 0.18] }),
+  P('zerrsaite', 'saite', 'Zerr-Saite', 'Gezupft und brutal verzerrt – wie eine kaputte Gitarre im Bunker', { eng: 'ks', ks: [2, 0.9], amp: AMP(0.001, 0.1, 1, 0.08), drive: 7, rev: [0.35, 0.1] }),
+  P('harfe', 'saite', 'Eis-Harfe', 'Weiche, lang klingende Saite in viel Hall', { eng: 'ks', ks: [3, 0.4], amp: AMP(0.001, 0.1, 1, 0.4), chorus: 0.3, delay: [0.75, 0.3, 0.18], rev: [0.75, 0.3] }),
+  P('nebelfloete', 'saite', 'Nebel-Flöte', 'Gehauchte Flöte mit viel Luft – geisterhaft', { eng: 'breath', breath: [0.15, 0.35], vib: [5, 20, 0.25], glide: 0.04, amp: AMP(0.04, 0.2, 0.9, 0.15), rev: [0.7, 0.3] }),
+  P('panfloete', 'saite', 'Hohl-Pfeife', 'Hohler Ton, Luftstoß am Anfang', { eng: 'breath', breath: [0.05, 0.6], amp: AMP(0.02, 0.25, 0.7, 0.12), delay: [0.75, 0.3, 0.15], rev: [0.6, 0.25] }),
+  P('ravehorn', 'saite', 'Rave-Horn', 'Bläser-Stoß aus Sägezähnen, der Filter reißt auf', { osc: [saw({ n: 3, d: 10 }), sqr({ v: 0.3 })], filt: LP(600, 0.2, 2.6, 0.12, 0.5), amp: AMP(0.01, 0.2, 0.85, 0.08), drive: 1.8, rev: [0.45, 0.14] }),
+  P('signalhorn', 'saite', 'Signal-Horn', 'Fanfare, die von unten anrollt – die Ansage vorm Drop', { osc: [saw({ n: 5, d: 14 }), saw({ o: -1, v: 0.4 })], filt: LP(900, 0.25, 2, 0.2, 0.6), pitch: [-5, 0.06], vib: [5, 18, 0.3], amp: AMP(0.015, 0.25, 0.9, 0.12), chorus: 0.3, drive: 2, rev: [0.55, 0.18] }),
+  // ---------------------------------------------------------------- Neue Hoover, Arps, Chor, Orgel, Kaputtes
+  P('hooverwand', 'hoover', 'Hoover-Wand', 'Drei Hoover übereinander, schwer und breit', { osc: [pls(0.25, { n: 7, d: 45 }), pls(0.5, { o: -1, n: 3, d: 25, v: 0.6 }), saw({ o: 1, v: 0.25 })], pwm: [0.5, 0.2], pitch: [-6, 0.09], glide: 0.1, filt: LP(3600, 0.1), amp: AMP(0.012, 0.2, 0.9, 0.15), chorus: 0.7, drive: 2.2, rev: [0.55, 0.15] }),
+  P('heuler', 'hoover', 'Heuler', 'Hoover, der in jedem Ton aufheult und wieder absackt', { osc: [pls(0.3, { n: 5, d: 30 })], pwm: [0.7, 0.18], siren: [1, 1.5], pitch: [-7, 0.1], filt: LP(3000, 0.2), amp: AMP(0.008, 0.2, 0.9, 0.1), chorus: 0.5, drive: 2.4, rev: [0.5, 0.14] }),
+  P('nadel', 'arp', 'Nadel-Arp', 'Spitzer, dünner Puls – sticht durch jeden Mix', { osc: [pls(0.1), sqr({ o: 1, v: 0.25 })], filt: LP(2500, 0.3, 2, 0.06, 0.1), amp: AMP(0.001, 0.08, 0.1, 0.03), delay: [0.75, 0.3, 0.15], rev: [0.3, 0.1] }),
+  P('kristall', 'arp', 'Kristall-Arp', 'Klirrende FM-Glöckchen, kurz und kalt', { eng: 'fm', oct: 1, fm: [[3, 2, 0.08, 0.05], [7, 0.6, 0.03, 0]], amp: AMP(0.001, 0.35, 0, 0.2), delay: [0.75, 0.35, 0.2], rev: [0.55, 0.2] }),
+  P('choreeh', 'dark', 'Chor „Ihh“', 'Hoher, gespenstischer Chor', { eng: 'form', vowel: 'i', osc: [saw({ n: 3, d: 14 })], vib: [5.5, 16, 0.3], amp: AMP(0.2, 0.3, 0.9, 0.5), rev: [0.8, 0.38] }),
+  P('gruftorgel', 'dark', 'Gruft-Orgel', 'Orgel mit Unteroktave, schwebend – Gänsehaut im Gewölbe', { eng: 'add', parts: [[0.5, 0.8, 0], [1, 1, 0], [2, 0.5, 0], [3, 0.35, 0], [4, 0.25, 0], [5, 0.1, 0], [8, 0.12, 0]], amp: AMP(0.02, 0.1, 1, 0.15), trem: [5, 0.12], chorus: 0.6, rev: [0.7, 0.3] }),
+  P('funkstoerung', 'indus', 'Funkstörung', 'Pfeifender Sinus mit Bitcrusher und Aussetzern', { osc: [sin(), sqr({ o: 1, v: 0.15 })], chaos: [0.12, 5], crush: 5, trem: [16, 0.4], amp: AMP(0.002, 0.1, 1, 0.05), drive: 1.5, rev: [0.35, 0.1] }),
+  P('sirenstab', 'stab', 'Sirenen-Stab', 'Stab, der wie ein Alarm hochzieht', { osc: [saw({ n: 3, d: 20 }), sqr({ v: 0.5 })], pitch: [-12, 0.07], filt: LP(1600, 0.3, 2, 0.15, 0.2), amp: AMP(0.002, 0.25, 0.15, 0.08), drive: 2.5, rev: [0.5, 0.15] }),
+  P('bunkerbass', 'bass', 'Bunker-Bass', 'Tiefer Puls mit Ringmod-Knurren', { osc: [pls(0.35), sin({ o: -1, v: 0.6 })], filt: LP(380, 0.45, 1.8, 0.1, 0.3), ring: [0.5, 0.25], amp: AMP(0.002, 0.12, 0.6, 0.03), drive: 3.5 }),
   // ---------------------------------------------------------------- Perc & Metall (gestimmt, spielbar wie Töne)
+  P('turmglocke', 'perc', 'Turm-Glocke', 'Schwere, dunkle Glocke, die lange nachhallt', { eng: 'fm', oct: -1, fm: [[1.4, 3.5, 0.6, 0.1], [2.76, 1.5, 0.3, 0]], amp: AMP(0.001, 2.5, 0, 1.2), rev: [0.7, 0.3] }),
   P('metallhit', 'perc', 'Metall-Schlag', 'Unharmonisches FM-Blech, wie ein Schlag auf ein Rohr', { eng: 'fm', fm: [[3.47, 7, 0.04, 0.12], [1.73, 3, 0.03, 0.1]], pitch: [5, 0.01], amp: AMP(0.001, 0.18, 0, 0.12), drive: 2.5, rev: [0.4, 0.12] }),
   P('amboss', 'perc', 'Amboss', 'Harter, heller Hammerschlag mit Nachklingen', { eng: 'fm', fm: [[2.76, 9, 0.02, 0.15], [5.4, 4, 0.015, 0.05]], amp: AMP(0.0005, 0.35, 0, 0.25), drive: 2, rev: [0.5, 0.15] }),
   P('clap', 'perc', 'Dreck-Clap', 'Rauschender Klatscher, angezerrt und gecrusht', { osc: [sin({ v: 0.02 })], noise: 1, filt: BP(1300, 0.55, 0.3, 0.05, 1, { key: 0.2 }), trem: [90, 0.5], amp: AMP(0.001, 0.13, 0, 0.08), crush: 9, drive: 2.2, rev: [0.5, 0.2] }),

@@ -1904,7 +1904,6 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .ml-warn { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #ff9f0a; background: rgba(255, 159, 10, 0.1); border-radius: 12px; padding: 8px 10px; margin: 0 0 10px; }
 .ml-warn .btn { margin-left: auto; }
 @media (max-width: 360px) { .ml-chord b { font-size: 11.5px; } .ml-tool span { font-size: 9.5px; } }
-#tab-melo.ml-edit .ml-player { position: static; }
 .ml-rollbar { display: flex; align-items: center; gap: 6px; margin: 0 0 6px; position: sticky; top: calc(var(--safe-t) + 84px); z-index: 14; background: var(--bg, #000); padding: 6px 0; }
 .ml-mplay { width: 40px; height: 40px; flex: none; }
 .ml-chrom { margin-left: auto; }
@@ -2015,7 +2014,6 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .ls-add .fx-chip { box-shadow: inset 0 -2px 0 var(--c); font-size: 12.5px; }
 
 /* ---------- Melo: Stimmungen & Hauptseite ---------- */
-.ml-tabs { margin: 12px 0 10px; }
 .ml-exp b .i { width: 17px; height: 17px; vertical-align: -3px; color: #8fe3ff; }
 .mg-moods { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: 46%; gap: 7px; overflow-x: auto; scrollbar-width: none;
   margin: 0 -16px 10px; padding: 2px 16px 4px; scroll-snap-type: x proximity; }
@@ -2073,3 +2071,37 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .ml-player .fx-mix { height: 30px; border-radius: 8px; }
 .ml-player #mlInfo { margin-top: 3px; font-size: 11px; }
 @media (max-height: 760px) { .ml-player #mlInfo { display: none; } }
+
+/* Melo: eine Seite mit aufklappbaren Bereichen + Sprungleiste im Player */
+.ml-player { flex-wrap: wrap; row-gap: 6px; }
+.ml-jump { flex: 1 0 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.ml-jbtn { display: flex; align-items: center; justify-content: center; gap: 4px; min-width: 0; border: none; border-radius: 9px; padding: 5px 2px; background: var(--surface2, rgba(255,255,255,0.06));
+  color: var(--label2); font: 600 12px/1 inherit; font-family: inherit; cursor: pointer; }
+.ml-jbtn .i { width: 14px; height: 14px; flex: none; }
+.ml-jbtn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-jbtn.on { color: var(--label); box-shadow: inset 0 -2px 0 var(--c); }
+.ml-jbtn.on .i { color: var(--c); }
+.ml-jbtn:active { transform: scale(0.96); }
+.ml-sec { margin: 12px 0 0; scroll-margin-top: 170px; }
+.ml-sechead { display: flex; align-items: center; gap: 10px; width: 100%; border: none; border-radius: var(--r); padding: 10px 12px; background: var(--surface); color: var(--label);
+  font-family: inherit; text-align: left; cursor: pointer; box-shadow: inset 3px 0 0 var(--c); }
+.ml-sechead:active { opacity: 0.85; }
+.ml-secic { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 9px; flex: none; background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--c); }
+.ml-secic .i { width: 18px; height: 18px; }
+.ml-sect { flex: 1; min-width: 0; }
+.ml-sect b { display: block; font-size: 16px; font-weight: 700; }
+.ml-sect small { display: block; margin-top: 2px; font-size: 12px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ml-secchev .i { width: 16px; height: 16px; color: var(--label3, var(--label2)); transition: transform 0.2s; }
+.ml-sec.open .ml-secchev .i { transform: rotate(90deg); }
+.ml-sec.open .ml-sechead { margin-bottom: 10px; }
+.ml-secbody { padding: 0 0 4px; }
+@media (max-width: 359px) { .ml-jbtn .i { display: none; } }
+.mg-hist { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; min-width: 0; }
+.mg-hist > small { font-size: 12px; color: var(--label2); flex: none; }
+.mg-hrow { display: flex; gap: 6px; overflow-x: auto; flex: 1; min-width: 0; padding: 2px 0; scrollbar-width: none; }
+.mg-hrow::-webkit-scrollbar { display: none; }
+.mg-hbtn { flex: none; width: 58px; height: 34px; padding: 0; border: 1.5px solid transparent; border-radius: 8px; background: var(--surface); cursor: pointer; }
+.mg-hbtn.on { border-color: var(--c); }
+.mg-hbtn canvas { display: block; width: 100%; height: 100%; }
+.mg-zufall { background: linear-gradient(135deg, rgba(255,55,95,0.28), rgba(191,140,255,0.28) 50%, rgba(100,210,255,0.28)); }
+.mg-zufall b .i { width: 15px; height: 15px; vertical-align: -2px; }
