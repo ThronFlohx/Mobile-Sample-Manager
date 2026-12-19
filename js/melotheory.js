@@ -162,7 +162,7 @@ export function defaultTrack(role) {
 }
 export function defaultDesign() {
   return {
-    v: 2, name: '', bpm: 190, root: 0, scale: 'phryg', bars: 8,
+    v: 2, name: '', bpm: 190, root: 0, scale: 'phryg', bars: 8, swing: 0, pump: 0.35,
     tracks: Object.fromEntries(ROLE_IDS.map((r) => [r, defaultTrack(r)])),
     kick: { on: true, own: true, hat: true, vol: 0.8, steps: Array.from({ length: 8 }, () => FULL.slice()) },
     riff: null,
@@ -196,6 +196,8 @@ export function sanitize(d0, instIds = null) {
   o.root = Math.round(num(d.root, 0, 11, 0));
   o.scale = SCALES.some((s) => s.id === d.scale) ? d.scale : 'phryg';
   o.bars = BARS.includes(+d.bars) ? +d.bars : 8;
+  o.swing = Math.round(num(d.swing, 0, 0.4, 0) * 100) / 100;
+  o.pump = Math.round(num(d.pump, 0, 1, 0.35) * 100) / 100;
   const N = o.bars * SPB;
   o.tracks = {};
   for (const r of ROLE_IDS) {
@@ -300,7 +302,8 @@ const GM = { lead: 81, konter: 84, stab: 50, bass: 38, fx: 99, perc: 115 };
  * tracks: [{ name, notes, ch, poly, pb, prog }] · drums: [{ name, hits: [{ s, m, v }] }] auf Kanal 10.
  * Einstimmige Spuren: Slides als überlappende Töne (Legato/Glide im Synth), Pitch-Effekte und Kurve als Pitchbend.
  */
-export function toMidi(tracks, bpm, drums = []) {
+export function toMidi(tracks, bpm, drums = [], swing = 0) {
+  const sw = (s) => s + (swing && (s & 1) ? swing : 0);
   const TPQ = 96, tick = TPQ / 4, chunks = [];
   const us = Math.round(60000000 / bpm);
   chunks.push([0, 0xff, 0x51, 3, (us >> 16) & 255, (us >> 8) & 255, us & 255, 0, 0xff, 0x58, 4, 4, 2, 24, 8, 0, 0xff, 0x2f, 0]);
@@ -320,8 +323,8 @@ export function toMidi(tracks, bpm, drums = []) {
     const ns = t.notes.slice().sort((a, b) => a.s - b.s);
     ns.forEach((n, i) => {
       const next = ns.slice(i + 1).find((q) => q.s > n.s);
-      const on = n.s * tick, legato = !t.poly && n.sl && next && next.s <= n.s + n.l + 4;
-      const off = legato ? next.s * tick + 2 : (n.s + n.l) * tick - 1;
+      const on = sw(n.s) * tick, legato = !t.poly && n.sl && next && next.s <= n.s + n.l + 4;
+      const off = legato ? sw(next.s) * tick + 2 : Math.max(on + 1, (n.s + n.l) * tick - 1);
       ev.push([on, 3, 0x90 | ch, n.m, Math.max(1, Math.round(127 * n.v))], [off, 0, 0x80 | ch, n.m, 0]);
     });
     if (!t.poly && ns.length) {
@@ -354,5 +357,5 @@ export function projectMidi(d) {
   const drums = [];
   if (d.kick.on) drums.push({ name: 'Kick', hits: kickHits(d).map((s) => ({ s, m: 36, v: 1 })) });
   if (d.kick.hat) { const h = []; for (let b = 0; b < d.bars; b++) for (const s of [2, 6, 10, 14]) h.push({ s: b * SPB + s, m: 42, v: 0.7 }); drums.push({ name: 'Hihat', hits: h }); }
-  return toMidi(tr, d.bpm, drums);
+  return toMidi(tr, d.bpm, drums, d.swing || 0);
 }

@@ -379,7 +379,9 @@ function scale(x, to) { const p = peak(x); if (p > 1e-9) { const g = to / p; for
  * mono: einstimmig mit Slides (Lead, Bass) – sonst mehrstimmig (Stabs, Arps)
  * wrap: Ausklang auf den Anfang legen (nahtloser Loop)
  */
-export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaultTweaks(), wrap = true, mono = true, pb = null } = {}) {
+/** Swing: ungerade 16tel rutschen um swing × 16tel nach hinten */
+export const swingT = (s, swing) => s + (swing && (s & 1) ? swing : 0);
+export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaultTweaks(), wrap = true, mono = true, pb = null, swing = 0 } = {}) {
   const P = presetById(presetId), T = { ...defaultTweaks(), ...tweaks };
   const dt = (60 / bpm / 4) * RATE, L = Math.max(1, Math.round(steps * dt));
   const tail = Math.round(RATE * (2.5 + (P.delay ? 2 : 0)));
@@ -391,9 +393,9 @@ export function render(notes, presetId, { bpm = 172, steps = 64, tweaks = defaul
   const chains = [];
   for (let k = 0; k < sorted.length; k++) {
     const n = sorted[k], next = sorted[k + 1];
-    const a = Math.round(n.s * dt), full = Math.min(n.l, steps - n.s) * dt;
+    const a = Math.round(swingT(n.s, swing) * dt), full = Math.min(n.l, steps - n.s) * dt;
     const legato = canChain && next && next.s > n.s && ((n.sl && next.s <= n.s + n.l + 4) || (P.glide && next.s === n.s + n.l));
-    const b = legato ? Math.round(next.s * dt) : a + Math.max(RATE * 0.02, full * gateF);
+    const b = legato ? Math.round(swingT(next.s, swing) * dt) : a + Math.max(RATE * 0.02, full * gateF);
     const last = chains[chains.length - 1];
     const seg = { a, b: Math.round(b), hz: hzOf(n.m + shift), v: n.v ?? 0.8, fx: n.fx || 0, tr: n.tr || 2, slid: !!(last && last.open) };
     if (last && last.open) { last.list.push(seg); last.open = legato; } else chains.push({ list: [seg], open: legato });
@@ -437,7 +439,7 @@ const SAMPLER_FX = { drive: 1, rev: [0.45, 0.08], delay: null, amp: { a: 0.002, 
  * src: Float32Array (mono, RATE) · base: MIDI-Ton, auf dem die Quelle original klingt
  * oneshot: jeder Ton spielt das ganze Sample (bis zum nächsten Ton) statt nur die Notenlänge
  */
-export function renderSampler(notes, src, { bpm = 172, steps = 64, base = 60, tweaks = defaultTweaks(), wrap = true, mono = true, pb = null, oneshot = false } = {}) {
+export function renderSampler(notes, src, { bpm = 172, steps = 64, base = 60, tweaks = defaultTweaks(), wrap = true, mono = true, pb = null, oneshot = false, swing = 0 } = {}) {
   const T = { ...defaultTweaks(), ...tweaks }, dt = (60 / bpm / 4) * RATE, L = Math.max(1, Math.round(steps * dt));
   const beat = 60 / bpm, t32 = beat / 8;
   const buf = new Float32Array(L + Math.round(RATE * 2.5));
@@ -446,12 +448,12 @@ export function renderSampler(notes, src, { bpm = 172, steps = 64, base = 60, tw
   const pbOn = pb && pb.length && pb.some((v) => v !== 0), pbDt = dt / 4;
   const gateF = 0.35 + 1.3 * T.len, att = Math.round(RATE * 0.002), rel = Math.round(RATE * 0.012);
   sorted.forEach((n, k) => {
-    const a = Math.round(n.s * dt);
+    const a = Math.round(swingT(n.s, swing) * dt);
     let next = null;
     if (mono) for (let j = k + 1; j < sorted.length; j++) if (sorted[j].s > n.s) { next = sorted[j]; break; }
     const full = Math.min(n.l, steps - n.s) * dt;
-    let gate = oneshot ? src.length * 4 : n.sl && next ? (next.s - n.s) * dt : full * gateF;
-    if (next) gate = Math.min(gate, Math.round(next.s * dt) - a);
+    let gate = oneshot ? src.length * 4 : n.sl && next ? (swingT(next.s, swing) - swingT(n.s, swing)) * dt : full * gateF;
+    if (next) gate = Math.min(gate, Math.round(swingT(next.s, swing) * dt) - a);
     const seg = { fx: n.fx || 0, tr: n.tr || 2, a }, sLen = full / RATE, vel = 0.3 + 0.7 * (n.v ?? 0.8);
     let pos = 0, rate = 1;
     const end = Math.min(buf.length - a, Math.round(gate) + rel);

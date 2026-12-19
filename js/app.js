@@ -12,7 +12,7 @@ import { initFx, onFxShown, onFxHidden } from './fx.js';
 import { initKick, onKickShown, onKickHidden } from './kick.js';
 import { initMelo, onMeloShown, onMeloHidden } from './melo.js';
 
-export const APP_VERSION = '1.30.0';
+export const APP_VERSION = '1.31.0';
 const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', melo: 'Melo-Builder', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 

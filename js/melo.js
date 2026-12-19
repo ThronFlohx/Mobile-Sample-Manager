@@ -32,7 +32,7 @@ const LENS = [[1, '1/16'], [2, '1/8'], [3, '1/8.'], [4, '1/4'], [8, '1/2'], [16,
 const FX_SYM = T.FX.map((f) => f[2]);
 const TONAL_FX = FX_TYPES.filter((t) => t.tonal);
 
-const DEF = { v: 3, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, autoSnd: true, want: { form: 'auto', rhythm: 'auto', prog: 'auto' }, sugg: [], flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', d: T.defaultDesign() };
+const DEF = { v: 3, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, autoSnd: true, want: { form: 'auto', rhythm: 'auto', prog: 'auto' }, sugg: [], flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', rec: [], d: T.defaultDesign() };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S };
 S.d = T.sanitize(migrate(S.d), M.PRESET_IDS);
@@ -43,6 +43,7 @@ S.want = { ...DEF.want, ...(S.want || {}) };
 if (!Array.isArray(S.sugg)) S.sugg = [];
 if (!Array.isArray(S.flow)) S.flow = LS.DEFAULT_FLOW.slice();
 S.flow = S.flow.filter((id) => LS.SCENES.some((x) => x.id === id)).slice(0, 24);
+S.rec = (Array.isArray(S.rec) ? S.rec : []).filter((g) => g && LS.SCENES.some((x) => x.id === g.id) && g.bars > 0).slice(0, 400);
 let keep = load(KEEP, []).filter((k) => k && k.d);
 let R = null, gen = 0, timer = 0, raf = 0, switchTab = () => {}, shown = false, wantPlay = false;
 let undo = [], redo = [], lastSnap = JSON.stringify(S.d);
@@ -170,6 +171,12 @@ function rebuild(patch, best = false) {
   const rf = { ...(riff() || RF.defaultRiff()), ...patch };
   applyRiff(best ? RF.buildBest(S.d, rf) : RF.build(S.d, rf), true);
 }
+/** Drei weitere Vorschläge derselben Art (Form, Rhythmus, Akkordfolge) – der gewählte bleibt oben */
+function moreLike(i) {
+  const x = S.sugg[i]; if (!x) return;
+  const more = RF.suggest(S.d, { ...x, form: x.form, rhythm: x.rhythm, prog: x.prog }, (S.seed++ * 7919 + (Date.now() % 9973)) >>> 0, 3).map((y) => y.d.riff);
+  S.sugg = [x, ...more]; save();
+}
 function suggestions() {
   S.sugg = RF.suggest(S.d, { ...(riff() || RF.defaultRiff()), ...S.want }, (S.seed++ * 7919 + (Date.now() % 9973)) >>> 0, 4).map((x) => x.d.riff);
   save();
@@ -186,6 +193,9 @@ const srcName = (t) => (t.src.type === 'synth' ? M.presetById(t.src.inst).name :
 
 // ---------------------------------------------------------------- 1 Riff
 const rhyBox = (id) => `<span class="rf-rhy">${[...RF.rhythmById(id).p].map((c) => `<i class="${c === 'x' ? 'x' : c === '-' ? 'h' : ''}"></i>`).join('')}</span>`;
+const SWINGS = [[0, 'Gerade'], [0.08, 'Leicht'], [0.16, 'Mittel'], [0.25, 'Stark']];
+const PUMPS = [[0, 'Aus'], [0.35, 'Leicht'], [0.6, 'Mittel'], [0.85, 'Hart']];
+const nearest = (list, v) => list.reduce((a, x) => (Math.abs(x[0] - (v || 0)) < Math.abs(a[0] - (v || 0)) ? x : a))[0];
 const sameRf = (a, b) => !!a && !!b && ['form', 'rhythm', 'prog', 'seed'].every((k) => a[k] === b[k]);
 function pageBauen() {
   const D = S.d, rf = riff(), w = S.want;
@@ -197,10 +207,10 @@ function pageBauen() {
       <div class="ml-grid rf-vary">${RF.VARY.map(([id, l]) => `<button class="ml-tbtn" data-vary="${id}">${ic('dup')}<span>${esc(l)}</span></button>`).join('')}</div>
       <p class="fx-hint">Variieren ändert immer nur eine Sache – der Rest bleibt.</p></div>` : '';
   const sug = `<button class="btn primary large kb-wide" data-act="sugg">${ic('sparkle')}<span>${S.sugg.length ? 'Neue Vorschläge' : '4 Vorschläge bauen'}</span></button>
-    ${S.sugg.length ? `<div class="rf-sugg">${S.sugg.map((x, i) => { const on = sameRf(x, rf); return `<button class="rf-srow${on ? ' on' : ''}" data-take="${i}">
+    ${S.sugg.length ? `<div class="rf-sugg">${S.sugg.map((x, i) => { const on = sameRf(x, rf); return `<div class="rf-srow${on ? ' on' : ''}"><button class="rf-main" data-take="${i}">
       <canvas data-sv="${i}" aria-hidden="true"></canvas><div><b>${esc(RF.formById(x.form).name)}</b><small>${esc(RF.rhythmById(x.rhythm).name)} · ${esc(RF.progLabel(D.root, x.prog))}</small></div>
-      <span class="rf-take">${on ? ic('check') : ic('play')}</span></button>`; }).join('')}</div>
-      <p class="fx-hint">Antippen nimmt den Vorschlag und spielt ihn ab. „Zurück“ holt den vorherigen.</p>` : ''}`;
+      <span class="rf-take">${on ? ic('check') : ic('play')}</span></button><button class="rf-more" data-more="${i}" aria-label="Mehr in dieser Art">${ic('plus')}<small>Mehr</small></button></div>`; }).join('')}</div>
+      <p class="fx-hint">Antippen nimmt den Vorschlag und spielt ihn ab. „Mehr“ baut drei weitere in genau dieser Art. „Zurück“ holt den vorherigen.</p>` : ''}`;
   const base = card('Tonart & Länge', `${chips('data-root', T.NOTE_NAMES.map((n, i) => [i, n]), D.root, 'rf-roots')}
     ${chips('data-scale', RF.KEY_SCALES.map((id) => [id, esc(T.scaleById(id).name)]), D.scale)}
     <p class="fx-hint">${esc(T.scaleById(D.scale).desc || '')}</p>
@@ -216,7 +226,10 @@ function pageBauen() {
     <p class="fx-hint">${esc(RF.SPICE.find((x) => x[0] === r0.spice)[2])}. Schräge Töne nur als Anlauf in einen Schlag – nie wild verteilt.</p>
     <div class="rf-row"><small>Pitch</small>${seg('data-pfx', RF.PFX, r0.pfx)}</div>
     <div class="rf-row"><small>Aufbau</small>${chips('data-arr', RF.ARRS.map(([v, l]) => [v, l]), r0.arr)}</div>
-    <p class="fx-hint">${esc(RF.ARRS.find((x) => x[0] === r0.arr)[2])}.</p>`);
+    <p class="fx-hint">${esc(RF.ARRS.find((x) => x[0] === r0.arr)[2])}.</p>
+    <div class="rf-row"><small>Groove</small>${seg('data-swing', SWINGS, nearest(SWINGS, D.swing))}</div>
+    <div class="rf-row"><small>Pumpen</small>${seg('data-pump', PUMPS, nearest(PUMPS, D.pump))}</div>
+    <p class="fx-hint">Groove schiebt jede zweite Sechzehntel nach hinten (auch im MIDI). Pumpen duckt alles bei jedem Kick-Schlag weg und lässt es wieder aufatmen – die Electribe kann kein Sidechain, deshalb ist das Pumpen direkt in die exportierten Loops gerechnet (nur wenn die Kick an ist).</p>`);
   const acc = card('Begleitung', `<div class="rf-row"><small>Layer</small>${chips('data-layer', RF.LAYERS, r0.layer)}</div>
     <div class="rf-row"><small>Stabs</small>${chips('data-stab', RF.STABS, r0.stab)}</div>
     <div class="rf-row"><small>Bass</small>${chips('data-bass', RF.BASS, r0.bass)}</div>
@@ -666,11 +679,51 @@ async function renderScenes() {
   } finally { LIVE.busy = false; }
 }
 const barDur = () => (60 / S.d.bpm) * 4;
+// Aufnahme: merkt sich, wann welche Szene ab welchem Takt lief – daraus wird der Track (WAV/MIDI)
+let REC = { on: false, ev: [] };
+function recStart() {
+  const c = audioCtx();
+  REC = { on: true, ev: [] };
+  if (LP.src) {
+    const k = Math.ceil((c.currentTime - LP.t0 + 0.02) / barDur()), tB = LP.t0 + k * barDur();
+    if (!LP.next || LP.nextAt > tB + 0.01) REC.ev.push({ id: LP.cur, t: tB, from: k % S.d.bars });
+    if (LP.next) REC.ev.push({ id: LP.next, t: LP.nextAt, from: 0 });
+  }
+  toast(LP.src ? 'Aufnahme läuft ab dem nächsten Takt' : 'Aufnahme bereit – Pad antippen', 1200);
+}
+function recEnd() {
+  if (!REC.on) return;
+  const now = audioCtx().currentTime, ev = REC.ev.filter((e) => e.t < now - 0.01), segs = [];
+  ev.forEach((e, i) => {
+    const end = i + 1 < ev.length ? ev[i + 1].t : now;
+    let bars = Math.round((end - e.t) / barDur());
+    if (i === ev.length - 1) bars = Math.max(1, bars);
+    if (bars > 0) segs.push({ id: e.id, from: e.from, bars });
+  });
+  REC = { on: false, ev: [] };
+  if (segs.length) { S.rec = segs.slice(0, 400); save(); toast(`Aufnahme: ${recBars()} Takte`, 1200); } else toast('Nichts aufgenommen', 900);
+}
+const recBars = (segs = S.rec) => segs.reduce((a, g) => a + g.bars, 0);
+function recPcm(key = 'mix') {
+  if (!S.rec.length || !S.rec.every((g) => LIVE.pcm[g.id]?.[key])) return null;
+  const parts = S.rec.map((g) => { const x = LIVE.pcm[g.id][key], bl = x.length / S.d.bars; return { x, a: Math.round(((g.from || 0) % S.d.bars) * bl), n: Math.round(g.bars * bl) }; });
+  const out = new Float32Array(parts.reduce((a, p) => a + p.n, 0));
+  let o = 0;
+  for (const { x, a, n } of parts) { for (let i = 0; i < n; i++) out[o + i] = x[(a + i) % x.length]; o += n; }
+  return out;
+}
+function drawRec() {
+  const b = $('#mlPage [data-act="lsrec"]'); if (b) b.classList.toggle('on', REC.on);
+  const el = $('#lsRec'); if (!el) return;
+  el.innerHTML = recInfo();
+}
+const recInfo = () => (S.rec.length ? `${S.rec.length} ${S.rec.length === 1 ? 'Abschnitt' : 'Abschnitte'} · ${recBars()} Takte · ${fmtTime(recBars() * barDur())} bei ${S.d.bpm} BPM` : 'Noch keine Aufnahme. „Aufnahme“ antippen, dann mit den Pads spielen – Stopp beendet die Aufnahme.');
 function lpStop() {
+  recEnd();
   clearTimeout(LP.timer);
   for (const x of [LP.src, LP.nsrc]) { if (x) { try { x.onended = null; x.stop(); } catch (e) { /* schon gestoppt */ } } }
   LP = { src: null, nsrc: null, t0: 0, cur: null, next: null, nextAt: 0, timer: 0 };
-  drawPads();
+  drawPads(); drawRec();
 }
 /** Szene starten – läuft schon eine, wechselt sie auf dem nächsten Takt (oder am Pattern-Ende) */
 function lpPlay(id) {
@@ -684,12 +737,14 @@ function lpPlay(id) {
   if (!LP.src) {
     const t = c.currentTime + 0.05;
     src.start(t); LP.src = src; LP.t0 = t; LP.cur = id;
+    if (REC.on) REC.ev.push({ id, t, from: 0 });
     drawPads(); liveTick(); return;
   }
   const unit = S.quant === 'pat' ? barDur() * S.d.bars : barDur();
   const tN = LP.t0 + Math.ceil((c.currentTime - LP.t0 + 0.04) / unit) * unit;
   if (LP.nsrc) { try { LP.nsrc.stop(); } catch (e) { /* noch nicht gestartet */ } }
   src.start(tN);
+  if (REC.on) { REC.ev = REC.ev.filter((e) => e.t <= c.currentTime); REC.ev.push({ id, t: tN, from: 0 }); }
   try { LP.src.stop(tN); } catch (e) { /* ignorieren */ }
   LP.nsrc = src; LP.next = id; LP.nextAt = tN;
   clearTimeout(LP.timer);
@@ -710,7 +765,7 @@ function liveTick() {
     const el = $('#lsPos');
     if (!LP.src || !el) return;
     const p = lpPos(), wait = LP.next ? Math.max(0, Math.ceil((LP.nextAt - audioCtx().currentTime) / (barDur() / 4))) : 0;
-    el.innerHTML = `<b>${esc(LS.sceneById(LP.cur).name)}</b> · Takt ${p.bar + 1}/${S.d.bars} <span class="ls-beats">${[0, 1, 2, 3].map((i) => `<i class="${i === p.beat ? 'on' : ''}"></i>`).join('')}</span>${LP.next ? ` → <b>${esc(LS.sceneById(LP.next).name)}</b> in ${wait} ${wait === 1 ? 'Schlag' : 'Schlägen'}` : ''}`;
+    el.innerHTML = `${REC.on ? `<span class="ls-recdot">● ${Math.max(0, Math.floor((audioCtx().currentTime - (REC.ev[0]?.t ?? 1e9)) / barDur()))} T.</span>` : ''}<b>${esc(LS.sceneById(LP.cur).name)}</b> · Takt ${p.bar + 1}/${S.d.bars} <span class="ls-beats">${[0, 1, 2, 3].map((i) => `<i class="${i === p.beat ? 'on' : ''}"></i>`).join('')}</span>${LP.next ? ` → <b>${esc(LS.sceneById(LP.next).name)}</b> in ${wait} ${wait === 1 ? 'Schlag' : 'Schlägen'}` : ''}`;
     lraf = requestAnimationFrame(loop);
   };
   lraf = requestAnimationFrame(loop);
@@ -743,9 +798,17 @@ function pageLive() {
       <div class="ls-pos" id="lsPos"></div>
       <div class="ls-pads">${LS.SCENES.map((x, i) => `<button class="ls-pad" data-scene="${x.id}" style="--c:${x.color}"><span class="ls-num">${i + 1}</span><b>${esc(x.name)}</b><small>${esc(x.desc)}</small></button>`).join('')}
         <button class="ls-pad ls-stop" data-act="lsstop"><b>${ic('stop')}Stopp</b><small>Alles aus</small></button></div>
+      <button class="btn kb-wide ls-recbtn${REC.on ? ' on' : ''}" data-act="lsrec"><i class="ls-recdot-i"></i><span>Aufnahme</span></button>
       <div class="rf-row"><small>Wechsel</small>${seg('data-quant', [['bar', 'Nächster Takt'], ['pat', `Pattern-Ende (${S.d.bars} Takte)`]], S.quant)}</div>
     </div>
     <p class="fx-hint">So arbeiten Live-Acts: ein Riff, viele Zustände – Dauerdruck mit kurzen Breaks statt langer Breakdowns. Auf der Electribe ist jede Szene ein Pattern: Szenen unten einzeln in die .all, dann im Pattern-Modus live umschalten.</p>
+    ${card('Deine Aufnahme', `<p class="fx-hint" id="lsRec">${recInfo()}</p>
+      <div class="ml-grid">
+        <button class="ml-tbtn" data-act="recplay">${ic('play')}<span>Anhören</span></button>
+        <button class="ml-tbtn" data-act="recwav">${ic('download')}<span>Als WAV</span></button>
+        <button class="ml-tbtn" data-act="recmidi">${ic('note')}<span>Als MIDI</span></button>
+        <button class="ml-tbtn" data-act="recdel">${ic('trash')}<span>Verwerfen</span></button></div>
+      <p class="fx-hint">Die Aufnahme merkt sich nur, welche Szene wann lief. Änderst du danach Riff oder Klang, spielt sie mit dem neuen Stand.</p>`)}
     ${card('Ablauf – ein ganzer Track', `<div class="ls-flow">${S.flow.length ? S.flow.map((id, i) => { const x = LS.sceneById(id); return `<button class="ls-step" data-flowdel="${i}" style="--c:${x.color}"><small>${i + 1}</small>${esc(x.name)}<i>×</i></button>`; }).join('') : '<p class="fx-hint">Leer – unten Szenen hinzufügen.</p>'}</div>
       <div class="ls-add"><small>Hinzufügen:</small>${LS.SCENES.map((x) => `<button class="fx-chip" data-flowadd="${x.id}" style="--c:${x.color}">+ ${esc(x.name)}</button>`).join('')}</div>
       <p class="fx-hint">${S.flow.length} Blöcke × ${S.d.bars} Takte = ${S.flow.length * S.d.bars} Takte · ${fmtTime(secs)} bei ${S.d.bpm} BPM. Block antippen entfernt ihn.</p>
@@ -923,6 +986,7 @@ async function onClick(e) {
   if (d.quant) { S.quant = d.quant; save(); for (const x of $$('[data-quant]')) x.classList.toggle('on', x === b); return; }
   if (d.flowdel != null) { S.flow.splice(+d.flowdel, 1); save(); return view(); }
   if (d.flowadd) { if (S.flow.length < 24) S.flow.push(d.flowadd); save(); return view(); }
+  if (d.more != null) { moreLike(+d.more); const rf = S.sugg[1]; if (rf) applyRiff(RF.build(D, rf), true); else view(); toast('Drei weitere in dieser Art', 900); return; }
   if (d.take != null) { const rf = S.sugg[+d.take]; if (rf) applyRiff(RF.build(D, rf), true); return; }
   if (d.vary) { applyRiff(RF.vary(D, d.vary, S.seed++), true); toast(RF.VARY.find((x) => x[0] === d.vary)[1], 800); return; }
   if (d.wform) {
@@ -933,6 +997,8 @@ async function onClick(e) {
   }
   if (d.wrhy) { S.want.rhythm = d.wrhy; save(); if (d.wrhy === 'auto' || !riff()) return view(); return rebuild({ rhythm: d.wrhy }, true); }
   if (d.wprog) { S.want.prog = d.wprog; save(); if (d.wprog === 'auto' || !riff()) return view(); return rebuild({ prog: d.wprog }); }
+  if (d.swing != null) { D.swing = +d.swing; wantPlay = true; return commit(); }
+  if (d.pump != null) { D.pump = +d.pump; if (+d.pump && !D.kick.on) toast('Pumpen hört man nur mit Kick', 1200); wantPlay = true; return commit(); }
   if (d.spice != null) { if (!riff()) return; return rebuild({ spice: +d.spice }); }
   if (d.pfx != null) { if (!riff()) return; return rebuild({ pfx: +d.pfx }); }
   if (d.arr) { if (!riff()) return; return rebuild({ arr: d.arr }); }
@@ -985,6 +1051,11 @@ async function onClick(e) {
     case 'redo': return doUndo(false);
     case 'mplay': return playPart(S.part);
     case 'lsstop': return lpStop();
+    case 'lsrec': if (REC.on) recEnd(); else { if (playingKey()) stop(); recStart(); } return drawRec();
+    case 'recplay': { if (!S.rec.length) return toast('Noch keine Aufnahme', 900); const pcm = recPcm(); if (!pcm) return toast('Szenen werden noch berechnet …', 900); lpStop(); if (playingKey() === 'ml:rec') { stop(); return; } play('ml:rec', pcm, { onStop: () => renderPlayer() }); return; }
+    case 'recwav': { if (!S.rec.length) return toast('Noch keine Aufnahme', 900); const pcm = recPcm(); if (!pcm) return toast('Szenen werden noch berechnet …', 900); saveWav(pcm, sName(' LIVE')); return; }
+    case 'recmidi': { const ch = LS.chainSegs(liveScenes(), S.rec); if (!ch) return toast('Noch keine Aufnahme', 900); saveFile(T.projectMidi(ch), `${(S.d.name || 'Melo').replace(/[^\w\- ]+/g, '').trim() || 'Melo'} Live.mid`, 'audio/midi'); return; }
+    case 'recdel': if (!S.rec.length) return; S.rec = []; save(); return drawRec();
     case 'flowreset': S.flow = LS.DEFAULT_FLOW.slice(); save(); return view();
     case 'flowplay': { const pcm = flowPcm(); if (!pcm) return toast('Szenen werden noch berechnet …', 900); lpStop(); if (playingKey() === 'ml:set') { stop(); return; } play('ml:set', pcm, { onStop: () => renderPlayer() }); return; }
     case 'flowwav': { const pcm = flowPcm(); if (!pcm) return toast('Szenen werden noch berechnet …', 900); saveWav(pcm, sName(' TRACK')); return; }

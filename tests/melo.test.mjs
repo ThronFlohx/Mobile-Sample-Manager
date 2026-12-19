@@ -268,4 +268,70 @@ for (const p of plain) {
   const e = (a) => { let s = 0; for (let i = a; i < a + 400; i++) s += g[i] * g[i]; return s; };
   assert.ok(e(beat) > 50 * e(Math.round(beat * 0.97)), 'Kick auf dem Schlag');
 }
+// ---------------------------------------------------------------- Groove, Pumpen, Live-Aufnahme
+{
+  // sanitize: Standard und Grenzen
+  const d0 = T.sanitize({}, M.PRESET_IDS);
+  assert.equal(d0.swing, 0); assert.equal(d0.pump, 0.35);
+  const dx = T.sanitize({ swing: 3, pump: -1 }, M.PRESET_IDS);
+  assert.equal(dx.swing, 0.4); assert.equal(dx.pump, 0);
+  // Swing: ungerade Sechzehntel kommen später, gerade bleiben
+  assert.equal(M.swingT(4, 0.2), 4); assert.equal(M.swingT(5, 0.2), 5.2); assert.equal(M.swingT(5, 0), 5);
+  const bpm = 180, dt = (60 / bpm / 4) * RATE;
+  const onset = (x) => { for (let i = 0; i < x.length; i++) if (Math.abs(x[i]) > 1e-3) return i; return -1; };
+  const one = [{ s: 1, l: 1, m: 60, v: 1, fx: 0 }];
+  const a = onset(M.render(one, 'hardlead', { bpm, steps: 16 })), b = onset(M.render(one, 'hardlead', { bpm, steps: 16, swing: 0.25 }));
+  assert.ok(Math.abs(b - a - 0.25 * dt) < 40, `Swing verschiebt den Ton (${b - a} vs ${0.25 * dt})`);
+  const ev = [{ s: 0, l: 1, m: 60, v: 1, fx: 0 }];
+  assert.equal(onset(M.render(ev, 'hardlead', { bpm, steps: 16, swing: 0.25 })), onset(M.render(ev, 'hardlead', { bpm, steps: 16 })), 'Gerade Sechzehntel bleiben');
+  // MIDI: mit Swing anders, ohne gleich
+  const tr = [{ name: 'Lead', notes: [{ s: 0, l: 1, m: 60, v: 1, fx: 0 }, { s: 3, l: 1, m: 62, v: 1, fx: 0 }], ch: 0 }];
+  assert.deepEqual(T.toMidi(tr, 180), T.toMidi(tr, 180, [], 0));
+  assert.notDeepEqual(T.toMidi(tr, 180), T.toMidi(tr, 180, [], 0.25));
+  // Pumpen: duckt auf dem Kick, erholt sich bis zum nächsten Schlag, loopt nahtlos
+  const d = RF.build(T.sanitize({ bpm: 180, bars: 2 }, M.PRESET_IDS), RF.defaultRiff());
+  d.pump = 0.8;
+  const hits = T.kickHits(d), env = MR.pumpEnv(d, hits);
+  assert.equal(env.length, Math.round(2 * 16 * dt));
+  for (const v of env) assert.ok(v >= 0.07 && v <= 1, 'Hüllkurve im Bereich');
+  const at = Math.round(hits[1] * dt);
+  assert.ok(env[at + Math.round(0.006 * RATE)] < 0.3, 'Tief direkt nach dem Kick');
+  assert.ok(env[at + Math.round(3.6 * dt)] > 0.9, 'Wieder oben vor dem nächsten Schlag');
+  assert.ok(Math.abs(env[env.length - 1] - env[0]) < 0.25 || env[0] < 0.3, 'Nahtlos');
+  // renderAll: mit Kick gepumpt, ohne Kick nicht – Spur-Cache bleibt unangetastet
+  const rms = (x, a0, n) => { let q = 0; for (let i = a0; i < a0 + n; i++) q += x[i] * x[i]; return Math.sqrt(q / n); };
+  const dp = clone(d), dn = clone(d); dp.pump = 0.85; dn.pump = 0;
+  const op = MR.renderAll(T.sanitize(dp, M.PRESET_IDS), null), on = MR.renderAll(T.sanitize(dn, M.PRESET_IDS), null);
+  const w = Math.round(0.03 * RATE), k1 = Math.round(hits[2] * dt) + 300;
+  assert.ok(rms(op.lead, k1, w) < 0.5 * rms(on.lead, k1, w), 'Lead duckt beim Kick');
+  const op2 = MR.renderAll(T.sanitize(dp, M.PRESET_IDS), null);
+  assert.deepEqual([...op2.lead.slice(k1, k1 + 50)], [...op.lead.slice(k1, k1 + 50)], 'Wiederholt gleich (Cache nicht verändert)');
+  const dk = clone(dp); dk.kick.on = false;
+  const ok = MR.renderAll(T.sanitize(dk, M.PRESET_IDS), null);
+  assert.ok(Math.abs(rms(ok.lead, k1, w) - rms(on.lead, k1, w)) < 1e-6, 'Ohne Kick kein Pumpen');
+  finite(op.mix, 'Mix gepumpt'); assert.ok(peak(op.mix) <= 0.892);
+  // Swing im Projekt-Render
+  const ds = clone(d); ds.swing = 0.25;
+  const os = MR.renderAll(T.sanitize(ds, M.PRESET_IDS), null);
+  finite(os.mix, 'Mix mit Swing');
+}
+{
+  // Live-Aufnahme: Abschnitte mit Starttakt und Länge
+  const d = RF.build(T.sanitize({ bpm: 180, bars: 4 }, M.PRESET_IDS), RF.defaultRiff());
+  const sc = LS.scenes(d);
+  assert.deepEqual(LS.chainSegs(sc, LS.DEFAULT_FLOW.map((id) => ({ id, from: 0, bars: 4 }))), LS.chain(sc, LS.DEFAULT_FLOW), 'chain = chainSegs mit ganzen Blöcken');
+  const segs = [{ id: 'riff', from: 2, bars: 3 }, { id: 'break', from: 0, bars: 1 }, { id: 'eskal', from: 0, bars: 6 }];
+  const ch = LS.chainSegs(sc, segs);
+  assert.equal(ch.bars, 10);
+  assert.equal(ch.kick.steps.length, 10);
+  const lead = (x, b) => x.tracks.lead.notes.filter((n) => n.s >= b * T.SPB && n.s < (b + 1) * T.SPB).map((n) => ({ ...n, s: n.s - b * T.SPB }));
+  assert.deepEqual(lead(ch, 0), lead(sc.riff, 2), 'Abschnitt beginnt in Takt 3 der Szene');
+  assert.deepEqual(lead(ch, 2), lead(sc.riff, 0), 'Szene loopt');
+  assert.deepEqual(ch.kick.steps[3], sc.break.kick.on ? sc.break.kick.steps[0] : [], 'Break-Kick');
+  assert.deepEqual(lead(ch, 8), lead(sc.eskal, 0), 'Eskalation loopt nach 4 Takten');
+  for (const r of T.ROLE_IDS) { const t = ch.tracks[r]; if (t.pb.length) assert.equal(t.pb.length, 10 * T.SPB * T.PBR, `PB-Länge ${r}`); for (const n of t.notes) assert.ok(n.s >= 0 && n.s < 10 * T.SPB); }
+  const mid = T.projectMidi(ch); assert.ok(mid.length > 100);
+  assert.equal(LS.chainSegs(sc, []), null);
+  assert.equal(LS.chainSegs(sc, [{ id: 'gibtsnicht', from: 0, bars: 2 }]), null);
+}
 console.log('melo: ok');

@@ -89,26 +89,36 @@ export function scenes(d0) {
 }
 
 /** Ablauf → ein langes Projekt (für MIDI und Länge) */
+/** Ablauf aus ganzen Szenen-Blöcken zu einem langen Projekt (für MIDI) */
 export function chain(sc, flow) {
-  const parts = flow.map((id) => sc[id]).filter(Boolean);
-  if (!parts.length) return null;
-  const n = parts[0].bars, out = clone(parts[0]);
-  out.bars = n * parts.length;
+  return chainSegs(sc, flow.filter((id) => sc[id]).map((id) => ({ id, from: 0, bars: sc[id].bars })));
+}
+/** Beliebige Abschnitte aneinander: {id, from, bars} – from = Starttakt in der Szene, die Szene loopt.
+ *  So wird auch eine Live-Aufnahme (Pads, auch mitten im Pattern gewechselt) zu einem Projekt. */
+export function chainSegs(sc, segs) {
+  const list = segs.filter((g) => sc[g.id] && g.bars > 0);
+  if (!list.length) return null;
+  const n = sc[list[0].id].bars, out = clone(sc[list[0].id]);
+  const total = list.reduce((a, g) => a + g.bars, 0);
+  out.bars = total;
+  // Quelltakt für jeden Zieltakt
+  const map = [];
+  for (const g of list) for (let k = 0; k < g.bars; k++) map.push({ p: sc[g.id], b: ((g.from || 0) + k) % n });
   for (const r of T.ROLE_IDS) {
     const t = out.tracks[r];
     t.notes = []; t.pb = [];
-    let anyPb = false, on = false;
-    parts.forEach((p, i) => {
+    const anyPb = map.some(({ p }) => p.tracks[r].on && p.tracks[r].pb?.length);
+    let on = false;
+    map.forEach(({ p, b }, i) => {
       const pt = p.tracks[r];
-      if (pt.on) { on = true; for (const x of pt.notes) t.notes.push({ ...x, s: x.s + i * n * SPB }); }
-      if (pt.on && pt.pb?.length) anyPb = true;
+      if (pt.on) { on = true; for (const x of pt.notes) if (x.s >= b * SPB && x.s < (b + 1) * SPB) t.notes.push({ ...x, s: x.s - b * SPB + i * SPB }); }
+      if (anyPb) { const w = SPB * PBR; t.pb.push(...(pt.on && pt.pb?.length ? pt.pb.slice(b * w, (b + 1) * w) : new Array(w).fill(0))); }
     });
-    if (anyPb) parts.forEach((p) => { const pt = p.tracks[r]; t.pb.push(...(pt.on && pt.pb?.length ? pt.pb : new Array(n * SPB * PBR).fill(0))); });
     t.on = on;
   }
-  out.kick.steps = parts.flatMap((p) => p.kick.steps.map((s) => (p.kick.on ? s.slice() : [])));
+  out.kick.steps = map.map(({ p, b }) => (p.kick.on ? (p.kick.steps[b] || []).slice() : []));
   out.kick.on = true;
-  out.kick.hat = parts.some((p) => p.kick.hat);
+  out.kick.hat = map.some(({ p }) => p.kick.hat);
   return out;
 }
 export const flowSeconds = (d, flow) => flow.length * d.bars * 4 * (60 / d.bpm);

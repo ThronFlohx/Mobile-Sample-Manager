@@ -31,8 +31,9 @@ export function sourcePcm(src, bpm, kick) {
 }
 export function renderTrack(t, d, kick) {
   const steps = d.bars * SPB, bpm = d.bpm, pb = t.pb && t.pb.length ? t.pb : null;
-  if (t.src.type === 'synth') return render(t.notes, t.src.inst, { bpm, steps, tweaks: t.tw, mono: !t.poly, pb });
-  return renderSampler(t.notes, sourcePcm(t.src, bpm, kick), { bpm, steps, base: t.src.base, tweaks: t.tw, mono: !t.poly, pb, oneshot: t.src.oneshot });
+  const swing = d.swing || 0;
+  if (t.src.type === 'synth') return render(t.notes, t.src.inst, { bpm, steps, tweaks: t.tw, mono: !t.poly, pb, swing });
+  return renderSampler(t.notes, sourcePcm(t.src, bpm, kick), { bpm, steps, base: t.src.base, tweaks: t.tw, mono: !t.poly, pb, oneshot: t.src.oneshot, swing });
 }
 /** Ein Ton einer Spur zum Vorhören */
 export function previewNote(m, t, bpm, kick, steps = 2) {
@@ -45,7 +46,7 @@ export function renderAll(d, kick) {
   for (const r of ROLE_IDS) {
     const t = d.tracks[r];
     if (!t.on || !t.notes.length) continue;
-    const key = JSON.stringify([t.notes, t.src, t.tw, t.poly, t.pb, bpm, steps, t.src.type === 'kicktop' ? kick : 0, t.src.type === 'lib' ? hasLib(t.src.lib?.uid) : 0]);
+    const key = JSON.stringify([t.notes, t.src, t.tw, t.poly, t.pb, bpm, steps, d.swing || 0, t.src.type === 'kicktop' ? kick : 0, t.src.type === 'lib' ? hasLib(t.src.lib?.uid) : 0]);
     out[r] = cached('t:' + r, key, () => renderTrack(t, d, kick));
   }
   const hits = kickHits(d);
@@ -54,7 +55,26 @@ export function renderAll(d, kick) {
   const solo = ROLE_IDS.some((r) => d.tracks[r].solo);
   const hear = (k) => (k === 'kick' ? !solo : audible(d, k));
   const res = { ...out };
-  res.melo = mixLayers(ROLE_IDS.filter((k) => out[k] && hear(k)).map((k) => ({ pcm: out[k], vol: vol(k) })));
-  res.mix = mixLayers(Object.keys(out).filter(hear).map((k) => ({ pcm: out[k], vol: vol(k) })));
+  // Sidechain: alles außer der Kick duckt bei jedem Kick-Schlag weg und atmet wieder auf – direkt in die Loops gerechnet
+  const env = d.kick.on && d.pump > 0 ? pumpEnv(d, hits) : null;
+  if (env) for (const r of ROLE_IDS) if (res[r]) { const x = new Float32Array(res[r].length); for (let i = 0; i < x.length; i++) x[i] = res[r][i] * env[i % env.length]; res[r] = x; }
+  res.melo = mixLayers(ROLE_IDS.filter((k) => res[k] && hear(k)).map((k) => ({ pcm: res[k], vol: vol(k) })));
+  res.mix = mixLayers(Object.keys(out).filter(hear).map((k) => ({ pcm: res[k], vol: vol(k) })));
   return res;
+}
+/** Hüllkurve fürs Pumpen: bei jedem Kick-Schlag in 4 ms runter, dann in einem Bogen über ~70 % des Viertels zurück (loopt nahtlos) */
+export function pumpEnv(d, hits) {
+  const dt = (60 / d.bpm / 4) * 48000, L = Math.max(1, Math.round(d.bars * SPB * dt)), env = new Float32Array(L).fill(1);
+  if (!hits.length) return env;
+  const depth = Math.min(0.92, d.pump), att = Math.round(48000 * 0.004), rec = Math.round(4 * dt * 0.7);
+  const starts = hits.map((s) => Math.round(s * dt));
+  for (let h = 0; h < starts.length; h++) {
+    const a = starts[h], nxt = h + 1 < starts.length ? starts[h + 1] : starts[0] + L;
+    for (let i = 0; i < nxt - a; i++) {
+      const g = i < att ? 1 - depth * (i / att) : 1 - depth * Math.pow(1 - Math.min(1, (i - att) / rec), 2);
+      const k = (a + i) % L;
+      env[k] = Math.min(env[k], g);
+    }
+  }
+  return env;
 }
