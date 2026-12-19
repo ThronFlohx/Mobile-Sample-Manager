@@ -1,4 +1,4 @@
-// melo-worker.js — rendert die Spuren des Tekk-Komponisten im Hintergrund (Logik in melorender.js).
+// melo-worker.js — rendert die Spuren des Melo-Builders im Hintergrund (Logik in melorender.js).
 import { renderAll, previewNote, setLib } from './melorender.js';
 
 self.onmessage = (e) => {

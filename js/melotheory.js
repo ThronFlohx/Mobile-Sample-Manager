@@ -1,6 +1,6 @@
-// melotheory.js — Grundlagen des Tekk-Komponisten: Tonhöhen, Skalen, Projekt-Modell (6 Spuren + Kick),
+// melotheory.js — Grundlagen des Melo-Builders: Tonhöhen, Skalen, Projekt-Modell (6 Spuren + Kick),
 // Kick-Raster, freie Pitch-Kurven, Effekte pro Ton, Bearbeitungs-Werkzeuge, MIDI-Export (mehrspurig, mit Pitchbend).
-// Reine Logik ohne DOM – wird von UI, Worker, Komponist und Tests geteilt.
+// Reine Logik ohne DOM – wird von UI, Worker, Riff-Baukasten und Tests geteilt.
 
 export const SPB = 16; // 16tel pro Takt
 export const PBR = 4; // Punkte der Pitch-Kurve pro 16tel
@@ -146,10 +146,10 @@ export function rng(seed) { let s = (seed >>> 0) || 1; return () => ((s = (Math.
 // ---------------------------------------------------------------- Spuren & Projekt
 export const TW_DEF = () => ({ oct: 0, bright: 0.5, len: 0.5, drive: 0.5, echo: 0.5, rev: 0.5 });
 export const ROLES = [
-  { id: 'lead', name: 'Lead', desc: 'Hauptriff', poly: false, color: '#ff9f0a', inst: 'screech', vol: 0.9, ch: 0 },
-  { id: 'konter', name: 'Konter', desc: 'Antwort, Gegenstimme, Doppelung', poly: false, color: '#64d2ff', inst: 'quaeker', vol: 0.7, ch: 1 },
-  { id: 'stab', name: 'Stabs', desc: 'Hits, Cluster, Akkord-Stöße', poly: true, color: '#bf8cff', inst: 'ravestabdreck', vol: 0.6, ch: 2 },
-  { id: 'bass', name: 'Bass', desc: 'Bass zwischen den Kicks', poly: false, color: '#ff375f', inst: 'knarzbass', vol: 0.7, ch: 3 },
+  { id: 'lead', name: 'Lead', desc: 'Hauptriff', poly: false, color: '#ff9f0a', inst: 'hardlead', vol: 0.9, ch: 0 },
+  { id: 'konter', name: 'Layer', desc: 'Doppelung des Riffs (Oktave, Terz)', poly: false, color: '#64d2ff', inst: 'hardlead', vol: 0.6, ch: 1 },
+  { id: 'stab', name: 'Stabs', desc: 'Hits, Cluster, Akkord-Stöße', poly: true, color: '#bf8cff', inst: 'ravestab', vol: 0.6, ch: 2 },
+  { id: 'bass', name: 'Bass', desc: 'Bass zwischen den Kicks', poly: false, color: '#ff375f', inst: 'offbeatbass', vol: 0.7, ch: 3 },
   { id: 'fx', name: 'FX', desc: 'Schreie, Stürze, Einwürfe', poly: false, color: '#30d158', inst: 'fiepser', vol: 0.6, ch: 4 },
   { id: 'perc', name: 'Perc', desc: 'Metall, Hats, Clap', poly: true, color: '#ffd60a', inst: 'metallhit', vol: 0.5, ch: 5 },
 ];
@@ -165,7 +165,7 @@ export function defaultDesign() {
     v: 2, name: '', bpm: 190, root: 0, scale: 'phryg', bars: 8,
     tracks: Object.fromEntries(ROLE_IDS.map((r) => [r, defaultTrack(r)])),
     kick: { on: true, own: true, hat: true, vol: 0.8, steps: Array.from({ length: 8 }, () => FULL.slice()) },
-    vision: null, plan: null, motif: null,
+    riff: null,
   };
 }
 export const audible = (d, role) => { const t = d.tracks[role], solo = ROLE_IDS.some((r) => d.tracks[r].solo); return t.on && !t.mute && (!solo || t.solo); };
@@ -223,9 +223,7 @@ export function sanitize(d0, instIds = null) {
   const k = isObj(d.kick) ? d.kick : {};
   o.kick = { on: k.on === undefined ? true : !!k.on, own: k.own === undefined ? true : !!k.own, hat: k.hat === undefined ? true : !!k.hat, vol: num(k.vol, 0, 1, 0.8) };
   o.kick.steps = Array.from({ length: o.bars }, (_, b) => (Array.isArray(k.steps) && Array.isArray(k.steps[b]) ? [...new Set(k.steps[b].map((s) => Math.round(+s)).filter((s) => s >= 0 && s < SPB))].sort((x, y) => x - y) : FULL.slice()));
-  o.vision = isObj(d.vision) ? d.vision : null;
-  o.plan = Array.isArray(d.plan) && d.plan.length === o.bars ? d.plan.map((p) => (isObj(p) ? p : {})) : null;
-  o.motif = isObj(d.motif) ? d.motif : null;
+  o.riff = isObj(d.riff) ? d.riff : null;
   return o;
 }
 

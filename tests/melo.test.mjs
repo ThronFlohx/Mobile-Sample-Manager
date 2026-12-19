@@ -1,8 +1,8 @@
-// Tests für den Tekk-Komponisten (melotheory.js, komponist.js, produzent.js, melosynth.js, melorender.js)
+// Tests für den Melo-Builder (melotheory.js, riff.js, melosynth.js, melorender.js)
 import assert from 'node:assert/strict';
 import * as T from '../js/melotheory.js';
-import * as K from '../js/komponist.js';
-import * as P from '../js/produzent.js';
+import * as RF from '../js/riff.js';
+import * as LS from '../js/liveset.js';
 import * as M from '../js/melosynth.js';
 import * as MR from '../js/melorender.js';
 
@@ -40,151 +40,155 @@ for (const k of T.KICK_PATS) for (let b = 0; b < 8; b++) for (const x of k.f(b))
   T.pbClear(d, 'lead', [1]); assert.deepEqual(d.tracks.lead.pb, []);
   // sanitize: Grenzen und Unsinn
   const s = T.sanitize({ bars: 3, bpm: 999, tracks: { lead: { src: { inst: 'gibtsnicht', type: 'quatsch' }, notes: [{ s: 0, l: 2, m: 60, fx: 42 }, { s: 999, l: 1, m: 60 }] } } }, M.PRESET_IDS);
-  assert.equal(s.bars, 8); assert.equal(s.bpm, 230); assert.equal(s.tracks.lead.src.inst, 'screech'); assert.equal(s.tracks.lead.src.type, 'synth');
+  assert.equal(s.bars, 8); assert.equal(s.bpm, 230); assert.equal(s.tracks.lead.src.inst, 'hardlead'); assert.equal(s.tracks.lead.src.type, 'synth');
   assert.equal(s.tracks.lead.notes.length, 1); assert.equal(s.tracks.lead.notes[0].fx, 9);
   // einstimmig: keine Überlappungen, mehrstimmig: Akkorde erlaubt
   assert.deepEqual(T.fixOverlaps([{ s: 0, l: 8, m: 60 }, { s: 4, l: 2, m: 62 }]).map((n) => n.l), [4, 2]);
   assert.equal(T.fixOverlaps([{ s: 0, l: 4, m: 60 }, { s: 0, l: 4, m: 63 }, { s: 0, l: 4, m: 63 }], true).length, 2);
 }
 
-// ---------------------------------------------------------------- Komponist: Vision, Plan, Musik
-assert.ok(K.THEMES.length >= 12);
 const ids = new Set(M.PRESET_IDS);
-for (const th of K.THEMES) {
-  for (const [r, list] of Object.entries(th.sounds)) for (const i of list) assert.ok(ids.has(i), `${th.id}/${r}: Klang ${i} fehlt`);
-  for (const [s] of th.scales) assert.ok(T.SCALES.some((x) => x.id === s), th.id + ': ' + s);
-  for (const [a] of th.arcs) assert.ok(K.ARCS[a], th.id + ': Bogen ' + a);
-  for (const [k] of th.inter) assert.ok(T.KICK_PATS.some((x) => x.id === k), th.id + ': Kick ' + k);
-  for (const id of th.pbs) assert.ok(T.PB_PRESETS.some((p) => p.id === id), th.id + ': ' + id);
-  for (const c of Object.keys(th.cells)) assert.ok(K.CELLS[c], th.id + ': Zelle ' + c);
-}
-const runs = (ns, root, scale) => { let mx = 0, run = 0, dir = 0; for (let i = 1; i < ns.length; i++) { const iv = ns[i].m - ns[i - 1].m, a = Math.abs(iv); if ((a === 1 || a === 2) && T.inScale(ns[i].m, root, scale) && Math.sign(iv) === dir) run++; else { run = a === 1 || a === 2 ? 1 : 0; dir = Math.sign(iv); } mx = Math.max(mx, run); } return mx + 1; };
-const motifs = new Set();
-let outOfScale = 0, total = 0, pitched = 0, longRuns = 0, bars = 0;
-for (const th of K.THEMES) {
-  for (const seed of [1, 7, 23]) {
-    const r = K.compose(T.defaultDesign(), { theme: th.id, seed, bars: 8 });
-    const d = r.d, what = `${th.id}/${seed}`;
-    assert.equal(d.vision.theme, th.id); assert.equal(d.plan.length, 8); assert.ok(d.motif.A.length, what + ': Motiv');
-    assert.ok(d.tracks.lead.notes.length >= 8, what + ': Lead hat Töne');
-    assert.ok(r.critique.score > 0.4 && r.critique.score <= 1, what + ': Kritik ' + r.critique.score);
-    validNotes(d, what); stable(d, what);
-    const D = K.describe(d, r.critique); assert.ok(D.title && D.text.length > 60, what + ': Konzept erklärt');
-    motifs.add(JSON.stringify(d.motif.A.map((n) => [n.o, n.iv])));
-    for (const n of d.tracks.lead.notes) { total++; if (!T.inScale(n.m, d.root, d.scale)) outOfScale++; if (n.fx || n.sl) pitched++; }
-    if (T.hasPb(d.tracks.lead)) pitched += 4;
-    for (let b = 0; b < 8; b++) { bars++; if (runs(T.barNotes(d.tracks.lead, b), d.root, d.scale) >= 5) longRuns++; }
-    // reproduzierbar
-    if (seed === 1) assert.deepEqual(K.compose(T.defaultDesign(), { theme: th.id, seed, bars: 8 }).d, d, what + ': gleicher Seed, gleiches Ergebnis');
-  }
-}
-assert.ok(motifs.size === K.THEMES.length * 3, 'jedes Konzept hat ein eigenes Motiv');
-assert.ok(outOfScale / total > 0.08, `tonartfremde Töne: ${outOfScale}/${total}`);
-assert.ok(pitched / total > 0.12, `Pitch-Bewegung: ${pitched}/${total}`);
-assert.ok(longRuns / bars < 0.06, `brave Tonleiterläufe: ${longRuns}/${bars}`);
-// Kick-Melo-Wechselspiel: im Wahnsinn weicht die Melo der Kick aus
+// ---------------------------------------------------------------- Riff-Baukasten: Harmonie
 {
-  let on = 0, all = 0;
-  for (const seed of [2, 3, 4, 5]) {
-    const d = K.compose(T.defaultDesign(), { theme: 'wahnsinn', seed }).d;
-    const hits = new Set(T.kickHits(d));
-    for (const n of d.tracks.lead.notes) { all++; if (hits.has(n.s)) on++; }
-  }
-  assert.ok(on / all < 0.2, `Wahnsinn: Töne auf der Kick ${on}/${all}`);
-}
-// Bögen: Treppe und späte Explosion werden zum Ende intensiver
-{
-  let up = 0, n = 0;
-  for (let seed = 1; seed <= 16; seed++) {
-    const d = K.compose(T.defaultDesign(), { theme: 'exzess', seed }).d;
-    if (d.vision.arc !== 'treppe' && d.vision.arc !== 'spaet') continue;
-    n++;
-    const A = K.analyze(d).bars, a = (A[0].intensity + A[1].intensity) / 2, b = (A[6].intensity + A[7].intensity) / 2;
-    if (b > a) up++;
-  }
-  assert.ok(n >= 2 && up / n >= 0.7, `Steigerung: ${up}/${n}`);
-}
-// Gezielt neu: nur die gewählten Takte ändern sich
-{
-  const d = K.compose(T.defaultDesign(), { theme: 'wut', seed: 9 }).d;
-  const r = K.recompose(d, { bars: [5], roles: ['lead'], seed: 4, reroll: true });
-  for (const b of [0, 1, 2, 3, 4, 6, 7]) assert.deepEqual(T.barNotes(r.d.tracks.lead, b), T.barNotes(d.tracks.lead, b), `Takt ${b + 1} bleibt`);
-  assert.deepEqual(r.d.tracks.stab.notes, d.tracks.stab.notes, 'andere Spuren bleiben');
-  const one = K.regenNote(d, 'lead', d.tracks.lead.notes[3].s, 2);
-  const diff = one.tracks.lead.notes.filter((n, i) => JSON.stringify(n) !== JSON.stringify(d.tracks.lead.notes[i]));
-  assert.ok(diff.length <= 1, 'ein Ton neu');
-  // Grundidee behalten, andere Melodie: Rhythmus des Motivs bleibt
-  const m = K.recompose(d, { newMotif: 'pitch', seed: 3 });
-  assert.deepEqual(m.d.motif.A.map((n) => n.o), d.motif.A.map((n) => n.o));
-  assert.notDeepEqual(m.d.motif.A.map((n) => n.iv), d.motif.A.map((n) => n.iv));
-  // Pattern ohne Konzept (von Hand gebaut): Konzept wird abgeleitet
-  const h = T.defaultDesign(); h.tracks.lead.notes = [{ s: 0, l: 2, m: 60, v: 0.9, sl: false, fx: 0 }, { s: 6, l: 1, m: 61, v: 0.8, sl: false, fx: 0 }, { s: 10, l: 2, m: 66, v: 0.8, sl: false, fx: 4 }];
-  const hh = K.recompose(h, { bars: [1, 2, 3], seed: 1 }).d;
-  assert.ok(hh.vision && hh.plan && hh.motif); assert.deepEqual(T.barNotes(hh.tracks.lead, 0), h.tracks.lead.notes);
-  assert.ok(T.barNotes(hh.tracks.lead, 2).length, 'abgeleitetes Motiv wird weiterentwickelt');
-}
-// Lernen
-{
-  let p = K.newPrefs();
-  assert.equal(K.tasteLines(p).length, 1);
-  const d = K.compose(T.defaultDesign(), { theme: 'horror', seed: 2 }).d;
-  for (let i = 0; i < 3; i++) p = K.learn(p, d, 2);
-  p = K.learn(p, K.compose(T.defaultDesign(), { theme: 'euphorie', seed: 2 }).d, -1);
-  assert.ok(p.themes.horror > 5 && p.themes.euphorie < 0);
-  assert.ok(K.tasteLines(p).some((l) => l.includes('Horror')));
-  let horror = 0;
-  for (let s = 1; s <= 40; s++) if (K.makeVision({ seed: s, prefs: p, risk: 0.2 }).theme === 'horror') horror++;
-  assert.ok(horror >= 8, `Vorliebe wirkt: ${horror}/40`);
-  assert.ok(K.prefTerm(p, K.analyze(d).total) > -0.05);
+  const A = 9, rel = (L, cr) => L.map((i) => (i + cr) % 12);
+  const V = RF.barScale(A, 'moll', [7, 'M']); assert.ok(rel(V, 4).includes(8), 'V-Dur in a-Moll hat den Leitton G#');
+  const N = RF.barScale(A, 'moll', [1, 'M']); assert.ok(rel(N, 10).includes(10), 'bII in Moll: B statt H');
+  assert.equal(N.length, 7);
+  const ctx = RF.contexts(0, 'phrdom', 'stehend'); assert.deepEqual(ctx[0].chord, [0, 'M'], 'Phrygisch-Dominant: Grundakkord Dur');
+  assert.equal(RF.progLabel(9, 'abgrund'), 'Am – G – F – E');
+  assert.equal(RF.progLabel(0, 'boese'), 'Cm – Db – Cm');
+  for (const r of RF.RHYTHMS) { assert.equal(r.p.length, 16, r.id); assert.ok(RF.onsets(r.id).length >= 3, r.id); }
+  for (const f of RF.FORMS) for (const r of f.rh) assert.ok(RF.RHYTHMS.some((x) => x.id === r), f.id + ': ' + r);
+  for (const f of RF.FORMS) if (f.snd) assert.ok(ids.has(f.snd), f.id + ': Klang ' + f.snd);
 }
 
-// ---------------------------------------------------------------- Produzent: Ansagen
+// ---------------------------------------------------------------- Riff-Baukasten: Regeln
+const isChordTone = (m, c) => RF.QUAL[c.chord[1]].some((i) => pc(m - c.cr - i) === 0);
+let builds = 0, longRuns = 0, barsSeen = 0, strongHits = 0, strongCT = 0;
+for (const f of RF.FORMS) {
+  for (const scale of RF.KEY_SCALES) {
+    for (const prog of RF.PROGS.map((p) => p.id)) {
+      const rhythm = f.rh[(builds++) % f.rh.length];
+      const d0 = T.defaultDesign(); d0.root = (builds * 5) % 12; d0.scale = scale;
+      const rf = { ...RF.defaultRiff(), form: f.id, rhythm, prog, spice: 0, pfx: 0, seed: builds };
+      const d = RF.build(d0, rf), what = `${f.id}/${rhythm}/${prog}/${scale}`, L = d.tracks.lead.notes;
+      validNotes(d, what); stable(d, what);
+      assert.ok(L.length >= 3, what + ': zu wenig Töne');
+      assert.deepEqual(RF.build(d0, rf), d, what + ': reproduzierbar');
+      const ctxs = RF.contexts(d.root, d.scale, prog), key = RF.contexts(d.root, d.scale, 'stehend')[0];
+      // sauber: nur Töne aus Tonart bzw. Takt-Skala
+      for (const n of L) { const b = Math.floor(n.s / T.SPB), c = ctxs[b % 4]; assert.ok(c.pcs.includes(pc(n.m)) || key.pcs.includes(pc(n.m)), `${what}: Fremdton ${T.noteName(n.m)} in Takt ${b + 1}`); }
+      // Lage und Sprünge
+      const ms = L.map((n) => n.m); assert.ok(Math.max(...ms) - Math.min(...ms) <= 30, what + ': Umfang ' + (Math.max(...ms) - Math.min(...ms)));
+      for (let b = 0; b < d.bars; b++) { const bm = T.barNotes(d.tracks.lead, b).map((n) => n.m); if (bm.length) assert.ok(Math.max(...bm) - Math.min(...bm) <= 20, `${what}: Takt ${b + 1} Umfang ${Math.max(...bm) - Math.min(...bm)}`); }
+      // Wiederholung: Takt 1–3 kehren in Takt 5–7 genau wieder (Variation nur am Phrasenende)
+      for (const b of [0, 1, 2]) assert.deepEqual(T.barNotes(d.tracks.lead, b + 4).map((n) => [n.s - 4 * T.SPB, n.m]), T.barNotes(d.tracks.lead, b).map((n) => [n.s, n.m]), `${what}: Takt ${b + 5} = Takt ${b + 1}`);
+      // Akkordtöne auf den Schlägen (Formen, die Akkorden folgen)
+      if (['hook', 'halb', 'schrei', 'oktav', 'arp'].includes(f.id)) {
+        for (const n of L) { const b = Math.floor(n.s / T.SPB); if (b % 4 === 3 || n.s % 4) continue; strongHits++; if (isChordTone(n.m, ctxs[b % 4])) strongCT++; }
+      }
+      // keine braven Tonleiterläufe (außer als Lauf am Phrasenende)
+      for (let b = 0; b < d.bars; b++) {
+        if (b % 4 === 3) continue;
+        barsSeen++;
+        const ns = T.barNotes(d.tracks.lead, b); let run = 0, dir = 0, mx = 0;
+        for (let i = 1; i < ns.length; i++) { const dm = ns[i].m - ns[i - 1].m, a = Math.abs(dm); if (a >= 1 && a <= 2 && Math.sign(dm) === dir) run++; else { run = a >= 1 && a <= 2 ? 1 : 0; dir = Math.sign(dm); } mx = Math.max(mx, run); }
+        if (mx >= 4) longRuns++;
+      }
+      if (f.id === 'halb') { assert.ok(L.every((n) => n.s % T.SPB >= 8), what + ': Melo nur hinten'); assert.ok(d.kick.steps.every((s) => s.join() === '0,4'), what + ': Kick vorne'); }
+      if (f.poly) assert.ok(d.tracks.lead.poly && L.length > RF.onsets(rhythm).length, what + ': Stab-Akkorde');
+    }
+  }
+}
+assert.ok(strongCT / strongHits > 0.97, `Akkordtöne auf den Schlägen: ${strongCT}/${strongHits}`);
+assert.ok(longRuns / barsSeen < 0.04, `Tonleiterläufe: ${longRuns}/${barsSeen}`);
+// Reibung: jeder Fremdton ist ein Halbton-Anlauf in den nächsten Ton auf einem Schlag
 {
-  const pb = (s, n = 8) => P.parseBars(P.norm(s), n);
-  assert.deepEqual(pb('Ab Takt 5 soll es eskalieren'), [4, 5, 6, 7]);
-  assert.deepEqual(pb('takt 3 bis 6'), [2, 3, 4, 5]);
-  assert.deepEqual(pb('die letzten zwei Takte'), [6, 7]);
-  assert.deepEqual(pb('im dritten Takt'), [2]);
-  assert.deepEqual(pb('zweite Hälfte'), [4, 5, 6, 7]);
-  assert.deepEqual(pb('am Ende'), [6, 7]);
-  assert.equal(pb('mach es böser'), null);
-  const d0 = K.compose(T.defaultDesign(), { theme: 'euphorie', seed: 5 }).d;
-  const c = (t, d = d0) => P.command(d, t, { seed: 3 });
-  let r = c('Mach das deutlich boshafter');
-  assert.deepEqual(r.matched, ['boese']); assert.ok(r.d.vision.tgt.diss > d0.vision.tgt.diss); assert.notEqual(r.d.scale, d0.scale);
-  r = c('Ab Takt 5 soll es komplett eskalieren');
-  assert.ok(r.d.plan.slice(4).every((p) => p.role === 'eskalation'));
-  for (const b of [0, 1, 2]) assert.deepEqual(T.barNotes(r.d.tracks.lead, b), T.barNotes(d0.tracks.lead, b), 'vorne bleibt');
-  r = c('Mehr quietschende Töne und weniger klassische Harmonie');
-  assert.deepEqual(r.matched.sort(), ['harmonie', 'quietsch']);
-  assert.ok(r.d.vision.tgt.squeak > d0.vision.tgt.squeak && r.d.vision.tgt.diss > d0.vision.tgt.diss);
-  r = c('Behalte die Grundidee, entwickle aber eine völlig andere Melodie');
-  assert.deepEqual(r.d.motif.A.map((n) => n.o), d0.motif.A.map((n) => n.o));
-  r = c('Überrasch mich mit etwas, worauf ich selbst nicht gekommen wäre');
-  assert.equal(r.action, 'compose'); assert.notEqual(r.d.vision.theme, d0.vision.theme);
-  assert.equal(c('rückgängig').action, 'undo');
-  assert.equal(c('blabla').action, 'none');
-  assert.equal(c('was hast du dir dabei gedacht?').action, 'explain');
-  r = c('ohne bass, konter aus'); assert.ok(!r.d.tracks.bass.on && !r.d.tracks.konter.on);
-  r = c('tempo 200'); assert.equal(r.d.bpm, 200);
-  r = c('in fis phrygisch'); assert.equal(r.d.root, 6); assert.equal(r.d.scale, 'phryg');
-  r = c('mach es 16 takte lang'); assert.equal(r.d.bars, 16); assert.equal(r.d.plan.length, 16);
-  r = c('halbes pattern'); assert.ok(r.d.kick.steps.every((s) => JSON.stringify(s) === '[0,4]'));
-  r = c('Break vor dem Ende'); assert.equal(r.d.plan[6].role, 'break');
-  r = c('das ist langweilig'); assert.equal(r.reward, -1);
-  for (const s of P.SUGGESTIONS) { const x = c(s); assert.notEqual(x.action, 'none', s); if (x.action !== 'undo') { validNotes(x.d, s); stable(x.d, s); } }
+  let chrom = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    const f = RF.FORMS[seed % RF.FORMS.length]; if (f.poly) continue;
+    const d0 = T.defaultDesign(); d0.root = seed % 12; d0.scale = RF.KEY_SCALES[seed % 5];
+    const prog = RF.PROGS[seed % RF.PROGS.length].id;
+    const d = RF.build(d0, { ...RF.defaultRiff(), form: f.id, rhythm: f.rh[0], prog, spice: 2, pfx: 2, seed });
+    const ctxs = RF.contexts(d.root, d.scale, prog), key = RF.contexts(d.root, d.scale, 'stehend')[0], L = d.tracks.lead.notes;
+    L.forEach((n, i) => {
+      const c = ctxs[Math.floor(n.s / T.SPB) % 4];
+      if (c.pcs.includes(pc(n.m)) || key.pcs.includes(pc(n.m))) return;
+      chrom++;
+      const nx = L[i + 1];
+      assert.ok(nx && Math.abs(nx.m - n.m) === 1 && nx.s % 4 === 0 && nx.s - n.s <= 2, `Reibung löst sich nicht auf: ${T.noteName(n.m)} @${n.s}`);
+    });
+  }
+  assert.ok(chrom > 10, 'Reibung kommt vor: ' + chrom);
+}
+// Variieren, Begleitung, Takt neu, Vorschläge
+{
+  const d0 = T.defaultDesign(); d0.root = 9; d0.scale = 'moll';
+  const d = RF.build(d0, { ...RF.defaultRiff(), form: 'ostinato', rhythm: 'dreier', prog: 'abgrund', seed: 4 });
+  const on = (x, b = 0) => T.barNotes(x.tracks.lead, b).map((n) => n.s);
+  const t = RF.vary(d, 'toene', 2); assert.deepEqual(on(t), on(d), 'Neue Töne: Rhythmus bleibt'); assert.notDeepEqual(t.tracks.lead.notes.map((n) => n.m), d.tracks.lead.notes.map((n) => n.m));
+  const r = RF.vary(d, 'rhythmus', 2); assert.notEqual(r.riff.rhythm, d.riff.rhythm); assert.equal(r.riff.form, 'ostinato');
+  const e = RF.vary(d, 'ende', 5); for (const b of [0, 1, 2]) assert.deepEqual(T.barNotes(e.tracks.lead, b), T.barNotes(d.tracks.lead, b), 'Neue Enden: Takt ' + (b + 1) + ' bleibt');
+  const a = RF.vary(d, 'akkorde', 1); assert.notEqual(a.riff.prog, d.riff.prog); assert.equal(a.riff.seed, d.riff.seed);
+  // Begleitung: Lead bleibt (auch von Hand bearbeitet), Layer = Oktave, Bass offbeat, Stabs Dreiklänge
+  const h = JSON.parse(JSON.stringify(d)); h.tracks.lead.notes[0].m += 1;
+  const c = RF.accomp(h, { ...d.riff, layer: 'okt', bass: 'offbeat', stab: 'offbeat' });
+  assert.deepEqual(c.tracks.lead.notes, T.sanitize(h).tracks.lead.notes);
+  assert.deepEqual(c.tracks.konter.notes.map((n) => n.m), c.tracks.lead.notes.map((n) => n.m + 12));
+  assert.ok(c.tracks.bass.notes.every((n) => n.s % 4 === 2 && n.m < 50) && c.tracks.bass.on);
+  assert.ok(c.tracks.stab.on && c.tracks.stab.notes.length === d.bars * 4 * 3);
+  const s = RF.build(d0, { ...d.riff, arr: 'steigern', stab: 'liegend', layer: 'terz' });
+  assert.ok(s.tracks.stab.notes.every((n) => n.s >= 4 * T.SPB) && s.tracks.konter.notes.every((n) => n.s >= 4 * T.SPB), 'Steigern: Layer und Stabs erst in der zweiten Hälfte');
+  const br = RF.build(d0, { ...d.riff, arr: 'break' }); assert.deepEqual(br.kick.steps[7], [0]); assert.equal(br.kick.steps[0].length, 4);
+  // Takt neu: nur dieser Takt
+  const rb = RF.rebar(d, 5, 3);
+  for (const b of [0, 1, 2, 3, 4, 6, 7]) assert.deepEqual(T.barNotes(rb.tracks.lead, b), T.barNotes(d.tracks.lead, b));
+  assert.notDeepEqual(T.barNotes(rb.tracks.lead, 5), T.barNotes(d.tracks.lead, 5));
+  // Vorschläge: vier verschiedene Formen, wenn offen
+  const sg = RF.suggest(d0, { form: 'auto', rhythm: 'auto', prog: 'auto' }, 7);
+  assert.equal(sg.length, 4); assert.equal(new Set(sg.map((x) => x.rf.form)).size, 4);
+  for (const x of sg) { validNotes(x.d, 'Vorschlag'); assert.equal(x.d.riff.form, x.rf.form); }
+  const fixed = RF.suggest(d0, { form: 'hook', rhythm: 'dreier', prog: 'drama' }, 7);
+  assert.ok(fixed.every((x) => x.rf.form === 'hook' && x.rf.prog === 'drama'));
+  assert.ok(new Set(fixed.map((x) => JSON.stringify(x.d.tracks.lead.notes))).size === 4, 'gleiche Vorgaben, vier verschiedene Riffs');
+  // 16 Takte: zweite Hälfte ist eine Variation, nicht dasselbe
+  const L16 = RF.build({ ...d0, bars: 16 }, { ...d.riff, form: 'hook' });
+  assert.equal(L16.bars, 16); assert.notDeepEqual(T.barNotes(L16.tracks.lead, 8).map((n) => n.m), T.barNotes(L16.tracks.lead, 0).map((n) => n.m));
+}
+
+// ---------------------------------------------------------------- Live-Set
+{
+  const d0 = T.defaultDesign(); d0.root = 2; d0.scale = 'phryg';
+  const d = RF.build(d0, { ...RF.defaultRiff(), form: 'hook', rhythm: 'dreier', prog: 'boese', seed: 6 });
+  const sc = LS.scenes(d), on = (x) => T.ROLE_IDS.filter((r) => x.tracks[r].on);
+  assert.deepEqual(Object.keys(sc), LS.SCENES.map((x) => x.id));
+  for (const [id, x] of Object.entries(sc)) { validNotes(T.sanitize(x, M.PRESET_IDS), 'Szene ' + id); assert.equal(x.bars, d.bars); }
+  assert.deepEqual(on(sc.intro), []); assert.ok(sc.intro.kick.on && sc.intro.kick.hat);
+  assert.deepEqual(on(sc.riff), ['lead']); assert.deepEqual(sc.riff.tracks.lead.notes, d.tracks.lead.notes, 'Riff-Szene = dein Riff');
+  assert.ok(on(sc.druck).includes('konter') && on(sc.druck).includes('stab'), 'Druck: Layer und Stabs');
+  assert.ok(sc.halb.tracks.lead.notes.every((n) => n.s % T.SPB >= 8) && sc.halb.kick.steps.every((k) => k.join() === '0,4'), 'Halbes Pattern');
+  assert.ok(sc.break.kick.steps.slice(0, -1).every((k) => !k.length) && sc.break.kick.steps[d.bars - 1].length > 3, 'Break: Kick raus, am Ende Roll');
+  assert.ok(sc.eskal.tracks.lead.notes.length > d.tracks.lead.notes.length && sc.eskal.tracks.konter.notes.every((n, i) => n.m === sc.eskal.tracks.lead.notes[i].m + 12));
+  assert.ok(T.hasPb(sc.absturz.tracks.lead) && T.pbAt(sc.absturz.tracks.lead, (d.bars - 1) * T.SPB + 15) < -15, 'Absturz: Pitch fällt');
+  const ch = LS.chain(sc, LS.DEFAULT_FLOW);
+  assert.equal(ch.bars, d.bars * LS.DEFAULT_FLOW.length); assert.equal(ch.kick.steps.length, ch.bars);
+  assert.equal(ch.tracks.lead.pb.length, ch.bars * T.SPB * T.PBR);
+  assert.ok(ch.tracks.lead.notes.every((n) => n.s < ch.bars * T.SPB));
+  const mid = T.projectMidi(ch); assert.equal(String.fromCharCode(...mid.slice(0, 4)), 'MThd');
+  assert.ok(Math.abs(LS.flowSeconds(d, LS.DEFAULT_FLOW) - LS.DEFAULT_FLOW.length * d.bars * 4 * 60 / d.bpm) < 1e-9);
+  const o = MR.renderAll(T.sanitize(sc.break, M.PRESET_IDS), null); finite(o.mix, 'Break-Szene'); assert.ok(peak(o.mix) <= 0.892);
 }
 
 // ---------------------------------------------------------------- MIDI
 {
-  const d = K.compose(T.defaultDesign(), { theme: 'absturz', seed: 3 }).d;
+  const d = RF.build(T.defaultDesign(), { ...RF.defaultRiff(), form: 'schrei', rhythm: 'lang', pfx: 2, layer: 'okt', stab: 'offbeat', bass: 'offbeat', seed: 3 });
   for (const r of T.ROLE_IDS) d.tracks[r].on = true;
   const mid = T.projectMidi(d);
   assert.equal(String.fromCharCode(...mid.slice(0, 4)), 'MThd');
   assert.equal(mid[9], 1, 'Typ 1');
   let tracks = 0, bends = 0;
   for (let i = 0; i < mid.length - 4; i++) { if (mid[i] === 0x4d && mid[i + 1] === 0x54 && mid[i + 2] === 0x72 && mid[i + 3] === 0x6b) tracks++; if ((mid[i] & 0xf0) === 0xe0 && mid[i + 1] < 128 && mid[i + 2] < 128) bends++; }
-  assert.ok(tracks >= 8, `Spuren: ${tracks}`); assert.ok(bends > 20, 'Pitchbend für Effekte und Kurven');
+  assert.ok(tracks >= 6, `Spuren: ${tracks}`); assert.ok(bends > 20, 'Pitchbend für Effekte und Kurven');
 }
 
 // ---------------------------------------------------------------- Klang
@@ -246,14 +250,14 @@ for (const p of plain) {
 }
 {
   // Alle Spuren rendern: Synth, FX-Ton, Kick-Top, Bibliotheks-Sample
-  const d = K.compose(T.defaultDesign(), { theme: 'wahnsinn', seed: 4, bars: 2 }).d;
+  const d = RF.build({ ...T.defaultDesign(), bars: 2 }, { ...RF.defaultRiff(), form: 'hook', layer: 'okt', stab: 'offbeat', bass: 'offbeat', seed: 4 });
   for (const r of T.ROLE_IDS) d.tracks[r].on = true;
   d.tracks.lead.src = { ...d.tracks.lead.src, type: 'fx', fx: { type: 'acid', style: 0, seed: 3 }, base: 48 };
   d.tracks.konter.src = { ...d.tracks.konter.src, type: 'kicktop', base: 36 };
-  d.tracks.fx.src = { ...d.tracks.fx.src, type: 'lib', lib: { uid: 'x', name: 'x' }, base: 60 };
+  d.tracks.stab.src = { ...d.tracks.stab.src, type: 'lib', lib: { uid: 'x', name: 'x' }, base: 60 };
   MR.setLib('x', Float32Array.from({ length: RATE / 2 }, (_, i) => Math.sin((i * 2 * Math.PI * 261.6) / RATE)));
   const o = MR.renderAll(d, null), L = Math.round(2 * 16 * (60 / d.bpm / 4) * RATE);
-  for (const k of [...T.ROLE_IDS, 'kick', 'melo', 'mix']) { assert.ok(o[k], k); assert.equal(o[k].length, L, k); finite(o[k], k); }
+  for (const k of [...T.ROLE_IDS.filter((r) => d.tracks[r].notes.length), 'kick', 'melo', 'mix']) { assert.ok(o[k], k); assert.equal(o[k].length, L, k); finite(o[k], k); }
   assert.ok(peak(o.mix) <= 0.892 && peak(o.lead) > 0.5);
   finite(MR.previewNote(60, d.tracks.lead, 190, null), 'Vorhören FX-Ton');
 }

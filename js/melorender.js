@@ -1,4 +1,4 @@
-// melorender.js — rendert ein Projekt des Tekk-Komponisten: Synth-Spuren, Sampler-Spuren (FX-Ton, Kick-Top, Sample),
+// melorender.js — rendert ein Projekt des Melo-Builders: Synth-Spuren, Sampler-Spuren (FX-Ton, Kick-Top, Sample),
 // die Führungs-Kick und die Mixe. Läuft im Worker (melo-worker.js) und als Ausweichweg im Hauptthread.
 // Jede Spur wird nur neu gerechnet, wenn sich ihre Eingaben geändert haben.
 import { render, renderNote, renderSampler, renderGuide, mixLayers } from './melosynth.js';

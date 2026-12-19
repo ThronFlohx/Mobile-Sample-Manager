@@ -1,4 +1,4 @@
-// melosynth.js — Klangerzeuger des Tekk-Komponisten: Leads, Screeches, Hoover, Acid, Quäker, Industrial, Stabs, Bässe, dunkle Flächen und Perc.
+// melosynth.js — Klangerzeuger des Melo-Builders: Leads, Screeches, Hoover, Acid, Quäker, Industrial, Stabs, Bässe, dunkle Flächen und Perc.
 // Engines: Analog (PolyBLEP, Supersaw, Zustandsvariablen-Filter), FM, gezupfte Saite (Karplus-Strong), Additiv, Formant, Atem.
 // Pro Note: Anschlag, Slide und 9 Tonhöhen-Effekte, dazu eine freie Pitch-Kurve. Danach Verzerrer, Bitcrusher, Chorus, Echo, Hall.
 // Dazu ein Sampler: FX-Töne, die Kick-Top oder ein Sample aus der Bibliothek spielen die Noten – gepitcht statt gesynthet.
