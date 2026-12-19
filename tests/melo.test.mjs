@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as T from '../js/melotheory.js';
 import * as RF from '../js/riff.js';
 import * as LS from '../js/liveset.js';
+import * as MG from '../js/melogen.js';
 import * as M from '../js/melosynth.js';
 import * as MR from '../js/melorender.js';
 
@@ -333,5 +334,77 @@ for (const p of plain) {
   const mid = T.projectMidi(ch); assert.ok(mid.length > 100);
   assert.equal(LS.chainSegs(sc, []), null);
   assert.equal(LS.chainSegs(sc, [{ id: 'gibtsnicht', from: 0, bars: 2 }]), null);
+}
+// ---------------------------------------------------------------- melogen: Stimmungen, Strahlsuche, Sperren
+{
+  const barJ = (d, b, r = 'lead') => JSON.stringify(T.barNotes(d.tracks[r], b));
+  for (const P of MG.MOODS) {
+    for (const x of P.lead) assert.ok(M.PRESET_IDS.includes(x), `Lead-Preset ${x}`);
+    assert.ok(M.PRESET_IDS.includes(P.stab.inst) && M.PRESET_IDS.includes(P.bass.inst), `Begleit-Presets ${P.id}`);
+    for (const bars of [1, 2, 3, 4, 8, 16]) {
+      const d = MG.applyMood(T.sanitize({ bars }), P.id, 3);
+      assert.ok(d.tracks.lead.notes.length > 0, `${P.id} ${bars} Takte: leer`);
+      validNotes(d, `${P.id} ${bars}`);
+      stable(d, `${P.id} ${bars} sanitize`);
+    }
+  }
+  // Regeln über viele Würfe: Akkordtöne auf den Schlägen, Grundton am Schluss, keine Riesensprünge
+  for (const id of ['duester', 'hymne', 'melancholie', 'euphorie']) {
+    let ok = 0, all = 0, endT = 0, ends = 0, huge = 0, ivs = 0;
+    for (let s = 1; s <= 12; s++) {
+      const d = MG.applyMood(T.sanitize({ bars: 8 }), id, s), ch = d.gen.chords.map((c) => RF.QUAL[c[1]].map((i) => pc(d.root + c[0] + i)));
+      const ns = d.tracks.lead.notes;
+      for (const n of ns) if (n.s % 16 === 0) { all++; if (ch[Math.floor(n.s / 16)].includes(pc(n.m))) ok++; }
+      for (let i = 1; i < ns.length; i++) { ivs++; if (Math.abs(ns[i].m - ns[i - 1].m) > 12) huge++; }
+      const last = ns[ns.length - 1];
+      if (ns.some((n) => n.s >= 7 * 16)) { ends++; if (pc(last.m) === pc(d.root) || ch[7].includes(pc(last.m))) endT++; }
+    }
+    assert.ok(ok / all >= 0.8, `${id}: Akkordtöne auf Takt-Eins ${ok}/${all}`);
+    assert.ok(endT / ends >= 0.9, `${id}: Schlusston ${endT}/${ends}`);
+    assert.ok(huge / ivs <= 0.02, `${id}: Sprünge > Oktave ${huge}/${ivs}`);
+  }
+  // Bestimmt: gleicher Seed → gleiches Stück
+  const h1 = MG.applyMood(T.sanitize({ bars: 8 }), 'hymne', 5), h2 = MG.applyMood(T.sanitize({ bars: 8 }), 'hymne', 5);
+  assert.deepEqual(h1, h2, 'gleicher Seed, gleiches Stück');
+  // Sperren halten über alle Änderungen
+  let d = MG.toggleLock(h1, 2);
+  assert.deepEqual(d.gen.locks, [2]);
+  const kept = barJ(d, 2), keptStab = barJ(d, 2, 'stab');
+  for (const w of ['neu', 'toene', 'rhythmus', 'akkorde', 'ende', 'dichter', 'luftiger', 'hoeher', 'tiefer']) {
+    const x = MG.modify(d, w, 9);
+    assert.equal(barJ(x, 2), kept, `Sperre Lead bei ${w}`);
+    assert.equal(barJ(x, 2, 'stab'), keptStab, `Sperre Akkorde bei ${w}`);
+    validNotes(x, `modify ${w}`);
+  }
+  // Anschluss an gesperrte Takte: kein Sprung über eine Oktave an der Grenze
+  for (let s = 1; s <= 8; s++) {
+    const x = MG.modify(MG.toggleLock(MG.applyMood(T.sanitize({ bars: 8 }), 'duester', s), 3), 'neu', s + 1), ns = x.tracks.lead.notes;
+    const i = ns.findIndex((n) => n.s >= 4 * 16);
+    if (i > 0) assert.ok(Math.abs(ns[i].m - ns[i - 1].m) <= 12, `Anschluss nach Sperre (Seed ${s})`);
+  }
+  // Dichter / luftiger ändert die Tonanzahl in die richtige Richtung (im Mittel)
+  let up = 0, dn = 0;
+  for (let s = 1; s <= 10; s++) {
+    const b = MG.applyMood(T.sanitize({ bars: 8 }), 'duester', s), n0 = b.tracks.lead.notes.length;
+    up += MG.modify(MG.modify(b, 'dichter', 1), 'dichter', 2).tracks.lead.notes.length - n0;
+    dn += MG.modify(MG.modify(b, 'luftiger', 1), 'luftiger', 2).tracks.lead.notes.length - n0;
+  }
+  assert.ok(up > 0 && dn < 0, `Dichte ${up} / ${dn}`);
+  // Einen Takt neu würfeln: nur dieser Takt ändert sich, danach gesperrt
+  const r = MG.rerollBar(d, 5, 4);
+  for (let b = 0; b < 8; b++) if (b !== 5) assert.equal(barJ(r, b), barJ(d, b), `Neu würfeln berührt Takt ${b}`);
+  assert.ok(r.gen.locks.includes(5) && r.gen.locks.includes(2));
+  // Begleitung an/aus, volle Begleitung fürs Live-Set
+  const sp = MG.setPart(d, 'bass', true);
+  assert.ok(sp.tracks.bass.notes.length > 0 && sp.tracks.bass.on);
+  assert.deepEqual(sp.tracks.lead.notes, d.tracks.lead.notes, 'Begleitung ändert die Melodie nicht');
+  const fa = MG.fullAccomp(MG.applyMood(T.sanitize({}), 'acid', 2));
+  assert.ok(fa.tracks.konter.notes.length > 0 && fa.tracks.stab.notes.length > 0);
+  assert.ok(MG.describe(d).length > 3 && MG.chordNames(d).length === 8);
+  // Kaputte Einstellungen werden repariert
+  const bad = MG.generate(T.sanitize({ bars: 4 }), { mood: 'gibtsnicht', rs: -1, dens: 99, locks: [7, 'x', 1], chords: [[99, 'zz']] });
+  assert.equal(bad.gen.mood, MG.MOODS[0].id);
+  assert.deepEqual(bad.gen.locks, [1]);
+  validNotes(bad, 'reparierte Einstellungen');
 }
 console.log('melo: ok');

@@ -165,7 +165,7 @@ export function defaultDesign() {
     v: 2, name: '', bpm: 190, root: 0, scale: 'phryg', bars: 8, swing: 0, pump: 0.35,
     tracks: Object.fromEntries(ROLE_IDS.map((r) => [r, defaultTrack(r)])),
     kick: { on: true, own: true, hat: true, vol: 0.8, steps: Array.from({ length: 8 }, () => FULL.slice()) },
-    riff: null,
+    riff: null, gen: null,
   };
 }
 export const audible = (d, role) => { const t = d.tracks[role], solo = ROLE_IDS.some((r) => d.tracks[r].solo); return t.on && !t.mute && (!solo || t.solo); };
@@ -226,6 +226,7 @@ export function sanitize(d0, instIds = null) {
   o.kick = { on: k.on === undefined ? true : !!k.on, own: k.own === undefined ? true : !!k.own, hat: k.hat === undefined ? true : !!k.hat, vol: num(k.vol, 0, 1, 0.8) };
   o.kick.steps = Array.from({ length: o.bars }, (_, b) => (Array.isArray(k.steps) && Array.isArray(k.steps[b]) ? [...new Set(k.steps[b].map((s) => Math.round(+s)).filter((s) => s >= 0 && s < SPB))].sort((x, y) => x - y) : FULL.slice()));
   o.riff = isObj(d.riff) ? d.riff : null;
+  o.gen = isObj(d.gen) ? d.gen : null;
   return o;
 }
 

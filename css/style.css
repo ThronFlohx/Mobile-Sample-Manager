@@ -2013,3 +2013,63 @@ details.settings > summary #setSummary { flex: 1; min-width: 0; overflow: hidden
 .ls-add { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .ls-add small { font-size: 12px; color: var(--label2); margin-right: 2px; }
 .ls-add .fx-chip { box-shadow: inset 0 -2px 0 var(--c); font-size: 12.5px; }
+
+/* ---------- Melo: Stimmungen & Hauptseite ---------- */
+.ml-tabs { margin: 12px 0 10px; }
+.ml-exp b .i { width: 17px; height: 17px; vertical-align: -3px; color: #8fe3ff; }
+.mg-moods { display: grid; grid-template-rows: repeat(2, auto); grid-auto-flow: column; grid-auto-columns: 46%; gap: 7px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -16px 10px; padding: 2px 16px 4px; scroll-snap-type: x proximity; }
+.mg-moods::-webkit-scrollbar { display: none; }
+.mg-mood { scroll-snap-align: start; border: none; border-radius: 14px; padding: 9px 11px 10px; text-align: left; font: inherit; color: var(--label); cursor: pointer; min-height: 58px;
+  background: linear-gradient(160deg, color-mix(in srgb, var(--c) 20%, #1c1c1e), #141417); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c) 30%, transparent);
+  display: flex; flex-direction: column; justify-content: center; gap: 2px; touch-action: manipulation; transition: transform 0.08s; }
+.mg-mood b { font-size: 15px; }
+.mg-mood small { font-size: 11.5px; line-height: 1.25; color: var(--label2); }
+.mg-mood:active { transform: scale(0.96); }
+.mg-mood.on { background: linear-gradient(160deg, color-mix(in srgb, var(--c) 55%, #1c1c1e), color-mix(in srgb, var(--c) 22%, #141417)); box-shadow: inset 0 0 0 2px var(--c), 0 0 18px color-mix(in srgb, var(--c) 35%, transparent); }
+.mg-mood.on small { color: rgba(255, 255, 255, 0.85); }
+.mg-main { padding: 10px 10px 8px; }
+.mg-info { display: flex; align-items: baseline; gap: 8px; margin: 0 2px 8px; min-width: 0; }
+.mg-info b { font-size: 16px; flex: none; }
+.mg-info span { font-size: 12.5px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mg-mel { display: block; width: 100%; touch-action: manipulation; cursor: pointer; }
+.mg-tapl { display: flex; align-items: center; gap: 8px; margin-top: 8px; min-width: 0; }
+.mg-tapl .seg { flex: 1 1 0; min-width: 0; }
+.mg-tapl small { flex: none; font-size: 11.5px; color: var(--label2); }
+.mg-tapl .seg button { padding: 7px 4px; font-size: 12.5px; }
+.mg-new { margin: 2px 0 8px; }
+.mg-mods { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 10px; }
+.mg-mod { border: none; border-radius: 12px; padding: 10px 4px 9px; background: var(--surface); color: var(--label); font: 600 12.5px/1.15 inherit; font-family: inherit; cursor: pointer;
+  display: flex; flex-direction: column; align-items: center; gap: 5px; touch-action: manipulation; }
+.mg-mod .i { width: 19px; height: 19px; color: #ff9f0a; }
+.mg-mod:active { transform: scale(0.96); }
+.mg-lockhint { margin: -4px 4px 10px; }
+.mg-snds { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; margin: 0 -12px; padding: 0 12px 2px; }
+.mg-snds::-webkit-scrollbar { display: none; }
+.mg-snds .fx-chip { flex: none; }
+.mg-acc { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+.mg-tog { border: none; border-radius: 10px; padding: 9px 2px; background: var(--fill2); color: var(--label2); font: 600 12.5px/1 inherit; font-family: inherit; cursor: pointer;
+  display: flex; align-items: center; justify-content: center; gap: 6px; }
+.mg-tog i { width: 8px; height: 8px; border-radius: 50%; background: rgba(255, 255, 255, 0.2); }
+.mg-tog.on { color: var(--label); background: var(--surface3); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); }
+.mg-tog.on i { background: #30d158; box-shadow: 0 0 6px #30d158; }
+.mg-pair { display: flex; gap: 6px; }
+.mg-pair .btn { flex: 1; }
+.ml-det > summary { list-style: none; cursor: pointer; font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--label2); margin: 0 2px; display: flex; justify-content: space-between; }
+.ml-det > summary::-webkit-details-marker { display: none; }
+.ml-det > summary::after { content: '›'; font-size: 18px; line-height: 13px; transition: transform 0.2s; }
+.ml-det[open] > summary { margin-bottom: 10px; }
+.ml-det[open] > summary::after { transform: rotate(90deg); }
+.ml-sheet .modal { position: relative; }
+.ml-sheethead { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ml-sheethead h3 { flex: 1; margin: 0 0 0 44px; }
+.ml-sheet .kb-outs { margin-top: 4px; }
+
+/* Melo: kompakter Player – klebt oben, nimmt aber wenig Platz */
+.ml-player { padding: 8px 10px; gap: 10px; }
+.ml-player .fx-bplay { width: 44px; height: 44px; }
+.ml-player .kb-parts { margin-bottom: 4px; }
+.ml-player .kb-parts button { padding: 4px 4px; font-size: 12px; }
+.ml-player .fx-mix { height: 30px; border-radius: 8px; }
+.ml-player #mlInfo { margin-top: 3px; font-size: 11px; }
+@media (max-height: 760px) { .ml-player #mlInfo { display: none; } }

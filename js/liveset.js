@@ -1,7 +1,8 @@
-// liveset.js — Live-Set: aus einem Riff werden Szenen wie bei einem Live-Act (Blöcke, die man live umschaltet)
+// liveset.js — Live-Set: aus einer Melodie werden Szenen wie bei einem Live-Act (Blöcke, die man live umschaltet)
 // und ein Ablauf, der die Szenen zu einem ganzen Track aneinanderreiht. Reine Logik ohne DOM.
 import * as T from './melotheory.js';
 import * as RF from './riff.js';
+import * as MG from './melogen.js';
 
 const { SPB, PBR } = T;
 const clone = (o) => JSON.parse(JSON.stringify(o));
@@ -26,9 +27,12 @@ const FULL = [0, 4, 8, 12];
 
 /** Basis: das Riff mit voller Begleitung (Layer und Stabs werden ergänzt, wenn sie aus sind) */
 export function fullDesign(d0) {
-  const rf = RF.cleanRiff(d0.riff);
-  const want = { ...rf, layer: rf.layer === 'aus' ? 'okt' : rf.layer, stab: rf.stab === 'aus' ? 'offbeat' : rf.stab, arr: 'loop' };
-  const d = RF.accomp(d0, want);
+  let d;
+  if (d0.gen) d = MG.fullAccomp(d0);
+  else if (d0.riff) {
+    const rf = RF.cleanRiff(d0.riff);
+    d = RF.accomp(d0, { ...rf, layer: rf.layer === 'aus' ? 'okt' : rf.layer, stab: rf.stab === 'aus' ? 'offbeat' : rf.stab, arr: 'loop' });
+  } else d = T.sanitize(clone(d0));
   d.kick.steps = d.kick.steps.map((s) => (s.length ? s : FULL.slice()));
   return d;
 }

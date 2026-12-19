@@ -1,10 +1,9 @@
-// melo.js — Tab „Melo“: Hardtekk-Riff-Baukasten.
-//  1 Riff (Tonart, Form, Rhythmus, Akkorde, Vorschläge, Variieren, Begleitung) → 2 Editor (Spuren, Raster, Kick, Velocity, Pitch)
-//  → 3 Sound & Mix (Synth, FX-Ton, Kick-Top, Sample) → 4 Live-Set (Szenen live umschalten, Ablauf als Track) → 5 Export
-// Logik: melotheory.js (Modell), riff.js (Riff-Regeln), melosynth.js/melorender.js (Klang, im Worker).
+// melo.js — Tab „Melo“: Melodie-Generator nach Stimmungen.
+//  Melo (Stimmung wählen, würfeln, Takte sperren, mit einem Tipp ändern) · Editor (Ton für Ton) · Klang (Quellen, Mix) · Live (Szenen, Aufnahme)
+//  Export liegt als Blatt über allem. Logik: melogen.js (Melodien), melotheory.js (Modell), melosynth.js/melorender.js (Klang, im Worker).
 import * as E from './e2s.js';
 import * as T from './melotheory.js';
-import * as RF from './riff.js';
+import * as MG from './melogen.js';
 import * as LS from './liveset.js';
 import * as M from './melosynth.js';
 import * as MR from './melorender.js';
@@ -19,11 +18,10 @@ import { $, $$, esc, toast, modal, ic } from './ui.js';
 
 const KEY = 'msm.melo', KEEP = 'msm.melo.keep';
 export const STEPS = [
-  { id: 'bauen', label: 'Riff', title: 'Riff bauen', hint: 'Das Riff entsteht nach festen Regeln aus Akkordfolge, Rhythmus und Riff-Form: Akkordtöne auf den Schlägen, Wiederholung, Variation nur am Ende einer Phrase. Vorschläge anhören, einen nehmen, dann gezielt variieren.' },
-  { id: 'editor', label: 'Editor', title: 'Editor', hint: 'Jede Spur Ton für Ton: Raster, Kick, Velocity und Pitch-Kurve.' },
-  { id: 'klang', label: 'Sound & Mix', title: 'Sound & Mix', hint: 'Pro Spur ein Synth – oder ein FX-Ton, deine Kick-Top oder ein Sample aus der Bibliothek, die über Pitch die Noten spielen.' },
-  { id: 'live', label: 'Live-Set', title: 'Live-Set', hint: 'Wie ein Live-Act: dein Riff in Szenen zerlegt – Intro, Riff, Druck, Halbes Pattern, Break, Eskalation, Absturz. Pads antippen, die Szene wechselt im Takt. Unten baust du daraus den Ablauf eines ganzen Tracks.' },
-  { id: 'export', label: 'Export', title: 'Export', hint: 'Jede Spur einzeln oder zusammen in die .all, als WAV – oder als MIDI mit Pitchbend für die DAW.' },
+  { id: 'melo', label: 'Melo' },
+  { id: 'editor', label: 'Editor' },
+  { id: 'klang', label: 'Klang' },
+  { id: 'live', label: 'Live' },
 ];
 const PARTS = [['lead', 'Lead'], ['melo', 'Melo'], ['mix', 'Mit Kick']];
 const COL = { lead: '#ff9f0a', konter: '#64d2ff', stab: '#bf8cff', bass: '#ff375f', fx: '#30d158', perc: '#ffd60a', kick: '#8e8e93', melo: '#30d158', mix: '#bf8cff', ton: '#ffd60a' };
@@ -32,15 +30,15 @@ const LENS = [[1, '1/16'], [2, '1/8'], [3, '1/8.'], [4, '1/4'], [8, '1/2'], [16,
 const FX_SYM = T.FX.map((f) => f[2]);
 const TONAL_FX = FX_TYPES.filter((t) => t.tonal);
 
-const DEF = { v: 3, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, autoSnd: true, want: { form: 'auto', rhythm: 'auto', prog: 'auto' }, sugg: [], flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', rec: [], d: T.defaultDesign() };
+const DEF = { v: 4, step: 0, part: 'mix', tool: 'pen', len: 2, bar: 0, scope: 'bar', trk: 'lead', icat: '', fxp: 5, rows: 'scale', seed: 1, mood: 'duester', tap: 'lock', more: false, flow: LS.DEFAULT_FLOW.slice(), quant: 'bar', rec: [], d: T.defaultDesign() };
 let S = load(KEY, DEF);
 S = { ...DEF, ...S };
+if ((S.v | 0) < 4) { S.step = [0, 1, 2, 3, 0][S.step | 0] ?? 0; S.v = 4; delete S.want; delete S.sugg; delete S.autoSnd; }
+if (!['lock', 'roll', 'edit'].includes(S.tap)) S.tap = 'lock';
 S.d = T.sanitize(migrate(S.d), M.PRESET_IDS);
 S.step = Math.max(0, Math.min(STEPS.length - 1, S.step | 0));
 S.bar = Math.max(0, Math.min(S.d.bars - 1, S.bar | 0));
 if (!T.ROLE_IDS.includes(S.trk)) S.trk = 'lead';
-S.want = { ...DEF.want, ...(S.want || {}) };
-if (!Array.isArray(S.sugg)) S.sugg = [];
 if (!Array.isArray(S.flow)) S.flow = LS.DEFAULT_FLOW.slice();
 S.flow = S.flow.filter((id) => LS.SCENES.some((x) => x.id === id)).slice(0, 24);
 S.rec = (Array.isArray(S.rec) ? S.rec : []).filter((g) => g && LS.SCENES.some((x) => x.id === g.id) && g.bars > 0).slice(0, 400);
@@ -153,129 +151,123 @@ function doUndo(back = true) {
 }
 const scaleOf = () => T.scaleById(S.d.scale);
 const keyLabel = () => `${T.NOTE_NAMES[S.d.root]} ${scaleOf().short || scaleOf().name}`;
-const riff = () => (S.d.riff ? RF.cleanRiff(S.d.riff) : null);
 
-// ---------------------------------------------------------------- Riff bauen
-/** Passender Klang zur Form, solange der Lead-Klang nicht von Hand gewählt wurde */
-function autoSound(rf) {
-  const t = S.d.tracks.lead;
-  if (!S.autoSnd || t.src.type !== 'synth') return;
-  t.src.inst = RF.formById(rf.form).snd || 'hardlead';
+// ---------------------------------------------------------------- Melodie bauen
+const mood = () => MG.moodById(S.d.gen?.mood || S.mood);
+function applyD(d, play = true) { setD(d); if (play) wantPlay = true; commit(); }
+function doMood(id) {
+  S.mood = id;
+  applyD(S.d.gen?.mood === id ? MG.modify(S.d, 'neu', S.seed++) : MG.applyMood(S.d, id, S.seed++));
 }
-function applyRiff(d, play = false) {
-  setD(d); autoSound(S.d.riff);
-  if (play) wantPlay = true;
-  commit();
+const MOD_LBL = { neu: 'Neue Melodie', hoeher: 'Höher', tiefer: 'Tiefer' };
+function doMod(what) {
+  if (!S.d.gen) return doMood(S.mood);
+  applyD(MG.modify(S.d, what, S.seed++));
+  toast(MOD_LBL[what] || MG.MODS.find((x) => x[0] === what)?.[1] || '', 700);
 }
-function rebuild(patch, best = false) {
-  const rf = { ...(riff() || RF.defaultRiff()), ...patch };
-  applyRiff(best ? RF.buildBest(S.d, rf) : RF.build(S.d, rf), true);
-}
-/** Drei weitere Vorschläge derselben Art (Form, Rhythmus, Akkordfolge) – der gewählte bleibt oben */
-function moreLike(i) {
-  const x = S.sugg[i]; if (!x) return;
-  const more = RF.suggest(S.d, { ...x, form: x.form, rhythm: x.rhythm, prog: x.prog }, (S.seed++ * 7919 + (Date.now() % 9973)) >>> 0, 3).map((y) => y.d.riff);
-  S.sugg = [x, ...more]; save();
-}
-function suggestions() {
-  S.sugg = RF.suggest(S.d, { ...(riff() || RF.defaultRiff()), ...S.want }, (S.seed++ * 7919 + (Date.now() % 9973)) >>> 0, 4).map((x) => x.d.riff);
-  save();
+/** Takt in der Melodie-Ansicht angetippt */
+function barAction(b) {
+  const D = S.d;
+  if (S.tap === 'edit') { S.bar = b; S.step = 1; S.trk = 'lead'; save(); return view(); }
+  if (!D.gen) return toast('Erst eine Stimmung wählen', 900);
+  if (S.tap === 'roll') { applyD(MG.rerollBar(D, b, S.seed++)); return toast(`Takt ${b + 1} neu – und gesperrt`, 1000); }
+  const was = D.gen.locks.includes(b);
+  setD(MG.toggleLock(D, b)); commit(false);
+  toast(was ? `Takt ${b + 1} frei` : `Takt ${b + 1} gesperrt`, 700);
 }
 
 // ---------------------------------------------------------------- Bausteine
 const chips = (attr, list, cur, cls = '') => `<div class="fx-chips ${cls}">${list.map(([v, l, st]) => `<button class="fx-chip${String(v) === String(cur) ? ' on' : ''}" ${attr}="${v}"${st ? ` style="${st}"` : ''}>${l}</button>`).join('')}</div>`;
 const card = (title, inner, cls = '') => `<div class="kb-card ${cls}">${title ? `<h3>${title}</h3>` : ''}${inner}</div>`;
+const det = (title, inner, cls = '') => `<details class="kb-card ml-det ${cls}"><summary>${title}</summary>${inner}</details>`;
 const seg = (attr, list, cur) => `<div class="seg seg-full">${list.map(([v, l]) => `<button class="${String(v) === String(cur) ? 'on' : ''}" ${attr}="${v}">${l}</button>`).join('')}</div>`;
 function trackChips() {
   return `<div class="mk-tracks">${T.ROLES.map((r) => { const t = S.d.tracks[r.id]; return `<button class="mk-trk${S.trk === r.id ? ' on' : ''}${t.on ? '' : ' off'}" data-trk="${r.id}" style="--c:${r.color}"><b>${esc(r.name)}</b><small>${t.on ? t.notes.length + ' Töne' : 'aus'}${t.mute ? ' · M' : ''}${t.solo ? ' · S' : ''}</small></button>`; }).join('')}</div>`;
 }
 const srcName = (t) => (t.src.type === 'synth' ? M.presetById(t.src.inst).name : t.src.type === 'fx' ? 'FX: ' + fxType(t.src.fx.type).label.replace('\u00ad', '') : t.src.type === 'kicktop' ? 'Kick-Top' : 'Sample: ' + (t.src.lib?.name || '–'));
 
-// ---------------------------------------------------------------- 1 Riff
-const rhyBox = (id) => `<span class="rf-rhy">${[...RF.rhythmById(id).p].map((c) => `<i class="${c === 'x' ? 'x' : c === '-' ? 'h' : ''}"></i>`).join('')}</span>`;
+// ---------------------------------------------------------------- 1 Melo
 const SWINGS = [[0, 'Gerade'], [0.08, 'Leicht'], [0.16, 'Mittel'], [0.25, 'Stark']];
 const PUMPS = [[0, 'Aus'], [0.35, 'Leicht'], [0.6, 'Mittel'], [0.85, 'Hart']];
 const nearest = (list, v) => list.reduce((a, x) => (Math.abs(x[0] - (v || 0)) < Math.abs(a[0] - (v || 0)) ? x : a))[0];
-const sameRf = (a, b) => !!a && !!b && ['form', 'rhythm', 'prog', 'seed'].every((k) => a[k] === b[k]);
-function pageBauen() {
-  const D = S.d, rf = riff(), w = S.want;
-  const fSel = w.form !== 'auto' ? RF.formById(w.form) : rf ? RF.formById(rf.form) : null;
-  const rSel = w.rhythm !== 'auto' ? w.rhythm : rf?.rhythm;
-  const pSel = w.prog !== 'auto' ? w.prog : rf?.prog;
-  const cur = rf ? `<div class="kb-card rf-cur">
-      <div class="rf-curhead"><div><small>Aktuelles Riff</small><b>${esc(RF.formById(rf.form).name)}</b><span>${esc(RF.rhythmById(rf.rhythm).name)} · ${esc(RF.progLabel(D.root, rf.prog))} · ${D.bars} Takte</span></div>${rhyBox(rf.rhythm)}</div>
-      <div class="ml-grid rf-vary">${RF.VARY.map(([id, l]) => `<button class="ml-tbtn" data-vary="${id}">${ic('dup')}<span>${esc(l)}</span></button>`).join('')}</div>
-      <p class="fx-hint">Variieren ändert immer nur eine Sache – der Rest bleibt.</p></div>` : '';
-  const sug = `<button class="btn primary large kb-wide" data-act="sugg">${ic('sparkle')}<span>${S.sugg.length ? 'Neue Vorschläge' : '4 Vorschläge bauen'}</span></button>
-    ${S.sugg.length ? `<div class="rf-sugg">${S.sugg.map((x, i) => { const on = sameRf(x, rf); return `<div class="rf-srow${on ? ' on' : ''}"><button class="rf-main" data-take="${i}">
-      <canvas data-sv="${i}" aria-hidden="true"></canvas><div><b>${esc(RF.formById(x.form).name)}</b><small>${esc(RF.rhythmById(x.rhythm).name)} · ${esc(RF.progLabel(D.root, x.prog))}</small></div>
-      <span class="rf-take">${on ? ic('check') : ic('play')}</span></button><button class="rf-more" data-more="${i}" aria-label="Mehr in dieser Art">${ic('plus')}<small>Mehr</small></button></div>`; }).join('')}</div>
-      <p class="fx-hint">Antippen nimmt den Vorschlag und spielt ihn ab. „Mehr“ baut drei weitere in genau dieser Art. „Zurück“ holt den vorherigen.</p>` : ''}`;
-  const base = card('Tonart & Länge', `${chips('data-root', T.NOTE_NAMES.map((n, i) => [i, n]), D.root, 'rf-roots')}
-    ${chips('data-scale', RF.KEY_SCALES.map((id) => [id, esc(T.scaleById(id).name)]), D.scale)}
-    <p class="fx-hint">${esc(T.scaleById(D.scale).desc || '')}</p>
-    ${chips('data-bars', [2, 4, 8, 16].map((b) => [b, `${b} Takte`]), D.bars, 'kb-center')}`);
-  const form = card('Riff-Form', `${chips('data-wform', [['auto', 'Offen'], ...RF.FORMS.map((f) => [f.id, esc(f.name)])], w.form)}
-    <p class="fx-hint">${fSel ? esc(fSel.desc) : 'Offen: die Vorschläge probieren verschiedene Formen.'}</p>`);
-  const rhy = card('Rhythmus', `${chips('data-wrhy', [['auto', 'Passend zur Form'], ...RF.RHYTHMS.map((r) => [r.id, esc(r.name)])], w.rhythm)}
-    ${rSel ? `<div class="rf-rhyrow">${rhyBox(rSel)}<small>Kick auf 1, 5, 9, 13 – ■ Anschlag, ▬ gehalten</small></div>` : ''}`);
-  const prog = card('Akkordfolge', `${chips('data-wprog', [['auto', 'Offen'], ...RF.PROGS.map((x) => [x.id, esc(x.name)])], w.prog)}
-    ${pSel ? `<p class="fx-hint"><b>${esc(RF.progLabel(D.root, pSel))}</b> – ${esc(RF.progById(pSel).desc)}</p>` : '<p class="fx-hint">Offen: dunkle Folgen bevorzugt, oft nur ein Akkord – im Tekk trägt das Riff, nicht die Harmonie.</p>'}`);
-  const r0 = rf || RF.defaultRiff();
-  const feel = card('Charakter', `<div class="rf-row"><small>Reibung</small>${seg('data-spice', RF.SPICE.map(([v, l]) => [v, l]), r0.spice)}</div>
-    <p class="fx-hint">${esc(RF.SPICE.find((x) => x[0] === r0.spice)[2])}. Schräge Töne nur als Anlauf in einen Schlag – nie wild verteilt.</p>
-    <div class="rf-row"><small>Pitch</small>${seg('data-pfx', RF.PFX, r0.pfx)}</div>
-    <div class="rf-row"><small>Aufbau</small>${chips('data-arr', RF.ARRS.map(([v, l]) => [v, l]), r0.arr)}</div>
-    <p class="fx-hint">${esc(RF.ARRS.find((x) => x[0] === r0.arr)[2])}.</p>
+const MOD_IC = { toene: 'note', rhythmus: 'wave', akkorde: 'layers', ende: 'target', dichter: 'plus', luftiger: 'minus' };
+const keepBlock = () => `<div class="rf-row"><small>Meine Patterns</small><button class="btn small" data-act="keep">${ic('heart')}Aktuelles merken</button></div>
+  ${keep.length ? `<div class="kb-keep">${keep.map((k) => `<div class="kb-keep-row"><button class="kb-keep-load" data-load="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.d.gen ? MG.moodById(k.d.gen.mood).name : 'Von Hand')} · ${k.d.bpm} BPM · ${esc(T.NOTE_NAMES[k.d.root] || '')} ${esc(T.scaleById(k.d.scale).name)} · ${k.d.bars} T.</small></button><button class="icon-btn" data-del="${k.id}" aria-label="Löschen">${ic('trash')}</button></div>`).join('')}</div>` : ''}`;
+function pageMelo() {
+  const D = S.d, g = D.gen, P = mood();
+  const moods = `<div class="mg-moods">${MG.MOODS.map((m) => `<button class="mg-mood${g?.mood === m.id ? ' on' : ''}" data-mood="${m.id}" style="--c:${m.color}"><b>${esc(m.name)}</b><small>${esc(m.desc)}</small></button>`).join('')}</div>`;
+  const chordsTxt = MG.chordNames(D).filter((c, i, a) => !i || c !== a[i - 1]).slice(0, 8).join(' – ');
+  const info = g ? `<div class="mg-info"><b style="color:${P.color}">${esc(P.name)}</b><span>${esc(chordsTxt)}${g.form ? ' · ' + esc(MG.FORM_NAMES[g.form] || '') : ''}</span></div>`
+    : '<div class="mg-info"><b>Stimmung wählen</b><span>Antippen baut sofort eine Melodie</span></div>';
+  const main = `<div class="kb-card mg-main">${info}
+    <canvas class="mg-mel" id="mgMel" aria-label="Melodie – Takt antippen"></canvas>
+    <div class="mg-tapl"><small>Takt antippen:</small>${seg('data-tap', [['lock', 'Sperren'], ['roll', 'Würfeln'], ['edit', 'Bearbeiten']], S.tap)}</div></div>`;
+  const mods = `<button class="btn primary large kb-wide mg-new" data-mod="neu">${ic('sparkle')}<span>Neue Melodie</span></button>
+    <div class="mg-mods">${MG.MODS.map(([id, l]) => `<button class="mg-mod" data-mod="${id}">${ic(MOD_IC[id])}<span>${esc(l)}</span></button>`).join('')}</div>
+    ${g?.locks.length ? `<p class="fx-hint mg-lockhint">${g.locks.length} ${g.locks.length === 1 ? 'Takt bleibt' : 'Takte bleiben'} beim Würfeln, wie ${g.locks.length === 1 ? 'er ist' : 'sie sind'}.</p>` : ''}`;
+  const lead = D.tracks.lead, cur = lead.src.type === 'synth' ? lead.src.inst : '';
+  const list = P.lead.includes(cur) || !cur ? P.lead : [cur, ...P.lead.slice(0, 5)];
+  const snd = card('Klang', `<div class="mg-snds">${list.map((id) => `<button class="fx-chip${id === cur ? ' on' : ''}" data-lsnd="${id}">${esc(M.presetById(id).name)}</button>`).join('')}<button class="fx-chip" data-act="allsnd">Alle …</button></div>
+    <div class="mg-acc">${[['layer', 'Layer'], ['stab', 'Akkorde'], ['bass', 'Bass'], ['kick', 'Kick']].map(([k, l]) => { const on = k === 'kick' ? D.kick.on : !!g?.[k]; return `<button class="mg-tog${on ? ' on' : ''}" data-acc="${k}"><i></i>${l}</button>`; }).join('')}</div>`);
+  const more = `<details class="kb-card ml-det mg-more"${S.more ? ' open' : ''}><summary>Mehr Optionen</summary>
+    <div class="rf-row"><small>Länge</small>${chips('data-bars', [4, 8, 16].map((b) => [b, `${b} Takte`]), D.bars)}</div>
+    <div class="rf-row"><small>Lage</small><div class="mg-pair"><button class="btn small" data-mod="tiefer">${ic('down')}Tiefer</button><button class="btn small" data-mod="hoeher">${ic('up')}Höher</button></div></div>
     <div class="rf-row"><small>Groove</small>${seg('data-swing', SWINGS, nearest(SWINGS, D.swing))}</div>
     <div class="rf-row"><small>Pumpen</small>${seg('data-pump', PUMPS, nearest(PUMPS, D.pump))}</div>
-    <p class="fx-hint">Groove schiebt jede zweite Sechzehntel nach hinten (auch im MIDI). Pumpen duckt alles bei jedem Kick-Schlag weg und lässt es wieder aufatmen – die Electribe kann kein Sidechain, deshalb ist das Pumpen direkt in die exportierten Loops gerechnet (nur wenn die Kick an ist).</p>`);
-  const acc = card('Begleitung', `<div class="rf-row"><small>Layer</small>${chips('data-layer', RF.LAYERS, r0.layer)}</div>
-    <div class="rf-row"><small>Stabs</small>${chips('data-stab', RF.STABS, r0.stab)}</div>
-    <div class="rf-row"><small>Bass</small>${chips('data-bass', RF.BASS, r0.bass)}</div>
-    <p class="fx-hint">Folgen den Akkorden, der Lead bleibt unverändert. Im Hardtekk ist die Kick oft selbst der Bass – Bass daher meist aus lassen.</p>`);
-  const arr = card('Arrangement', `<canvas class="mk-arr" id="mkArr" aria-label="Arrangement aller Spuren"></canvas><p class="fx-hint">Antippen öffnet die Spur und den Takt im Editor.</p>`);
-  return cur + sug + base + form + rhy + prog + feel + acc + arr;
+    <p class="fx-hint">Pumpen duckt alles bei jedem Kick-Schlag. Die Electribe kann kein Sidechain – deshalb steckt es direkt in den Loops.</p>
+    ${keepBlock()}
+    <button class="btn small danger-text" data-act="reset">${ic('trash')}Leeres Pattern</button></details>`;
+  return moods + main + mods + snd + more;
 }
-/** Mini-Ansicht eines Vorschlags */
-function drawSugg() {
-  for (const cv of $$('#mlPage canvas[data-sv]')) {
-    const rf = S.sugg[+cv.dataset.sv];
-    if (!rf) continue;
-    const c = prepCanvas(cv, 40); if (!c) continue;
-    const { g, w, h } = c, d = RF.build(S.d, rf), ns = d.tracks.lead.notes, N = Math.min(4, d.bars) * T.SPB;
-    g.clearRect(0, 0, w, h);
-    for (let b = 0; b <= N / T.SPB; b++) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect((b * T.SPB / N) * w, 0, 1, h); }
-    const vis = ns.filter((n) => n.s < N);
-    if (!vis.length) continue;
-    let lo = Math.min(...vis.map((n) => n.m)) - 1, hi = Math.max(...vis.map((n) => n.m)) + 1; if (hi - lo < 10) { const m = (hi + lo) / 2; lo = m - 5; hi = m + 5; }
-    g.fillStyle = COL.lead;
-    for (const n of vis) g.fillRect((n.s / N) * w, h - 3 - ((n.m - lo) / (hi - lo)) * (h - 6), Math.max(2, (n.l / N) * w - 1), 3);
-  }
-}
-const ARR_ROW = 22;
-function drawArr() {
-  const cv = $('#mkArr'), D = S.d;
+/** Melodie-Ansicht: alle Takte, Akkorde, gesperrte Takte, Abspielposition */
+function drawMel() {
+  const cv = $('#mgMel');
   if (!cv) return;
-  const rows = T.ROLE_IDS.filter((r) => D.tracks[r].on || D.tracks[r].notes.length);
-  const c = prepCanvas(cv, (rows.length + 1) * ARR_ROW + 4); if (!c) return;
-  const { g, w } = c, N = D.bars * T.SPB, LW = 52, cw = (w - LW) / N;
+  const D = S.d, rows = D.bars > 8 ? 2 : 1, per = D.bars / rows, RH = rows > 1 ? 84 : 112, CH = 20, GAP = 6;
+  const c = prepCanvas(cv, rows * (RH + CH) + (rows - 1) * GAP);
+  if (!c) return;
+  const { g, w } = c, bw = w / per, locks = D.gen?.locks || [], names = MG.chordNames(D), col = mood().color;
+  const all = D.tracks.lead.notes, lay = D.tracks.konter.on ? D.tracks.konter.notes : [];
   g.clearRect(0, 0, w, c.h);
-  g.font = '600 10.5px -apple-system, system-ui, sans-serif'; g.textBaseline = 'middle'; g.textAlign = 'left';
-  for (let b = 0; b <= D.bars; b++) { g.fillStyle = b % 4 === 0 ? 'rgba(255,255,255,0.22)' : 'rgba(255,255,255,0.08)'; g.fillRect(LW + b * T.SPB * cw, 0, 1, c.h); }
-  rows.forEach((r, i) => {
-    const t = D.tracks[r], y = i * ARR_ROW, col = role(r).color;
-    g.fillStyle = t.on && !t.mute ? col : 'rgba(235,235,245,0.3)'; g.fillText(role(r).name, 2, y + ARR_ROW / 2);
-    if (!t.notes.length) return;
-    let lo = Math.min(...t.notes.map((n) => n.m)), hi = Math.max(...t.notes.map((n) => n.m)); if (hi - lo < 6) { lo -= 3; hi += 3; }
-    g.fillStyle = hexA(col, t.on && !t.mute ? 0.95 : 0.3);
-    for (const n of t.notes) g.fillRect(LW + n.s * cw, y + ARR_ROW - 4 - ((n.m - lo) / (hi - lo)) * (ARR_ROW - 8), Math.max(1.5, n.l * cw - 0.5), 2.5);
-  });
-  const ky = rows.length * ARR_ROW;
-  g.fillStyle = D.kick.on ? '#ff375f' : 'rgba(235,235,245,0.3)'; g.fillText('Kick', 2, ky + ARR_ROW / 2);
-  if (D.kick.on) { g.fillStyle = 'rgba(255,55,95,0.85)'; for (const s of T.kickHits(D)) g.fillRect(LW + s * cw, ky + 6, Math.max(1.5, cw - 0.5), ARR_ROW - 12); }
-  const ps = playStep(); if (ps >= 0) { g.fillStyle = '#fff'; g.fillRect(LW + ps * cw, 0, 1.5, c.h); }
-  cv._rows = rows; cv._lw = LW;
+  let lo = 200, hi = 0;
+  for (const n of all) { lo = Math.min(lo, n.m); hi = Math.max(hi, n.m); }
+  if (!all.length) { lo = 55; hi = 72; }
+  if (hi - lo < 12) { const m = (hi + lo) / 2; lo = m - 6; hi = m + 6; }
+  const yOf = (m, y0) => y0 + 20 + (1 - (m - lo) / (hi - lo)) * (RH - 30);
+  const ps = playStep();
+  for (let b = 0; b < D.bars; b++) {
+    const x0 = (b % per) * bw, y0 = Math.floor(b / per) * (RH + CH + GAP), lk = locks.includes(b);
+    g.fillStyle = lk ? 'rgba(255,214,10,0.13)' : b % 2 ? 'rgba(255,255,255,0.035)' : 'rgba(255,255,255,0.065)';
+    rr(g, x0 + 1, y0, bw - 2, RH, 7); g.fill();
+    if (lk) {
+      g.strokeStyle = 'rgba(255,214,10,0.75)'; g.lineWidth = 1.5; rr(g, x0 + 1.75, y0 + 0.75, bw - 3.5, RH - 1.5, 7); g.stroke();
+      g.strokeStyle = '#ffd60a'; g.lineWidth = 1.6; g.beginPath(); g.arc(x0 + bw - 11, y0 + 9, 3, Math.PI, 0); g.stroke();
+      g.fillStyle = '#ffd60a'; g.fillRect(x0 + bw - 15, y0 + 9, 8, 6);
+    }
+    g.fillStyle = 'rgba(235,235,245,0.4)'; g.font = '600 9.5px -apple-system, system-ui, sans-serif'; g.textBaseline = 'top'; g.textAlign = 'left';
+    g.fillText(String(b + 1), x0 + 6, y0 + 5);
+    for (let q = 1; q < 4; q++) { g.fillStyle = 'rgba(255,255,255,0.05)'; g.fillRect(x0 + (q * bw) / 4, y0 + 18, 1, RH - 22); }
+    g.fillStyle = hexA('#64d2ff', 0.28);
+    for (const n of lay) if (n.s >= b * T.SPB && n.s < (b + 1) * T.SPB && n.m >= lo - 1 && n.m <= hi + 1) g.fillRect(x0 + ((n.s - b * T.SPB) / T.SPB) * bw + 1, yOf(n.m, y0) - 1, Math.max(2, (n.l / T.SPB) * bw - 2), 2);
+    g.fillStyle = col;
+    for (const n of T.barNotes(D.tracks.lead, b)) {
+      const x = x0 + ((n.s - b * T.SPB) / T.SPB) * bw, wN = Math.max(3, Math.min((n.l / T.SPB) * bw, x0 + bw - x) - 1.5);
+      rr(g, x + 1, yOf(n.m, y0) - 3, wN, 6, 3); g.fill();
+    }
+    if (names[b] && (b % per === 0 || names[b] !== names[b - 1])) {
+      g.fillStyle = 'rgba(235,235,245,0.78)'; g.font = '700 11.5px -apple-system, system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(names[b], x0 + bw / 2, y0 + RH + CH / 2);
+    }
+    if (ps >= b * T.SPB && ps < (b + 1) * T.SPB) { g.fillStyle = '#fff'; g.fillRect(x0 + ((ps - b * T.SPB) / T.SPB) * bw, y0, 1.5, RH); }
+  }
+  cv._per = per; cv._rows = rows;
+}
+function onMelTap(e) {
+  const cv = e.target, r = cv.getBoundingClientRect(), per = cv._per || S.d.bars, rows = cv._rows || 1;
+  const col = Math.max(0, Math.min(per - 1, Math.floor(((e.clientX - r.left) / r.width) * per)));
+  const row = Math.max(0, Math.min(rows - 1, Math.floor(((e.clientY - r.top) / r.height) * rows)));
+  const b = row * per + col;
+  if (b >= 0 && b < S.d.bars) barAction(b);
 }
 
 // ---------------------------------------------------------------- 2 Editor
@@ -300,15 +292,15 @@ function pageEditor() {
   <div class="ml-rollwrap"><canvas class="ml-klane" id="mlKick" aria-label="Kick-Streifen"></canvas><canvas class="ml-roll" id="mlRoll" aria-label="Noten-Raster"></canvas><canvas class="ml-vlane" id="mlVel" aria-label="Velocity"></canvas><canvas class="ml-pblane" id="mlPb" aria-label="Pitch-Kurve"></canvas></div></div>
   <p class="ml-subhint ml-lanehint"><b>Kick</b> oben: Schläge an/aus. <b>Velocity</b> unten: Lautstärke je Ton ziehen. <b>Pitch</b>: eine Kurve malen – die ${esc(r.name)}-Spur wird hoch- und runtergebogen, statt sauber Töne zu spielen.</p>
   ${card('Takt ' + (S.bar + 1), `<div class="ml-grid ml-grid3">
-      <button class="ml-tbtn" data-ai="bar"${D.riff ? '' : ' disabled'}>${ic('sparkle')}<span>Takt ${S.bar + 1} neu</span></button>
+      <button class="ml-tbtn" data-ai="bar"${D.gen ? '' : ' disabled'}>${ic('sparkle')}<span>Neu würfeln</span></button>
       <button class="ml-tbtn" data-ai="copy"${S.bar ? '' : ' disabled'}>${ic('copy')}<span>Wie Takt 1</span></button>
-      <button class="ml-tbtn" data-ai="all"${D.riff ? '' : ' disabled'}>${ic('revert')}<span>Riff neu bauen</span></button></div>
-    <p class="fx-hint">„Takt neu“ ändert nur die Töne dieses Takts – Form und Rhythmus bleiben. „Riff neu bauen“ setzt alle Spuren auf das Riff zurück.</p>`)}
-  ${card('Bearbeiten', `${chips('data-scope', [['bar', `Nur Takt ${S.bar + 1}`], ['all', 'Alle Takte']], S.scope, 'kb-center')}
+      <button class="ml-tbtn${D.gen?.locks.includes(S.bar) ? ' hot' : ''}" data-ai="lock"${D.gen ? '' : ' disabled'}>${ic('key')}<span>${D.gen?.locks.includes(S.bar) ? 'Entsperren' : 'Sperren'}</span></button></div>
+    <p class="fx-hint">Von Hand gebaute Takte sperren – dann bleiben sie, wenn du auf der Melo-Seite würfelst.</p>`)}
+  ${det('Bearbeiten', `${chips('data-scope', [['bar', `Nur Takt ${S.bar + 1}`], ['all', 'Alle Takte']], S.scope, 'kb-center')}
     <div class="ml-grid">${T.EDITS.map(([id, l]) => `<button class="ml-tbtn" data-edit="${id}"><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="ml-grid ml-grid3">${T.PB_PRESETS.map((p) => `<button class="ml-tbtn" data-pbp="${p.id}">${ic('sliders')}<span>${esc(p.name)}</span></button>`).join('')}<button class="ml-tbtn" data-pbp="clear">${ic('minus')}<span>Pitch gerade</span></button></div>
     <button class="btn small danger-text" data-edit="clear">${ic('trash')}${S.scope === 'all' ? `${esc(r.name)} leeren` : `Takt ${S.bar + 1} leeren`}</button>`)}
-  ${card('Kick', `<div class="ml-kpats">${T.KICK_PATS.map((k) => `<button class="ml-kpat" data-kpat="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.desc)}</small><canvas data-kpre="${k.id}"></canvas></button>`).join('')}</div>
+  ${det('Kick-Muster', `<div class="ml-kpats">${T.KICK_PATS.map((k) => `<button class="ml-kpat" data-kpat="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.desc)}</small><canvas data-kpre="${k.id}"></canvas></button>`).join('')}</div>
     <p class="fx-hint">Gilt für ${S.scope === 'all' ? 'alle Takte' : `Takt ${S.bar + 1}`}. „Halb-halb“ ist das halbe Pattern: vorne Kick, hinten Melo.</p>`)}`;
 }
 function prepCanvas(cv, cssH) {
@@ -791,7 +783,7 @@ function flowPcm(key = 'mix') {
 }
 const fmtTime = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, '0')}`;
 function pageLive() {
-  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) return card('', `<p class="fx-hint">Erst ein Riff bauen – dann zerlege ich es in Szenen.</p><button class="btn primary" data-go="0">${ic('chev-l')}Zum Riff</button>`);
+  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) return card('', `<p class="fx-hint">Erst eine Melodie bauen – dann zerlege ich sie in Szenen.</p><button class="btn primary" data-go="0">${ic('chev-l')}Zum Riff</button>`);
   liveScenes();
   const secs = LS.flowSeconds(S.d, S.flow);
   return `<div class="kb-card ls-deck">
@@ -846,40 +838,62 @@ function pageExport() {
   <button class="btn primary large kb-wide" data-act="kit">${ic('layers')}<span>Alle Spuren einzeln in die .all</span></button>
   <button class="btn large kb-wide" data-act="midi">${ic('note')}<span>MIDI-Datei (alle Spuren, Pitchbend)</span></button>
   <p class="fx-hint">Auf der Electribe: jede Spur auf einen eigenen Part mit Loop-Wiedergabe, Trigger auf Step 1 – das Sample-Tempo muss dem Pattern-Tempo entsprechen. Die MIDI-Datei hat eine Spur pro Stimme (eigener Kanal, Pitchbend ±24 für Pitch-FX und Kurven) plus Kick und Hihat auf Kanal 10 – öffnet jede DAW.</p>
-  ${card('Meine Patterns', `<button class="btn small" data-act="keep">${ic('heart')}Aktuelles Pattern merken</button>
-    <div class="kb-keep">${keep.length ? keep.map((k) => `<div class="kb-keep-row"><button class="kb-keep-load" data-load="${k.id}"><b>${esc(k.name)}</b><small>${esc(k.d.riff ? RF.formById(k.d.riff.form).name : 'Von Hand')} · ${k.d.bpm} BPM · ${esc(T.NOTE_NAMES[k.d.root] || '')} ${esc(T.scaleById(k.d.scale).name)} · ${k.d.bars} T.</small></button><button class="icon-btn" data-del="${k.id}" aria-label="Löschen">${ic('trash')}</button></div>`).join('') : '<p class="fx-hint">Noch nichts gemerkt.</p>'}</div>`)}
-  ${card('Neu anfangen', `<button class="btn small danger-text" data-act="reset">${ic('trash')}Leeres Pattern (Klänge bleiben)</button>`)}`;
+`;
 }
-const PAGES = { live: pageLive, bauen: pageBauen, editor: pageEditor, klang: pageKlang, export: pageExport };
+const PAGES = { melo: pageMelo, editor: pageEditor, klang: pageKlang, live: pageLive };
+function pageKey() {
+  const D = S.d;
+  return `<div class="rf-row"><small>Grundton</small>${chips('data-root', T.NOTE_NAMES.map((n, i) => [i, n]), D.root, 'rf-roots')}</div>
+    <div class="rf-row"><small>Tonleiter</small>${chips('data-scale', T.SCALES.filter((x) => x.id !== 'chrom').map((x) => [x.id, esc(x.name)]), D.scale)}</div>
+    <p class="fx-hint">${esc(scaleOf().desc || '')}. Ein anderer Grundton verschiebt die Melodie nur – eine andere Tonleiter baut sie neu.</p>
+    <button class="btn primary kb-wide" data-act="sheetclose">Fertig</button>`;
+}
+// ---------------------------------------------------------------- Blatt (Export, Tonart)
+let sheet = null;
+function openSheet(id) {
+  sheet = id; renderSheet();
+  const el = $('#mlSheet'); el.hidden = false;
+  requestAnimationFrame(() => el.classList.add('open'));
+}
+function closeSheet() {
+  if (!sheet) return;
+  sheet = null;
+  const el = $('#mlSheet'); if (!el) return;
+  el.classList.remove('open');
+  setTimeout(() => { if (!sheet) el.hidden = true; }, 380);
+}
+function renderSheet() {
+  const body = $('#mlSheetBody');
+  const head = (t) => `<div class="ml-sheethead"><h3>${t}</h3><button class="icon-btn" data-act="sheetclose" aria-label="Schließen">${ic('x')}</button></div>`;
+  if (body && sheet) body.innerHTML = sheet === 'export' ? `${head('Export')}${pageExport()}` : `${head('Tonart')}${pageKey()}`;
+}
 
 // ---------------------------------------------------------------- Aufbau
 function renderHead() {
-  const rf = riff();
   $('#mlHead').innerHTML = `
     <div class="lcd"><small>Tempo</small><div><button data-bpmstep="-1" aria-label="Langsamer">−</button><b>${S.d.bpm}</b><button data-bpmstep="1" aria-label="Schneller">+</button></div></div>
-    <button class="lcd lcd-btn" data-act="keycycle"><small>Tonart</small><b>${esc(keyLabel())}</b></button>
-    <button class="lcd lcd-btn" data-go="0"><small>Riff</small><b>${esc(rf ? RF.formById(rf.form).name : '–')}</b></button>
-    <button class="lcd lcd-btn kb-undo" data-act="undo" aria-label="Rückgängig"${undo.length ? '' : ' disabled'}><small>Zurück</small><b>↶</b></button>`;
+    <button class="lcd lcd-btn" data-sheet="key"><small>Tonart</small><b>${esc(keyLabel())}</b></button>
+    <button class="lcd lcd-btn kb-undo" data-act="undo" aria-label="Rückgängig"${undo.length ? '' : ' disabled'}><small>Zurück</small><b>↶</b></button>
+    <button class="lcd lcd-btn ml-exp" data-sheet="export"><small>Export</small><b>${ic('download')}</b></button>`;
 }
 function renderSteps() {
-  $('#mlSteps').innerHTML = STEPS.map((s, i) => `<button class="kb-pill${i === S.step ? ' on' : ''}" data-go="${i}"><span>${i + 1}</span>${esc(s.label)}</button>`).join('');
+  $('#mlSteps').innerHTML = STEPS.map((s, i) => `<button class="${i === S.step ? 'on' : ''}" data-go="${i}">${esc(s.label)}</button>`).join('');
 }
 function view() {
   if (!$('#mlHead')) return;
   renderHead(); renderSteps();
   const s = STEPS[S.step];
   $('#tab-melo').classList.toggle('ml-edit', s.id === 'editor');
-  $('#mlPage').innerHTML = `<h2 class="kb-title"><span>${S.step + 1}</span>${esc(s.title)}</h2><p class="kb-lead">${esc(s.hint)}</p>${PAGES[s.id]()}`;
-  $('#mlNav').innerHTML = `<button class="btn" data-go="${S.step - 1}"${S.step ? '' : ' disabled'}>${ic('chev-l')}Zurück</button>
-    <button class="btn primary" data-go="${S.step + 1}"${S.step < STEPS.length - 1 ? '' : ' disabled'}>${S.step < STEPS.length - 1 ? esc(STEPS[S.step + 1].label) : 'Fertig'}${ic('chev-r')}</button>`;
+  $('#mlPage').innerHTML = PAGES[s.id]();
   renderPlayer();
   afterRender();
   drawPage();
+  if (sheet) renderSheet();
 }
 function drawPage() {
   const id = STEPS[S.step].id;
   if (id === 'editor') { roll.layout(); drawMini(); klane.draw(); vlane.draw(); pblane.draw(); drawKickPreviews(); }
-  if (id === 'bauen') { drawSugg(); drawArr(); }
+  if (id === 'melo') drawMel();
   if (id === 'live') { drawPads(); renderScenes(); if (LP.src) liveTick(); }
 }
 /** Nach kleinen Änderungen: nur Zeichnungen und Kopf auffrischen, Seite bleibt (Scroll-Position, Eingaben) */
@@ -916,8 +930,8 @@ function tick() {
   const loop = () => {
     drawPlayer();
     const id = STEPS[S.step].id;
-    if (id === 'editor') { roll.draw(); drawMini(); } else if (id === 'bauen') drawArr();
-    if (playingKey()?.startsWith('ml:')) raf = requestAnimationFrame(loop); else { renderPlayer(); drawPlayer(); if (id === 'editor') roll.draw(); }
+    if (id === 'editor') { roll.draw(); drawMini(); } else if (id === 'melo') drawMel();
+    if (playingKey()?.startsWith('ml:')) raf = requestAnimationFrame(loop); else { renderPlayer(); drawPlayer(); if (id === 'editor') roll.draw(); else if (id === 'melo') drawMel(); }
   };
   raf = requestAnimationFrame(loop);
 }
@@ -938,6 +952,7 @@ function playPart(k) {
   renderPlayer(); tick();
 }
 async function toAll(keys) {
+  closeSheet();
   if (!R) return toast('Wird noch berechnet …', 900);
   const items = keys.filter((k) => R[k]).map((k) => ({ name: sName(SUF[k]), pcm: R[k], loop: true }));
   if (!items.length) return;
@@ -970,43 +985,42 @@ function setSrc(type) {
   if (type === 'lib') { t.src.base = 60; if (!t.src.lib && lib.samples[0]) t.src.lib = { uid: lib.samples[0].uid, name: lib.samples[0].name || 'Sample' }; }
 }
 async function onClick(e) {
+  if (e.target.id === 'mlSheet') return closeSheet();
   const b = e.target.closest('button');
   if (!b || b.disabled) return;
   if (b.type === 'submit' && b.closest('form')) return;
   const d = b.dataset, D = S.d;
   if (d.go != null) return go(d.go);
+  if (d.sheet) return openSheet(d.sheet);
+  if (d.mood) return doMood(d.mood);
+  if (d.mod) return doMod(d.mod);
+  if (d.tap) { S.tap = d.tap; save(); for (const x of $$('[data-tap]')) x.classList.toggle('on', x === b); return; }
   if (d.part) { const was = playingKey()?.startsWith('ml:'); S.part = d.part; save(); if (was) playPart(d.part); renderPlayer(); afterRender(); return; }
   if (b.id === 'mlPlay') return playPart(S.part);
   if (d.play) return playPart(d.play);
   if (d.bpmstep) { setBpm(D.bpm + +d.bpmstep); return commit(false); }
-  if (d.bars) { T.setBars(D, +d.bars); S.bar = Math.min(S.bar, D.bars - 1); if (riff()) return rebuild({}); return commit(); }
-  if (d.root != null) { D.root = +d.root; if (riff()) return rebuild({}); return commit(); }
-  if (d.scale) { D.scale = d.scale; if (riff()) return rebuild({}); return commit(); }
+  if (d.bars) { if (+d.bars === D.bars) return; T.setBars(D, +d.bars); S.bar = Math.min(S.bar, D.bars - 1); if (D.gen) return applyD(MG.generate(D, D.gen)); return commit(); }
+  if (d.root != null) {
+    const k = T.mod(+d.root - D.root + 6, 12) - 6;
+    for (const r of T.ROLE_IDS) for (const n of D.tracks[r].notes) n.m = Math.max(24, Math.min(108, n.m + k));
+    D.root = +d.root; D.name = D.gen ? `${T.NOTE_NAMES[D.root]} ${mood().name}`.slice(0, 11) : D.name;
+    return commit();
+  }
+  if (d.scale) { if (d.scale === D.scale) return; D.scale = d.scale; if (D.gen) return applyD(MG.generate(D, { ...D.gen, locks: [] })); return commit(); }
+  if (d.lsnd) {
+    const L = D.tracks.lead, K = D.tracks.konter;
+    if (K.src.type === 'synth' && K.src.inst === L.src.inst) K.src.inst = d.lsnd;
+    L.src.type = 'synth'; L.src.inst = d.lsnd; previewNote(sampleNote('lead'), 'lead', 3); return commit();
+  }
+  if (d.acc) {
+    if (d.acc === 'kick') { D.kick.on = !D.kick.on; if (D.kick.on && !D.kick.steps.some((x) => x.length)) T.setKickPat(D, 'durch'); return commit(); }
+    if (!D.gen) return toast('Erst eine Stimmung wählen', 900);
+    setD(MG.setPart(D, d.acc, !D.gen[d.acc])); wantPlay = true; return commit();
+  }
   if (d.scene) return lpPlay(d.scene);
   if (d.quant) { S.quant = d.quant; save(); for (const x of $$('[data-quant]')) x.classList.toggle('on', x === b); return; }
   if (d.flowdel != null) { S.flow.splice(+d.flowdel, 1); save(); return view(); }
   if (d.flowadd) { if (S.flow.length < 24) S.flow.push(d.flowadd); save(); return view(); }
-  if (d.more != null) { moreLike(+d.more); const rf = S.sugg[1]; if (rf) applyRiff(RF.build(D, rf), true); else view(); toast('Drei weitere in dieser Art', 900); return; }
-  if (d.take != null) { const rf = S.sugg[+d.take]; if (rf) applyRiff(RF.build(D, rf), true); return; }
-  if (d.vary) { applyRiff(RF.vary(D, d.vary, S.seed++), true); toast(RF.VARY.find((x) => x[0] === d.vary)[1], 800); return; }
-  if (d.wform) {
-    S.want.form = d.wform; save();
-    if (d.wform === 'auto' || !riff()) return view();
-    const f = RF.formById(d.wform), rh = S.want.rhythm !== 'auto' ? S.want.rhythm : f.rh.includes(riff().rhythm) ? riff().rhythm : f.rh[0];
-    return rebuild({ form: d.wform, rhythm: rh }, true);
-  }
-  if (d.wrhy) { S.want.rhythm = d.wrhy; save(); if (d.wrhy === 'auto' || !riff()) return view(); return rebuild({ rhythm: d.wrhy }, true); }
-  if (d.wprog) { S.want.prog = d.wprog; save(); if (d.wprog === 'auto' || !riff()) return view(); return rebuild({ prog: d.wprog }); }
-  if (d.swing != null) { D.swing = +d.swing; wantPlay = true; return commit(); }
-  if (d.pump != null) { D.pump = +d.pump; if (+d.pump && !D.kick.on) toast('Pumpen hört man nur mit Kick', 1200); wantPlay = true; return commit(); }
-  if (d.spice != null) { if (!riff()) return; return rebuild({ spice: +d.spice }); }
-  if (d.pfx != null) { if (!riff()) return; return rebuild({ pfx: +d.pfx }); }
-  if (d.arr) { if (!riff()) return; return rebuild({ arr: d.arr }); }
-  if (d.layer || d.stab || d.bass) {
-    const k = d.layer ? 'layer' : d.stab ? 'stab' : 'bass', v = d[k];
-    const rf = { ...(riff() || RF.defaultRiff()), [k]: v };
-    setD(RF.accomp(D, rf)); wantPlay = true; return commit();
-  }
   if (d.gobar != null) { S.bar = +d.gobar; S.step = 1; save(); return view(); }
   if (d.trk) { S.trk = d.trk; save(); return view(); }
   if (d.tool) { S.tool = d.tool; save(); return view(); }
@@ -1017,10 +1031,10 @@ async function onClick(e) {
   if (d.pbp) { setD(d.pbp === 'clear' ? T.pbClear(D, S.trk, scopeBars()) : T.pbPreset(D, S.trk, scopeBars(), d.pbp, S.seed++)); return commit(false); }
   if (d.kpat) { T.setKickPat(D, d.kpat, scopeBars()); D.kick.on = d.kpat !== 'aus' || D.kick.steps.some((s) => s.length); toast(`Kick: ${T.kickPatById(d.kpat).name}`, 900); return commit(false); }
   if (d.ai) {
-    if (d.ai === 'bar' && D.riff) { setD(RF.rebar(D, S.bar, S.seed++)); toast(`Takt ${S.bar + 1} neu`, 800); return commit(false); }
-    if (d.ai === 'all' && D.riff) return rebuild({});
+    if (d.ai === 'bar' && D.gen) { setD(MG.rerollBar(D, S.bar, S.seed++)); toast(`Takt ${S.bar + 1} neu – und gesperrt`, 900); return commit(); }
+    if (d.ai === 'lock' && D.gen) { setD(MG.toggleLock(D, S.bar)); return commit(); }
     if (d.ai === 'copy' && S.bar) {
-      const t = trk(), src = riff()?.form && RF.formById(riff().form).len === 2 ? S.bar % 2 : 0;
+      const t = trk(), src = 0;
       T.replaceBars(t, [S.bar], T.barNotes(t, src).map((n) => ({ ...n, s: n.s + (S.bar - src) * T.SPB })));
       toast(`Takt ${S.bar + 1} wie Takt ${src + 1}`, 800); return commit(false);
     }
@@ -1030,7 +1044,7 @@ async function onClick(e) {
   if (d.poly != null) { trk().poly = d.poly === '1'; trk().notes = T.fixOverlaps(trk().notes, trk().poly); return commit(); }
   if (d.src) { setSrc(d.src); noteCache.clear(); previewSoon(); return commit(); }
   if (d.icat) { S.icat = d.icat; save(); return view(); }
-  if (d.inst) { if (S.trk === 'lead') S.autoSnd = false; trk().src.inst = d.inst; trk().src.type = 'synth'; previewSoon(); return commit(); }
+  if (d.inst) { trk().src.inst = d.inst; trk().src.type = 'synth'; previewSoon(); return commit(); }
   if (d.fxtype) { trk().src.fx = { type: d.fxtype, style: 0, seed: trk().src.fx.seed || 1 }; previewSoon(); return commit(); }
   if (d.fxstyle != null) { trk().src.fx.style = +d.fxstyle; previewSoon(); return commit(); }
   if (d.lib) { const x = lib.samples.find((y) => y.uid === d.lib); if (x) { trk().src.lib = { uid: x.uid, name: (x.name || 'Sample').slice(0, 20) }; previewSoon(); } return commit(); }
@@ -1068,9 +1082,9 @@ async function onClick(e) {
       await toAllDialog(items, switchTab, { cat: E.CAT.Phrase, what: 'Szenen', again: 'Weiter bauen' });
       return;
     }
-    case 'sugg': suggestions(); if (S.sugg[0]) { applyRiff(RF.build(D, S.sugg[0]), true); } return;
+    case 'sheetclose': return closeSheet();
+    case 'allsnd': S.trk = 'lead'; S.icat = ''; S.step = 2; save(); return view();
     case 'rows': S.rows = S.rows === 'chrom' ? 'scale' : 'chrom'; save(); return view();
-    case 'keycycle': { const i = RF.KEY_SCALES.indexOf(D.scale); D.scale = RF.KEY_SCALES[(i + 1) % RF.KEY_SCALES.length]; toast(`${scaleOf().name}: ${scaleOf().desc || ''}`, 1400); if (riff()) return rebuild({}); return commit(false); }
     case 'mute': trk().mute = !trk().mute; return commit();
     case 'solo': trk().solo = !trk().solo; return commit();
     case 'fxseed': trk().src.fx.seed = (trk().src.fx.seed || 1) + 1; previewSoon(); return commit();
@@ -1087,7 +1101,7 @@ async function onClick(e) {
     }
     case 'reset': {
       const ok = await modal({ title: 'Leeres Pattern?', html: '<p>Alle Töne werden gelöscht. Klänge und Tempo bleiben. „Zurück“ holt alles wieder.</p>', buttons: [{ label: 'Abbrechen', value: false, cls: 'ghost' }, { label: 'Leeren', value: true, cls: 'danger' }] });
-      if (ok) { for (const r of T.ROLE_IDS) { D.tracks[r].notes = []; D.tracks[r].pb = []; } D.riff = null; S.bar = 0; commit(); }
+      if (ok) { for (const r of T.ROLE_IDS) { D.tracks[r].notes = []; D.tracks[r].pb = []; } D.riff = null; D.gen = null; S.bar = 0; commit(); }
       return;
     }
     default:
@@ -1104,15 +1118,6 @@ function onInput(e) {
   if ('hat' in (t.dataset || {}) && e.type === 'change') { S.d.kick.hat = t.checked; return commit(false); }
   if (t.id === 'mlName') { S.d.name = t.value.slice(0, 11); save(); const outs = $$('#mlPage .kb-oname'), L = outList(); outs.forEach((el, i) => { el.textContent = sName(L[i] ? SUF[L[i][0]] : ' TON'); }); }
 }
-function onArrTap(e) {
-  const cv = e.target, r = cv.getBoundingClientRect(), rows = cv._rows || [], LW = cv._lw || 52;
-  const i = Math.floor((e.clientY - r.top) / ARR_ROW), x = e.clientX - r.left - LW;
-  if (x < 0) return;
-  const b = Math.max(0, Math.min(S.d.bars - 1, Math.floor((x / (r.width - LW)) * S.d.bars)));
-  if (rows[i]) S.trk = rows[i];
-  S.bar = b; S.step = 1; save(); view();
-}
-
 export function initMelo(opts = {}) {
   switchTab = opts.switchTab || switchTab;
   addKnobFormat('ml:pct', (v) => Math.round(v * 100) + ' %');
@@ -1127,16 +1132,17 @@ export function initMelo(opts = {}) {
         <small id="mlInfo">Wird berechnet …</small>
       </div>
     </div>
-    <div class="kb-steps" id="mlSteps"></div>
+    <div class="seg seg-full ml-tabs" id="mlSteps"></div>
     <div class="kb-page" id="mlPage"></div>
-    <div class="kb-nav" id="mlNav"></div>`;
+    <div class="modal-backdrop ml-sheet" id="mlSheet" hidden><div class="modal" role="dialog" aria-modal="true"><div class="grabber"></div>
+      <div id="mlSheetBody"></div></div></div>`;
   el.addEventListener('click', onClick);
   el.addEventListener('input', onInput);
   el.addEventListener('change', onInput);
   el.addEventListener('pointerdown', (e) => {
     const id = e.target.id;
     if (id === 'mlRoll') roll.down(e); else if (id === 'mlKick') klane.down(e); else if (id === 'mlPb') pblane.down(e); else if (id === 'mlVel') vlane.down(e);
-    else if (id === 'mkArr') onArrTap(e);
+    else if (id === 'mgMel') onMelTap(e);
     else if (id === 'mlOver') {
       const r = e.target.getBoundingClientRect(), b = Math.max(0, Math.min(S.d.bars - 1, Math.floor(((e.clientX - r.left) / r.width) * S.d.bars)));
       if (b !== S.bar) { S.bar = b; save(); view(); }
@@ -1146,15 +1152,16 @@ export function initMelo(opts = {}) {
   const end = (e) => { if (roll.drag) roll.up(e); if (klane.drag) klane.up(); if (pblane.drag) pblane.up(); if (vlane.drag) vlane.up(); };
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
+  el.addEventListener('toggle', (e) => { if (e.target.classList?.contains('mg-more')) { S.more = e.target.open; save(); } }, true);
   initKnobs(el);
   window.addEventListener('resize', () => { if (shown) drawPage(); });
   view();
 }
 export function onMeloShown() {
   shown = true;
-  // Erster Besuch: gleich mit Vorschlägen starten
-  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) { suggestions(); if (S.sugg[0]) { applyRiff(RF.build(S.d, S.sugg[0])); return; } }
+  // Erster Besuch: gleich mit einer Melodie starten
+  if (!T.ROLE_IDS.some((r) => S.d.tracks[r].notes.length)) { applyD(MG.applyMood(S.d, S.mood, S.seed++), false); return; }
   view();
   if (!R) schedule(0);
 }
-export function onMeloHidden() { shown = false; lpStop(); if (playingKey()?.startsWith('ml:')) stop(); }
+export function onMeloHidden() { shown = false; closeSheet(); lpStop(); if (playingKey()?.startsWith('ml:')) stop(); }
