@@ -10,10 +10,9 @@ import { initHub, onHubShown, onHubHidden } from './hub.js';
 import { initHandbuch, onHandbuchShown, onHandbuchHidden } from './handbuch.js';
 import { initFx, onFxShown, onFxHidden } from './fx.js';
 import { initKick, onKickShown, onKickHidden } from './kick.js';
-import { initMelo, onMeloShown, onMeloHidden } from './melo.js';
 
-export const APP_VERSION = '1.33.0';
-const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', melo: 'Melo-Builder', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
+export const APP_VERSION = '1.34.0';
+const TITLES = { lib: 'Bibliothek', loop: 'Melodie-Cutter', fx: 'FX-Generator', kick: 'Kick-Builder', hub: 'Sample Hub', guide: 'Handbuch', info: 'Info' };
 let current = 'lib';
 
 function updateNav() {
@@ -24,7 +23,6 @@ function updateNav() {
   else if (current === 'info') sub.textContent = 'Für den Korg Electribe 2 Sampler';
   else if (current === 'fx') { sub.textContent = 'Effekte würfeln oder im Baukasten bauen'; onFxShown(); }
   else if (current === 'kick') { sub.textContent = 'Top-Kick & Kickbass Schritt für Schritt'; onKickShown(); }
-  else if (current === 'melo') { sub.textContent = 'Melodien nach Stimmung – würfeln, sperren, ändern'; onMeloShown(); }
   else if (current === 'hub') onHubShown();
   else if (current === 'guide') onHandbuchShown();
   else renderLibrary();
@@ -90,7 +88,6 @@ function switchTab(name) {
   if (name !== 'guide') onHandbuchHidden();
   if (name !== 'fx') onFxHidden();
   if (name !== 'kick') onKickHidden();
-  if (name !== 'melo') onMeloHidden();
   updateNav();
   refreshSelBar();
   window.scrollTo({ top: 0 });
@@ -127,7 +124,6 @@ async function init() {
   initHandbuch();
   initFx({ switchTab });
   initKick({ switchTab });
-  initMelo({ switchTab });
   $$('.tabbar button').forEach((b) => { b.onclick = () => switchTab(b.dataset.tab); });
   $('#versionLabel').textContent = 'Version ' + APP_VERSION;
   moveIndicator(false);
