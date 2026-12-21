@@ -301,6 +301,7 @@ input[type=range]::-moz-range-thumb { width: 24px; height: 24px; border: none; b
 .row .name { font-weight: 600; font-size: 15.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .row .sub { font-size: 12.5px; color: var(--label2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: 1px; }
 .badge { display: inline-block; padding: 1px 6px; border-radius: 999px; font-size: 10px; font-weight: 700; margin-left: 6px; vertical-align: 2px; letter-spacing: 0.02em; }
+.row .sub .badge { margin: 0 6px 0 0; vertical-align: 1px; }
 .badge.gain { background: rgba(255, 165, 61, 0.16); color: var(--orange); }
 .badge.loop { background: rgba(77, 141, 255, 0.18); color: #8ab4ff; }
 .badge.st { background: var(--fill2); color: var(--label2); }

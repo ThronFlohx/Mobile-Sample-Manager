@@ -21,7 +21,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 - Export der fertigen `e2sSample.all` (optional zusammen mit der angepassten Pattern-Datei)
 
 **Menü ⋯**
-- **Patterns mitziehen:** Pattern-Sicherung der Electribe (`.e2sallpat`) dazuladen. Verschiebst oder sortierst du Samples, zeigen die Patterns danach automatisch auf die neuen Slots. Zeigt außerdem, welche Samples in keinem Pattern verwendet werden („Ungenutzte auswählen“)
+- **Patterns mitziehen:** Pattern-Sicherung der Electribe (`.e2sallpat`) dazuladen. Verschiebst oder sortierst du Samples, zeigen die Patterns danach automatisch auf die neuen Slots. Halbierst du den Speicher eines Samples (eine Oktave höher), gehen alle Parts, die es mit Pitch 0 spielen, automatisch auf **−48**; Parts mit eigenem Pitch bleiben unverändert. War das Sample schon vorher gepitcht: „Pitch −48 nachtragen“ im Pattern-Menü. Zeigt außerdem, welche Samples in keinem Pattern verwendet werden („Ungenutzte auswählen“)
 - **Stille am Ende kürzen (alle):** kürzt bei allen Samples nur die Stille am Ende – der Anfang bleibt unangetastet, damit alles im Sequencer im Takt bleibt
 - **Duplikate finden:** gleiche Audiodaten in mehreren Slots erkennen, auswählen was bleibt, Rest löschen (Pattern-Verweise werden auf das behaltene Sample umgeleitet)
 - **Alle Patterns leeren (Menü → Downloads):** lädt `ClearALL.e2sallpat` herunter (250 leere Patterns). Am Electribe importiert, sind alle Patterns auf einmal zurückgesetzt statt einzeln per „Initialize Pattern“. Liegt gzip-komprimiert als `assets/ClearALL.e2sallpat.gz` (24 KB statt 4 MB) in der App und wird bitgenau entpackt – funktioniert auch offline
@@ -129,7 +129,7 @@ Kein Build-Schritt, keine Abhängigkeiten – reines HTML/CSS/JavaScript (ES-Mod
 - `js/dsp.js` – BPM-Erkennung (Spectral Flux, Autokorrelation für das grobe Tempo, Oktavwahl über Kick/Snare-Band, Kamm-Filter über den ganzen Song für die Feinbestimmung, Raster an echten Transienten ausgerichtet), Time-Stretch (Phase-Vocoder mit Phase-Locking, WSOLA), Stille-Erkennung, WAV.
 - `js/pitch.js` – Speicher halbieren durch Hochpitchen (Sinc-Resampling mit Anti-Aliasing, Marker/Slices werden mitskaliert) und Speicher-Prüfung.
 - `js/ops.js` – Slot-Logik (Verschieben, Tauschen, Sortieren, Umbenennen, Duplikate).
-- `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
+- `js/pattern.js` – Pattern-Dateien lesen/schreiben (Parts ab 0x800, Oszillator-Nummer an Part+0x08, Pitch als int8 an Part+0x24); Verweise sind mit den Samples verknüpft und folgen ihnen. Ob die Werte 0- oder 1-basiert sind, wird beim Laden anhand der vorhandenen Samples geprüft.
 - `js/state.js` – Bibliothek, Rückgängig, Speichern/Wiederherstellen (IndexedDB).
 - `js/hub.js` – Sample Hub (Supabase REST + Storage, ohne Bibliothek). Jeder Post ist eine Zeile in `posts` plus ein Ordner im Bucket `kits` mit einer `.msz`-Datei pro Sample. Pattern-Posts haben zusätzlich `pattern.e2spat` im Ordner und die Spalte `pattern` (Name, BPM, Takte, Firmware, Parts mit Slot und Sample-Index). Likes liegen in der Tabelle `likes` und werden nur über die Funktionen `like_post`/`my_likes` geändert bzw. gelesen.
 - `js/codec.js` – verlustfreier Audio-Codec (feste Prädiktoren + LPC bis Ordnung 16, Rice-Codierung, Kopf per Deflate) für das `.msz`-Format

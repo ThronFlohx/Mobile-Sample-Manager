@@ -8,7 +8,7 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { HUB } from './hub-config.js';
-import { lib } from './state.js';
+import { lib, patternOut } from './state.js';
 import { insertSamples, getSelected } from './library.js';
 import * as PT from './pattern.js';
 import * as P from './pitch.js';
@@ -676,8 +676,8 @@ async function addPattern() {
     });
     if (!v) return;
     if (v === 'lib') {
-      // Sicherung mit den aktuellen Slots (Verweise folgen verschobenen Samples)
-      pat = { ...lib.pat, bytes: PT.buildPatternFile(lib.pat, lib.pat.offset, lib.patLinks, lib.samples).bytes };
+      // Sicherung mit den aktuellen Slots und Pitch-Werten (Verweise folgen verschobenen Samples)
+      pat = { ...lib.pat, bytes: patternOut().bytes };
       fromLib = true;
     }
   }

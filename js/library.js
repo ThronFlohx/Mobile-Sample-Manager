@@ -2,7 +2,7 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import { trailingSilenceCut, cutInt16, computePeaks, floatChannelsToInt16, mixToMono, normalize, encodeWavInt16 } from './dsp.js';
-import { lib, commit, loadLibrary, onChange, undo, redo, canUndo, canRedo, setHandle } from './state.js';
+import { lib, commit, patternOut, loadLibrary, onChange, undo, redo, canUndo, canRedo, setHandle } from './state.js';
 import * as PT from './pattern.js';
 import { $, $$, esc, fmtSec, fmtMB, toast, busy, setBusyText, modal, confirmDialog, alertDialog, ic, switchRow } from './ui.js';
 import { playSample, stopSample, isPlaying, decodeAudioFile, conversionLabel } from './audio.js';
@@ -113,13 +113,13 @@ async function exportAll() {
   let bytes, pbytes = null, pinfo = null;
   await busy('Baue e2sSample.all …', async () => {
     bytes = E.buildAll(lib.samples, lib.fmtTpl);
-    if (lib.pat) { pinfo = PT.buildPatternFile(lib.pat, lib.pat.offset, lib.patLinks, lib.samples); pbytes = pinfo.bytes; }
+    if (lib.pat) { pinfo = patternOut(); pbytes = pinfo.bytes; }
   });
   const share = canShareFiles();
   const opts = await modal({
     title: 'Exportieren',
     html: `<p>e2sSample.all · ${fmtMB(bytes.length)} · ${lib.samples.length} Samples</p>
-      ${lib.pat ? `<div class="form-row">${switchRow('exPat', `Pattern-Datei mit exportieren (${pinfo.changed} Verweise angepasst)`, true)}</div>` : ''}
+      ${lib.pat ? `<div class="form-row">${switchRow('exPat', `Pattern-Datei mit exportieren (${pinfo.changed} Verweise angepasst${pinfo.pitched ? `, ${pinfo.pitched}× Pitch −48` : ''})`, true)}</div>` : ''}
       <p class="muted small">Auf dem Handy: „Teilen“ → „In Dateien sichern“ (iOS) bzw. Speicherort wählen. Auf der SD-Karte muss die Datei genau <b>e2sSample.all</b> heißen${lib.pat ? `, die Pattern-Datei <b>${esc(patFileName())}</b>` : ''}.</p>`,
     buttons: share
       ? [{ label: 'Herunterladen', value: (b) => ({ mode: 'download', pat: !!$('#exPat', b)?.checked }) }, { label: 'Teilen / Sichern…', cls: 'primary', value: (b) => ({ mode: 'share', pat: !!$('#exPat', b)?.checked }) }]
@@ -380,8 +380,8 @@ function rowHtml(s) {
   return `<li class="row${sel.has(s.uid) ? ' sel' : ''}" data-uid="${s.uid}" data-osc="${s.osc}">
     <span class="slot">${s.osc}</span>
     <button class="play${isPlaying(s.uid) ? ' playing' : ''}" aria-label="Abspielen">${ic(isPlaying(s.uid) ? 'stop' : 'play')}</button>
-    <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}${badges}</div>
-      <div class="sub">${fmtSec(dur)} · ${catName(s.category)}${s.rate !== 48000 ? ` · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz` : ''}</div></div>
+    <div class="meta"><div class="name">${esc(s.name || '(ohne Name)')}</div>
+      <div class="sub">${badges}${fmtSec(dur)} · ${catName(s.category)}${s.rate !== 48000 ? ` · ${(s.rate / 1000).toFixed(1).replace('.', ',')} kHz` : ''}</div></div>
     <canvas class="wave" data-uid="${s.uid}"></canvas>
     <button class="more" aria-label="Details">${ic('more')}</button>
     <span class="handle" title="Ziehen zum Verschieben">${ic('grip')}</span>
@@ -893,9 +893,15 @@ async function actPitch(ss) {
     const nb = ok ? P.pitchedBytes(E.sampleBytes(s), semis, s.channels) : E.sampleBytes(s);
     return { s, ok, nb, saved: E.sampleBytes(s) - nb };
   });
+  // Pattern-Datei geladen: Parts mit diesen Samples, die auf Pitch 0 stehen, gehen automatisch auf −48
+  const parts = lib.pat ? PT.partsByPitch(lib.pat, lib.pat.offset, lib.patLinks, lib.samples, new Set(plan().filter((r) => r.ok).map((r) => r.s.uid)), lib.patPitch) : null;
+  const patHtml = !parts || !(parts.zero.length + parts.own.length) ? '' : `<p class="small" id="ptPat">${parts.zero.length
+    ? `<b>Patterns:</b> ${parts.zero.length} ${parts.zero.length === 1 ? 'Part' : 'Parts'} in ${parts.patterns} ${parts.patterns === 1 ? 'Pattern' : 'Patterns'} ${parts.zero.length === 1 ? 'geht' : 'gehen'} automatisch von Pitch 0 auf <b>−48</b>.` : '<b>Patterns:</b> Kein Part mit diesen Samples steht auf Pitch 0.'}${parts.own.length
+    ? ` ${parts.own.length} ${parts.own.length === 1 ? 'Part hat' : 'Parts haben'} schon einen eigenen Pitch und ${parts.own.length === 1 ? 'bleibt' : 'bleiben'} so – die klingen danach eine Oktave höher, bitte selbst anpassen.` : ''}</p>`;
   const res = await modal({
     title: ss.length === 1 ? 'Speicher halbieren' : `${ss.length} Samples: Speicher halbieren`,
-    html: `<p class="small">Das Sample wird <b>eine Oktave höher</b> (doppelt so schnell) gespeichert und braucht nur noch <b>die halbe Zeit</b>. Auf der Electribe stellst du den <b>Pitch</b> des Parts auf <b>−48</b> (= exakt 12 Halbtöne) und hörst wieder das Original.</p>
+    html: `<p class="small">Das Sample wird <b>eine Oktave höher</b> (doppelt so schnell) gespeichert und braucht nur noch <b>die halbe Zeit</b>. Mit <b>Pitch −48</b> am Part (= exakt 12 Halbtöne) klingt es auf der Electribe wieder wie das Original.${lib.pat ? '' : ' Den stellst du dort selbst ein – oder lädst vorher deine Pattern-Datei dazu, dann macht es die App.'}</p>
+      ${patHtml}
       <p class="muted small">Höhen über ca. 12 kHz gehen dabei verloren – für Melodie-Loops meist unhörbar.</p>
       <div class="form-row">${switchRow('ptSuf', 'Hinweis „-48“ an Namen hängen', true)}</div>
       <div class="form-row"><label>Vorschau</label><div class="preview-list" id="ptPrev"></div></div>
@@ -932,8 +938,8 @@ async function actPitch(ss) {
     }
   });
   const saved = rows.reduce((a, r) => a + E.sampleBytes(r.s) - E.sampleBytes(map.get(r.s.uid)), 0);
-  commit(lib.samples.map((s) => map.get(s.uid) || s), 'Speicher optimiert (−48)');
-  toast(`${P.fmtSec1(E.bytesToSec(saved))} gespart · am Electribe Pitch −48 einstellen`, 4200);
+  commit(lib.samples.map((s) => map.get(s.uid) || s), 'Speicher optimiert (−48)', parts ? { patPitch: PT.withPitch(lib.patPitch, parts.zero, P.E2_PITCH) } : {});
+  toast(`${P.fmtSec1(E.bytesToSec(saved))} gespart · ${parts?.zero.length ? `${parts.zero.length}× Pitch −48 in den Patterns gesetzt – Pattern-Datei mit exportieren` : 'am Electribe Pitch −48 einstellen'}`, 4200);
 }
 
 async function actCategory(ss, uids) {

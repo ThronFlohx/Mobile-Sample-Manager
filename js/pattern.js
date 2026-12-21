@@ -3,7 +3,8 @@
 // Formate (abgeglichen mit der MIT-lizenzierten Bibliothek e2s-tools):
 //   .e2sallpat  Pattern-Bank: 0x10100 Byte Header + 250 × 16384 Byte Pattern
 //   .e2spat/.e2pat  einzelnes Pattern: 256 Byte KORG-Header + 16384 Byte (oder roh 16384)
-// Pattern: ab 0x800 liegen 16 Parts à 0x330 Byte; Part+0x08 = Oszillator (uint16LE).
+// Pattern: ab 0x800 liegen 16 Parts à 0x330 Byte; Part+0x08 = Oszillator (uint16LE),
+// Part+0x24 = Pitch (int8, −63…+63; an echten Sicherungen eines Electribe Samplers geprüft).
 // Der Wert ist die OSC-Nummer (0-basiert = Anzeige − 1); das wird beim Laden zusätzlich
 // anhand der Samples der .all plausibilisiert (detectOffset).
 
@@ -15,12 +16,14 @@ export const PARTS_OFFSET = 0x800;
 export const PART_SIZE = 0x330;
 export const PART_COUNT = 16;
 export const OSC_OFFSET = 0x08;
+export const PITCH_OFFSET = 0x24;
 const NAME_OFFSET = 0x10;
 
 const u16 = (u8, o) => u8[o] | (u8[o + 1] << 8);
+const s8 = (v) => (v > 127 ? v - 256 : v);
 const setU16 = (u8, o, v) => { u8[o] = v & 0xff; u8[o + 1] = (v >> 8) & 0xff; };
 
-/** Pattern-Datei einlesen → { kind, count, bytes, refs: [{off, val, p, part}], names } */
+/** Pattern-Datei einlesen → { kind, count, bytes, refs: [{off, val, pitch, p, part}], names } */
 export function parsePatternFile(buffer, fileName = '') {
   const u8 = buffer instanceof Uint8Array ? new Uint8Array(buffer) : new Uint8Array(buffer.slice ? buffer.slice(0) : buffer);
   let bases, kind;
@@ -40,7 +43,7 @@ export function parsePatternFile(buffer, fileName = '') {
     names.push(name.trim());
     for (let part = 0; part < PART_COUNT; part++) {
       const off = base + PARTS_OFFSET + part * PART_SIZE + OSC_OFFSET;
-      refs.push({ off, val: u16(u8, off), p, part });
+      refs.push({ off, val: u16(u8, off), pitch: s8(u8[off - OSC_OFFSET + PITCH_OFFSET]), p, part });
     }
   });
   return { name: fileName, kind, count: bases.length, bytes: u8, refs, names };
@@ -88,18 +91,40 @@ function resolver(offset, links, samples) {
   };
 }
 
-/** Pattern-Datei mit angepassten Verweisen erzeugen */
-export function buildPatternFile(pat, offset, links, samples) {
+/**
+ * Parts, die eines der Samples `uids` spielen, nach Pitch sortiert:
+ * zero = steht auf 0 (Standard), own = hat schon einen eigenen Pitch. pitch: bereits vorgemerkte Werte.
+ */
+export function partsByPitch(pat, offset, links, samples, uids, pitch = {}) {
+  const res = resolver(offset, links, samples), zero = [], own = [];
+  for (const r of pat.refs) {
+    if (!uids.has(links[r.val + offset]) || res(r).state !== 'linked') continue;
+    ((pitch[r.off] ?? r.pitch) === 0 ? zero : own).push(r);
+  }
+  return { zero, own, patterns: new Set(zero.map((r) => r.p)).size };
+}
+
+/** Pitch-Werte für Parts vormerken → neues Objekt { Verweis-Position: Pitch } */
+export function withPitch(pitch, refs, value) {
+  const out = { ...pitch };
+  for (const r of refs) out[r.off] = value;
+  return out;
+}
+
+/** Pattern-Datei mit angepassten Verweisen erzeugen; pitch = vorgemerkte Pitch-Werte (nur solange der Part seinem Sample folgt) */
+export function buildPatternFile(pat, offset, links, samples, pitch = {}) {
   const out = new Uint8Array(pat.bytes);
   const res = resolver(offset, links, samples);
-  let changed = 0, missing = 0;
+  let changed = 0, missing = 0, pitched = 0;
   for (const r of pat.refs) {
     const { osc, state } = res(r);
     if (state === 'missing') missing++;
+    const pv = pitch[r.off];
+    if (state === 'linked' && pv !== undefined && pv !== r.pitch) { out[r.off - OSC_OFFSET + PITCH_OFFSET] = pv & 0xff; pitched++; }
     const v = osc - offset;
     if (v !== r.val) { setU16(out, r.off, v); changed++; }
   }
-  return { bytes: out, changed, missing };
+  return { bytes: out, changed, missing, pitched };
 }
 
 /** Statistik: wie oft wird jedes Sample (uid) verwendet, wie viele Verweise sind verwaist/geändert */

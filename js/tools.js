@@ -2,8 +2,9 @@
 import * as E from './e2s.js';
 import * as O from './ops.js';
 import * as PT from './pattern.js';
+import * as P from './pitch.js';
 import { trailingSilenceCut } from './dsp.js';
-import { lib, commit, setPattern, saveNow, revertToSaved, hasSaved, getHandle, setHandle } from './state.js';
+import { lib, commit, setPattern, patternOut, saveNow, revertToSaved, hasSaved, getHandle, setHandle } from './state.js';
 import { render, trimAll, patFileName, selectUids } from './library.js';
 import { $, $$, esc, fmtSec, toast, busy, modal, confirmDialog, alertDialog, ic } from './ui.js';
 import { saveFile } from './store.js';
@@ -32,7 +33,7 @@ export async function saveAll() {
     const h = await getHandle('all');
     if (h && (await writeHandle(h, E.buildAll(lib.samples, lib.fmtTpl)))) disk.push('.all');
     const hp = lib.pat && (await getHandle('pat'));
-    if (hp && (await writeHandle(hp, PT.buildPatternFile(lib.pat, lib.pat.offset, lib.patLinks, lib.samples).bytes))) disk.push('Patterns');
+    if (hp && (await writeHandle(hp, patternOut().bytes))) disk.push('Patterns');
   });
   render();
   toast(disk.length ? `Gespeichert · ${disk.join(' + ')} überschrieben` : 'Gespeichert – öffnet sich beim nächsten Start automatisch', 3200);
@@ -97,6 +98,9 @@ export async function patternSheet() {
   const pat = lib.pat;
   const st = PT.patternStats(pat, pat.offset, lib.patLinks, lib.samples);
   const unused = lib.samples.filter((s) => !st.uses.has(s.uid));
+  // Samples mit −48, deren Parts noch auf Pitch 0 stehen (z. B. Sample gepitcht, bevor die Pattern-Datei geladen war)
+  const todo = PT.partsByPitch(pat, pat.offset, lib.patLinks, lib.samples, new Set(lib.samples.filter(P.pitchSemisOf).map((s) => s.uid)), lib.patPitch);
+  const pitched = patternOut().pitched;
   const chk = pat.check || { hits: 0, misses: 0 };
   const chkTxt = chk.hits + chk.misses === 0
     ? 'Keine Verweise auf Slots 501–999 – Zuordnung nicht prüfbar.'
@@ -110,16 +114,18 @@ export async function patternSheet() {
         <span>Patterns</span><span>${pat.count} · ${st.total} Part-Verweise</span>
         <span>Verknüpft</span><span>${st.linked} Verweise folgen ihren Samples</span>
         <span>Angepasst</span><span><b>${st.changed}</b> Verweise zeigen auf neue Slots</span>
+        ${pitched ? `<span>Pitch</span><span><b>${pitched}</b> ${pitched === 1 ? 'Part geht' : 'Parts gehen'} auf −48</span>` : ''}
         ${st.missing ? `<span>Verwaist</span><span style="color:var(--orange)">${st.missing} Verweise auf gelöschte Samples</span>` : ''}
         <span>Prüfung</span><span>${chkTxt}</span>
       </div>
       <div class="cellgroup">
         <button class="cell action" data-v="unused">${ic('select')}<span>Ungenutzte Samples auswählen</span><span class="count">${unused.length}</span></button>
+        ${todo.zero.length ? `<button class="cell action" data-v="pitch">${ic('sparkle')}<span>Pitch −48 nachtragen</span><span class="count">${todo.zero.length}</span></button>` : ''}
         <button class="cell action" data-v="export">${ic('download')}<span>Pattern-Datei exportieren</span></button>
         <button class="cell action" data-v="reload">${ic('folder')}<span>Andere Pattern-Datei laden</span></button>
         <button class="cell action danger" data-v="remove">${ic('trash')}<span>Pattern-Datei entfernen</span></button>
       </div>
-      <p class="muted small">„Ungenutzt“ = kein Part in irgendeinem Pattern verwendet das Sample. Ideal, um Speicher freizumachen.</p>`,
+      <p class="muted small">„Ungenutzt“ = kein Part in irgendeinem Pattern verwendet das Sample. Ideal, um Speicher freizumachen.${todo.zero.length ? ' „Nachtragen“ = Parts, die ein −48-Sample noch mit Pitch 0 spielen, auf −48 stellen.' : ''}</p>`,
     buttons: [{ label: 'Fertig', value: null, cls: 'primary' }],
     onOpen: (b, close) => { $$('[data-v]', b).forEach((x) => { x.onclick = () => close(x.dataset.v); }); },
   });
@@ -127,9 +133,12 @@ export async function patternSheet() {
     if (!unused.length) return toast('Alle Samples werden in Patterns verwendet');
     selectUids(unused.map((s) => s.uid));
     toast(`${unused.length} ungenutzte Samples ausgewählt`);
+  } else if (res === 'pitch') {
+    commit(lib.samples, 'Pitch −48 in Patterns', { patPitch: PT.withPitch(lib.patPitch, todo.zero, P.E2_PITCH) });
+    render();
+    toast(`${todo.zero.length}× Pitch −48 in den Patterns gesetzt`, 3000);
   } else if (res === 'export') {
-    const out = PT.buildPatternFile(pat, pat.offset, lib.patLinks, lib.samples);
-    await saveFile(out.bytes, patFileName(), 'application/octet-stream');
+    await saveFile(patternOut().bytes, patFileName(), 'application/octet-stream');
   } else if (res === 'reload') {
     if (await loadPattern()) patternSheet();
   } else if (res === 'remove') {

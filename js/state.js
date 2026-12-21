@@ -1,6 +1,6 @@
 // state.js — Bibliotheks-Zustand, Undo/Redo, Speichern & Wiederherstellen
 import { dbSet, dbGet, dbDel } from './store.js';
-import { parsePatternFile } from './pattern.js';
+import { parsePatternFile, buildPatternFile } from './pattern.js';
 
 export const lib = {
   loaded: false,
@@ -13,7 +13,12 @@ export const lib = {
   pat: null,
   /** OSC (wie in der Pattern-Datei) → uid des Samples, dem der Verweis folgt */
   patLinks: {},
+  /** Parts, deren Pitch die App beim Speichern umschreibt: { Verweis-Position: Pitch } */
+  patPitch: {},
 };
+
+/** Pattern-Datei im aktuellen Stand: Slots und Pitch passend zu den Samples → { bytes, changed, missing, pitched } */
+export const patternOut = () => buildPatternFile(lib.pat, lib.pat.offset, lib.patLinks, lib.samples, lib.patPitch);
 
 const undoStack = [];
 const redoStack = [];
@@ -23,7 +28,7 @@ function emit() { for (const fn of listeners) fn(); scheduleAutosave(); }
 
 const sortOsc = (arr) => [...arr].sort((a, b) => a.osc - b.osc);
 
-export function loadLibrary({ samples, fileName, fmtTpl, dirty = false, pat = null, patLinks = {}, savedAt = 0 }) {
+export function loadLibrary({ samples, fileName, fmtTpl, dirty = false, pat = null, patLinks = {}, patPitch = {}, savedAt = 0 }) {
   lib.loaded = true;
   lib.fileName = fileName;
   lib.samples = sortOsc(samples);
@@ -31,6 +36,7 @@ export function loadLibrary({ samples, fileName, fmtTpl, dirty = false, pat = nu
   lib.dirty = dirty;
   lib.pat = pat;
   lib.patLinks = patLinks;
+  lib.patPitch = patPitch;
   lib.savedAt = savedAt;
   undoStack.length = 0;
   redoStack.length = 0;
@@ -38,12 +44,13 @@ export function loadLibrary({ samples, fileName, fmtTpl, dirty = false, pat = nu
 }
 
 /** Neuen Zustand übernehmen (mit Undo-Eintrag). Sample-Objekte werden nie verändert, nur ersetzt. */
-export function commit(samples, label = '', { patLinks } = {}) {
-  undoStack.push({ samples: lib.samples, patLinks: lib.patLinks, label });
+export function commit(samples, label = '', { patLinks, patPitch } = {}) {
+  undoStack.push({ samples: lib.samples, patLinks: lib.patLinks, patPitch: lib.patPitch, label });
   if (undoStack.length > 50) undoStack.shift();
   redoStack.length = 0;
   lib.samples = sortOsc(samples);
   if (patLinks) lib.patLinks = patLinks;
+  if (patPitch) lib.patPitch = patPitch;
   lib.dirty = true;
   emit();
 }
@@ -52,7 +59,8 @@ export function commit(samples, label = '', { patLinks } = {}) {
 export function setPattern(pat, links) {
   lib.pat = pat;
   lib.patLinks = links || {};
-  for (const e of [...undoStack, ...redoStack]) e.patLinks = lib.patLinks;
+  lib.patPitch = {};
+  for (const e of [...undoStack, ...redoStack]) { e.patLinks = lib.patLinks; e.patPitch = lib.patPitch; }
   lib.dirty = true;
   emit();
 }
@@ -60,9 +68,10 @@ export function setPattern(pat, links) {
 export function undo() {
   const prev = undoStack.pop();
   if (!prev) return null;
-  redoStack.push({ samples: lib.samples, patLinks: lib.patLinks, label: prev.label });
+  redoStack.push({ samples: lib.samples, patLinks: lib.patLinks, patPitch: lib.patPitch, label: prev.label });
   lib.samples = prev.samples;
   lib.patLinks = prev.patLinks;
+  lib.patPitch = prev.patPitch;
   lib.dirty = true;
   emit();
   return prev.label;
@@ -70,9 +79,10 @@ export function undo() {
 export function redo() {
   const next = redoStack.pop();
   if (!next) return null;
-  undoStack.push({ samples: lib.samples, patLinks: lib.patLinks, label: next.label });
+  undoStack.push({ samples: lib.samples, patLinks: lib.patLinks, patPitch: lib.patPitch, label: next.label });
   lib.samples = next.samples;
   lib.patLinks = next.patLinks;
+  lib.patPitch = next.patPitch;
   lib.dirty = true;
   emit();
   return next.label;
@@ -91,6 +101,7 @@ function snapshot() {
     samples: lib.samples.map((s) => ({ ...s })),
     pat: lib.pat ? { name: lib.pat.name, bytes: lib.pat.bytes, offset: lib.pat.offset, check: lib.pat.check } : null,
     patLinks: lib.patLinks,
+    patPitch: lib.patPitch,
   };
 }
 let saveTimer = null;
@@ -125,7 +136,7 @@ function restorePat(p) {
   } catch (e) { return null; }
 }
 function loadSnap(s) {
-  loadLibrary({ samples: s.samples, fileName: s.fileName, fmtTpl: s.fmtTpl, dirty: !!s.dirty, pat: restorePat(s.pat), patLinks: s.patLinks || {}, savedAt: s.savedAt });
+  loadLibrary({ samples: s.samples, fileName: s.fileName, fmtTpl: s.fmtTpl, dirty: !!s.dirty, pat: restorePat(s.pat), patLinks: s.patLinks || {}, patPitch: s.patPitch || {}, savedAt: s.savedAt });
 }
 
 /** Beim Start: zuletzt bearbeiteten Stand laden. Gibt 'session' | 'saved' | null zurück. */
