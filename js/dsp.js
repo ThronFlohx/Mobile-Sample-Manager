@@ -563,7 +563,7 @@ export function stretchWSOLA(chs, factor, rate) {
   const stride = 2;
   for (let k = 0; k < frames; k++) {
     const outPos = k * Hs - Hs;
-    const nominal = Math.round(outPos / factor);
+    const nominal = Math.round((outPos + Hs) / factor) - Hs; // Fenster-MITTE ausrichten, sonst liegen Schläge versetzt
     let best = nominal;
     if (k > 0) {
       const natural = prevSrc + Hs; // natürliche Fortsetzung
@@ -603,8 +603,10 @@ export function timeStretch(chs, factor, rate, mode = 'pv') {
 /**
  * Loop rendern: Ausschnitt [startSec, startSec + bars*4 Beats @ srcBpm] auf targetBpm strecken.
  * Mit Vor-/Nachlauf für saubere Ränder und optionalem Loop-Crossfade (Ende → Anfang).
+ * pitch = Tonhöhe in Halbtönen, Länge und Tempo bleiben gleich: strecken plus Resampling (mit Tiefpass).
+ * Höher: erst strecken, dann resamplen; tiefer: umgekehrt – so liegen Schläge jeweils am genauesten.
  */
-export function renderLoop(chs, rate, { startSec, bars, srcBpm, targetBpm, mode = 'pv', crossfadeMs = 10, mono = false, doNormalize = false }) {
+export function renderLoop(chs, rate, { startSec, bars, srcBpm, targetBpm, mode = 'pv', crossfadeMs = 10, mono = false, doNormalize = false, pitch = 0 }) {
   const beats = bars * 4;
   const srcLenSec = (beats * 60) / srcBpm;
   const factor = srcBpm / targetBpm;
@@ -621,7 +623,10 @@ export function renderLoop(chs, rate, { startSec, bars, srcBpm, targetBpm, mode 
     return seg;
   });
   if (mono) src = [mixToMono(src)];
-  const y = timeStretch(src, factor, rate, mode);
+  const pf = Math.pow(2, pitch / 12);
+  if (pitch < 0) src = resample(src, rate * pf, rate);
+  let y = timeStretch(src, factor * pf, rate, mode);
+  if (pitch > 0) y = resample(y, rate * pf, rate);
   const offOut = Math.round((s0 - a) * factor);
   const xf = Math.round(xfSrc * factor);
   const out = y.map((ch) => {

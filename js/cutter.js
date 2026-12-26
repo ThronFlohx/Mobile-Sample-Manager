@@ -285,7 +285,7 @@ function addStemLanes(job, st) {
       offset: a, // Position im Original-Song (für die Anzeige)
     };
     C.sources.push(src);
-    const lane = newLane(src, { group, start: job.start - a, bars: job.bars });
+    const lane = newLane(src, { group, start: job.start - a, bars: job.bars, pitch: ref.pitch });
     lane.start = job.start - a; // exakt an derselben Stelle wie das Original (ohne Einrasten)
     lane.name = name;
     made.push(lane);
@@ -329,10 +329,10 @@ function defaultName(src, letterIdx) {
   return `${base} ${String.fromCharCode(65 + (letterIdx % 26))}`;
 }
 
-function newLane(src, { group = null, start = null, bars = 4, nameIdx = null } = {}) {
+function newLane(src, { group = null, start = null, bars = 4, pitch = 0, nameIdx = null } = {}) {
   const sameSrc = C.lanes.filter((l) => l.srcId === src.id).length;
   const lane = {
-    id: 'l' + idCounter++, srcId: src.id, name: defaultName(src, nameIdx ?? sameSrc), bars, group, selected: true,
+    id: 'l' + idCounter++, srcId: src.id, name: defaultName(src, nameIdx ?? sameSrc), bars, pitch, group, selected: true,
     color: COLORS[C.lanes.length % COLORS.length], start: 0, result: null, resultKey: '', resultBuf: null,
   };
   C.lanes.push(lane);
@@ -405,6 +405,10 @@ function groupLabel(g) {
   const ids = [...new Set(C.lanes.filter((l) => l.group).map((l) => l.group))];
   return 'Sync ' + (ids.indexOf(g) + 1);
 }
+/** Tonhöhe einer Spur in Halbtönen (auf 0,1 genau), ändert das Tempo nicht */
+const PITCH_MAX = 12;
+const pitchTxt = (v) => (v ? `${v > 0 ? '+' : '−'}${String(Math.abs(v)).replace('.', ',')}` : '0');
+const pitchLabel = (v) => (v ? `${pitchTxt(v)} ${Math.abs(v) === 1 ? 'Halbton' : 'Halbtöne'}` : 'Original');
 const outLenOf = (l) => (l.bars * 4 * 60) / C.targetBpm;
 const fmtBpm = (v) => String(Math.round(v * 100) / 100).replace('.', ',');
 const barsTxt = (b) => `${b} ${b === 1 ? 'Takt' : 'Takte'}`;
@@ -452,7 +456,7 @@ function laneBlocks() {
 
 function rowSub(l) {
   const src = srcOf(l);
-  return `${barsTxt(l.bars)}${partCount(l) > 1 ? ` (${partCount(l)}×${PART_BARS})` : ''} · ${fmtPos(l.start + (src.offset || 0))} · ${fmtBpm(src.bpm)} BPM`;
+  return `${barsTxt(l.bars)}${partCount(l) > 1 ? ` (${partCount(l)}×${PART_BARS})` : ''}${l.pitch ? ` · ${pitchTxt(l.pitch)} HT` : ''} · ${fmtPos(l.start + (src.offset || 0))} · ${fmtBpm(src.bpm)} BPM`;
 }
 
 function rowHtml(l) {
@@ -549,10 +553,22 @@ function editorHtml(l) {
       <div class="cell"><span class="cell-label">Ziel-Tempo</span>
         <div class="stepper sm"><button data-step="-1" aria-label="Langsamer">−</button><input type="number" class="tgt-bpm" inputmode="decimal" step="0.1" min="30" max="300" value="${C.targetBpm}" aria-label="Ziel-Tempo"><button data-step="1" aria-label="Schneller">+</button></div>
       </div>
+      <div class="cell col">
+        <div class="row-between"><span class="cell-label">Tonhöhe</span><span class="muted small" data-role="pitch"></span></div>
+        <input type="range" data-act="pitch" min="-${PITCH_MAX}" max="${PITCH_MAX}" step="1" value="${l.pitch}" aria-label="Tonhöhe in Halbtönen">
+        <div class="nudges pitch-nudges">
+          <button data-pstep="-1" aria-label="Einen Halbton tiefer">−1</button>
+          <button data-pstep="-0.1" aria-label="Etwas tiefer">−0,1</button>
+          <button data-pstep="0" aria-label="Originale Tonhöhe">0</button>
+          <button data-pstep="0.1" aria-label="Etwas höher">+0,1</button>
+          <button data-pstep="1" aria-label="Einen Halbton höher">+1</button>
+        </div>
+        <div class="lane-hint">In Halbtönen · das Tempo bleibt gleich</div>
+      </div>
       ${C.sources.length > 1 ? `<div class="cell"><span class="cell-label">Datei</span><select data-act="src">${srcOpts}</select></div>` : ''}
       ${C.lanes.length > 1 ? `<div class="cell"><span class="cell-label">Synchron mit</span><select data-act="group">${groupOpts}</select></div>` : ''}
     </div>
-    ${l.group ? `<p class="list-hint">${ic('link', 'inline')}Synchron mit ${groupLanes(l).filter((x) => x !== l).map((x) => esc(x.name)).join(', ')} – Ausschnitt, Länge und Tempo gelten für alle.</p>` : ''}
+    ${l.group ? `<p class="list-hint">${ic('link', 'inline')}Synchron mit ${groupLanes(l).filter((x) => x !== l).map((x) => esc(x.name)).join(', ')} – Ausschnitt, Länge, Tempo und Tonhöhe gelten für alle.</p>` : ''}
 
     <div class="ed-actions">
       <button class="btn primary" data-act="toall">${ic('arrow-in')}In e2sSample.all übernehmen</button>
@@ -575,6 +591,7 @@ function renderEditor() {
   attachCanvas(l);
   drawLane(l);
   updateLaneMeta(l);
+  showPitch(l.pitch);
   refreshStemBtn();
   requestAnimationFrame(() => box.querySelector('.lchip.on')?.scrollIntoView({ block: 'nearest', inline: 'center' }));
 }
@@ -591,11 +608,30 @@ function updateLaneMeta(l) {
     `<span class="chip">${ic('note')}${esc(src.name.slice(0, 24))}</span>` +
     `<span class="chip">${barsTxt(l.bars)} · ${fmtSec(outLenOf(l))}</span>` +
     (partCount(l) > 1 ? `<span class="chip parts">${partCount(l)} Dateien à ${PART_BARS} Takte</span>` : '') +
+    (l.pitch ? `<span class="chip">${pitchTxt(l.pitch)} HT</span>` : '') +
     (l.group ? `<span class="chip sync">${ic('link')}${groupLabel(l.group)}</span>` : '');
   const off = srcOf(l).offset || 0; // Stems: Position im Song anzeigen
   ed.querySelector('.region-info').textContent = `${fmtPos(l.start + off, 2)} – ${fmtPos(l.start + off + regionLen(l), 2)}`;
   const st = $('#cutEdit [data-role=stretch]');
   if (st) st.textContent = `→ ${fmtBpm(C.targetBpm)} BPM${Math.abs(pct) > 0.05 ? ` (${pct > 0 ? '+' : ''}${fmtNum(pct)} %)` : ''}`;
+}
+
+/** Tonhöhe setzen (gilt für die ganze Sync-Gruppe). Läuft gerade das Ergebnis, spielt es mit der neuen Tonhöhe weiter. */
+let replayT = 0;
+function setPitch(lane, v) {
+  v = Math.round(Math.max(-PITCH_MAX, Math.min(PITCH_MAX, v)) * 10) / 10 || 0;
+  const again = !!replayT || (C.playing?.kind === 'result' && C.playing.ids[0] === lane.id);
+  if (v !== lane.pitch) for (const l of groupLanes(lane)) { l.pitch = v; invalidateLane(l); }
+  showPitch(v);
+  if (again && !C.playing) {
+    clearTimeout(replayT);
+    replayT = setTimeout(() => { replayT = 0; if (C.view === 'edit' && activeLane() === lane && !C.playing) playResult(lane); }, 350);
+  }
+}
+function showPitch(v) {
+  const lab = $('#cutEdit [data-role=pitch]'), r = $('#cutEdit input[data-act=pitch]');
+  if (lab) lab.textContent = pitchLabel(v);
+  if (r) r.value = v;
 }
 
 function updateFooter() {
@@ -723,6 +759,8 @@ function initLaneEvents() {
       if (C.playing?.kind === 'orig') playOrig(lane);
       return;
     }
+    const ps = e.target.closest('[data-pstep]');
+    if (ps) { const d = +ps.dataset.pstep; setPitch(lane, d ? lane.pitch + d : 0); return; }
     const barsBtn = e.target.closest('[data-bars]');
     if (barsBtn) { setBars(lane, +barsBtn.dataset.bars); return; }
     const actEl = e.target.closest('[data-act]');
@@ -775,6 +813,7 @@ function initLaneEvents() {
   });
   tab.addEventListener('input', (e) => {
     if (e.target.dataset.act === 'name') { const l = activeLane(); if (l) l.name = e.target.value; }
+    if (e.target.dataset.act === 'pitch') $('#cutEdit [data-role=pitch]').textContent = pitchLabel(+e.target.value);
   });
   tab.addEventListener('change', (e) => {
     const t = e.target;
@@ -805,6 +844,7 @@ function initLaneEvents() {
           const ts = srcOf(target), ls = srcOf(lane);
           if (ls !== ts) { ls.bpm = ts.bpm; ls.firstBeat = ts.firstBeat; }
           lane.bars = target.bars;
+          lane.pitch = target.pitch;
           lane.start = clampStart(lane, target.start);
         }
         cleanupGroups();
@@ -812,6 +852,7 @@ function initLaneEvents() {
         toast(target ? 'Synchron verbunden' : 'Verbindung gelöst');
         break;
       }
+      case 'pitch': setPitch(lane, +t.value); break;
       case 'snap': C.snap = t.checked; break;
     }
   });
@@ -855,7 +896,7 @@ async function laneMenu(lane) {
   else if (res === 'next') nextSection(lane);
   else if (res === 'stems') askStems(lane);
   else if (res === 'dup') {
-    const n = newLane(srcOf(lane), { start: lane.start, bars: lane.bars });
+    const n = newLane(srcOf(lane), { start: lane.start, bars: lane.bars, pitch: lane.pitch });
     C.activeId = n.id;
     if (C.view === 'edit') render(); else { render(); flashRow(n.id); }
   } else if (res === 'unsync' && lane.group) { lane.group = null; cleanupGroups(); render(); }
@@ -888,7 +929,7 @@ function nextSection(lane) {
   }
   for (const l of lanes) {
     const start = l.start + regionLen(l);
-    const n = newLane(srcOf(l), { group: newGroup, start, bars: l.bars });
+    const n = newLane(srcOf(l), { group: newGroup, start, bars: l.bars, pitch: l.pitch });
     n.start = start;
     if (!first) first = n;
   }
@@ -1096,6 +1137,7 @@ function setPlayingUI() {
 }
 
 function stop() {
+  clearTimeout(replayT); replayT = 0;
   player.stop();
   C.playing = null;
   setPlayingUI();
@@ -1103,6 +1145,7 @@ function stop() {
 }
 
 function startPlayer(kind, lanes, items, bpm, beats) {
+  clearTimeout(replayT); replayT = 0;
   stopSample();
   player.metroOn = C.metro;
   player.play(items, { beatDur: 60 / bpm, beatsPerLoop: beats });
@@ -1146,7 +1189,7 @@ function drawPlayheads(elapsed) {
 // ---------------------------------------------------------------- Stretching & Wiedergabe
 function paramsKey(l) {
   const src = srcOf(l);
-  return JSON.stringify([l.srcId, l.start, l.bars, src.bpm, C.targetBpm, C.mode, +$('#xfMs').value, $('#optNorm').checked]);
+  return JSON.stringify([l.srcId, l.start, l.bars, src.bpm, C.targetBpm, C.mode, +$('#xfMs').value, $('#optNorm').checked, l.pitch]);
 }
 
 async function ensureResults(lanes) {
@@ -1160,7 +1203,7 @@ async function ensureResults(lanes) {
       const src = srcOf(l);
       l.result = renderLoop(src.chs, src.rate, {
         startSec: l.start, bars: l.bars, srcBpm: src.bpm, targetBpm: C.targetBpm, mode: C.mode,
-        crossfadeMs: +$('#xfMs').value, mono: true, doNormalize: $('#optNorm').checked,
+        crossfadeMs: +$('#xfMs').value, mono: true, doNormalize: $('#optNorm').checked, pitch: l.pitch,
       });
       l.resultKey = paramsKey(l);
       l.resultRate = src.rate;

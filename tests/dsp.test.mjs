@@ -44,6 +44,34 @@ assert.equal(out[0].length, Math.round(16 * 60 / 160 * rate));
 const mono = D.renderLoop(src, rate, { startSec: 0, bars: 1, srcBpm: 130, targetBpm: 160, mono: true, mode: 'wsola' });
 assert.equal(mono.length, 1);
 
+// 3b) Tonhöhe ändern: Länge und Timing bleiben, Frequenz passt
+for (const mode of ['pv', 'wsola']) {
+  for (const p of [12, 3, 0.5, -5, -12]) {
+    const [y] = D.renderLoop([tone(10, 440)], rate, { startSec: 1, bars: 4, srcBpm: 130, targetBpm: 160, mode, pitch: p });
+    assert.equal(y.length, out[0].length, `${mode} ${p}: Länge`);
+    const f = zeroCrossFreq(y), want = 440 * 2 ** (p / 12);
+    assert.ok(Math.abs(1200 * Math.log2(f / want)) < 12, `${mode} ${p}: ${f.toFixed(1)} statt ${want.toFixed(1)} Hz`);
+  }
+}
+{
+  // Klicks auf jedem Schlag (130 BPM) müssen nach dem Rendern auf jedem Schlag bei 160 BPM liegen
+  const x = new Float32Array(rate * 10);
+  for (let b = 0; b < 21; b++) for (let i = 0; i < 400; i++) { const q = Math.round(b * 60 / 130 * rate) + i; if (q < x.length) x[q] = Math.exp(-i / 60) * Math.sin(i * 0.4); }
+  for (const p of [7, 0, -7]) {
+    const [y] = D.renderLoop([x], rate, { startSec: 4 * 60 / 130, bars: 2, srcBpm: 130, targetBpm: 160, mode: 'wsola', pitch: p });
+    const per = 60 / 160 * rate; let worst = 0;
+    for (let b = 1; b < 8; b++) {
+      const c = Math.round(b * per), w = Math.round(per * 0.4); let at = 0, m = 0;
+      for (let i = c - w; i < c + w; i++) if (Math.abs(y[i]) > m) { m = Math.abs(y[i]); at = i; }
+      worst = Math.max(worst, Math.abs(at - c) / rate * 1000);
+    }
+    console.log('Tonhöhe', p, '· größte Abweichung vom Schlag', worst.toFixed(1), 'ms');
+    assert.ok(worst < 15, `Timing bei ${p}: ${worst.toFixed(1)} ms`);
+  }
+}
+const plain = D.renderLoop(src, rate, { startSec: 1, bars: 4, srcBpm: 130, targetBpm: 160, mode: 'pv', pitch: 0 });
+assert.deepEqual(plain[0], out[0], 'ohne Pitch unverändert');
+
 // 4) Stille-Erkennung
 const pcm = new Int16Array(44100 * 2);
 for (let i = 0; i < 44100; i++) pcm[i] = Math.round(Math.sin(i * 0.1) * 8000);
