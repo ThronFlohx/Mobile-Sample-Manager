@@ -225,6 +225,18 @@ export function freeSlots(samples, startOsc, count) {
   return out;
 }
 
+/** Erster Slot ab startOsc, ab dem `count` Slots lückenlos frei sind → Slot oder null */
+export function freeBlock(samples, startOsc, count) {
+  const used = new Set(samples.map((s) => s.osc));
+  let start = null, n = 0, prev = null;
+  for (let pos = firstUserSlotFrom(startOsc); pos != null; prev = pos, pos = nextUserSlot(pos)) {
+    if (used.has(pos)) { n = 0; continue; }
+    if (!n || pos !== prev + 1) { start = pos; n = 0; }
+    if (++n >= count) return start;
+  }
+  return null;
+}
+
 export function firstFreeSlot(samples, preferFrom = 501) {
   return freeSlots(samples, preferFrom, 1)[0] ?? freeSlots(samples, SLOT_RANGES[0][0], 1)[0] ?? null;
 }

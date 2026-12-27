@@ -398,12 +398,112 @@ async function importPost(p, onlySel) {
       return s;
     }));
   } catch (e) { return alertDialog('Download fehlgeschlagen', esc(e.message || String(e))); }
-  stopSample(); H.playing = null;
-  const out = await insertSamples(list, { label: `${list.length} aus dem Sample Hub (${p.author})` });
+  stopSample(); H.playing = null; rerenderPost(p.id);
+  const plan = await importDialog(list);
+  stopSample();
+  if (!plan) return;
+  const halved = plan.rows.filter((r) => r.half).length;
+  const ready = await busy(halved ? 'Pitche eine Oktave höher …' : 'Übernehme …', async () => {
+    const res = [];
+    for (const r of plan.rows) {
+      const s = r.half ? P.pitchUpSample(r.s, P.OCTAVE, { suffix: false }) : r.s;
+      res.push({ ...s, name: E.sanitizeName(r.name).trim() || r.s.name });
+      await new Promise((ok) => setTimeout(ok, 0));
+    }
+    return res;
+  });
+  const out = await insertSamples(ready, { slots: plan.slots, label: `${list.length} aus dem Sample Hub (${p.author})` });
   if (!out) return;
   H.sel.delete(p.id); rerenderPost(p.id);
   const slots = out.map((s) => s.osc);
-  toast(`${list.length} Sample${list.length > 1 ? 's' : ''} in deine .all übernommen · Slot ${slots[0]}${slots.length > 1 ? '–' + slots[slots.length - 1] : ''}`, 3200);
+  toast(`${list.length} Sample${list.length > 1 ? 's' : ''} in deine .all übernommen · Slot ${slots[0]}${slots.length > 1 ? '–' + slots[slots.length - 1] : ''}${halved ? ` · ${halved}× am Electribe Pitch −48 einstellen` : ''}`, halved ? 4600 : 3200);
+}
+
+/** Vor dem Import: Ziel-Slot, Namen und „Speicher halbieren“ pro Sample → { rows: [{ s, name, half }], slots } oder null */
+function importDialog(list) {
+  const n = list.length;
+  const rows = list.map((s) => ({ s, name: s.name, base: s.name, half: false, can: !P.pitchSemisOf(s) }));
+  const free = P.freeBytes(lib.samples);
+  // Vorschlag: am Stück ab 501, sonst der erste freie Slot
+  const def = O.freeBlock(lib.samples, 501, n) ?? O.firstFreeSlot(lib.samples) ?? 501;
+  const bytesOf = (r) => { const b = E.sampleBytes(r.s); return r.half ? P.pitchedBytes(b, P.OCTAVE, r.s.channels) : b; };
+  const sec = (b) => P.fmtSec1(E.bytesToSec(b));
+  const canHalf = rows.filter((r) => r.can).length;
+  let slots = [], need = 0;
+  return modal({
+    title: n > 1 ? `${n} Samples importieren` : 'Sample importieren',
+    html: `<div id="hiRoot">${lib.loaded ? '' : '<div class="warn">Es ist noch keine e2sSample.all geöffnet – es wird eine neue, leere angelegt. Besser vorher im Tab „Bibliothek“ deine Datei öffnen.</div>'}
+      <div class="form-row"><label for="hiStart">${n > 1 ? 'Ab Slot' : 'Slot'} (belegte werden übersprungen)</label><input type="number" id="hiStart" inputmode="numeric" min="19" max="999" value="${def}"></div>
+      <p class="small hi-hint" id="hiHint" hidden></p>
+      ${canHalf ? `<div class="form-row">${switchRow('hiAll', n > 1 ? 'Alle halbieren (−48)' : 'Speicher halbieren (−48)')}</div>` : ''}
+      <ul class="hi-list" id="hiList">${rows.map((r, i) => `<li data-i="${i}">
+        <button class="mini dup-play" data-hi="play" aria-label="Anhören">${ic('play')}</button>
+        <div class="hi-main"><input type="text" class="hi-name" maxlength="16" value="${esc(r.name)}" spellcheck="false" autocomplete="off" aria-label="Name"><small></small></div>
+        ${n > 1 ? `<button class="hi-half" data-hi="half" aria-pressed="false"${r.can ? '' : ' disabled title="Ist schon eine Oktave höher gespeichert"'}>−48</button>` : ''}</li>`).join('')}</ul>
+      <p class="small" id="hiInfo"></p>
+      ${canHalf ? '<p class="muted small">−48 = eine Oktave höher gespeichert, halber Speicher. Am Electribe stellst du den Pitch des Parts auf −48, dann klingt es wieder normal.</p>' : ''}</div>`,
+    buttons: [{ label: 'Abbrechen', value: null, cls: 'ghost' }, {
+      label: 'Importieren', cls: 'primary',
+      validate: () => slots.length === n && need <= free,
+      value: () => ({ rows, slots }),
+    }],
+    onOpen(b) {
+      const inp = $('#hiStart', b), all = $('#hiAll', b), items = $$('#hiList li', b);
+      const upd = () => {
+        const start = Math.max(19, Math.min(999, Math.round(+inp.value) || def));
+        slots = O.freeSlots(lib.samples, start, n);
+        need = rows.reduce((a, r) => a + bytesOf(r), 0);
+        rows.forEach((r, i) => {
+          const li = items[i], full = E.sampleBytes(r.s);
+          $('small', li).innerHTML = `<b${slots[i] ? '' : ' class="bad"'}>${slots[i] ? `Slot ${slots[i]}` : 'kein Platz'}</b> · ${r.half ? `${sec(full)} → ${sec(bytesOf(r))}` : sec(full)}${r.can ? '' : ' · schon −48'}`;
+          const h = $('.hi-half', li);
+          if (h) { h.classList.toggle('on', r.half); h.setAttribute('aria-pressed', r.half); }
+        });
+        if (all) all.checked = rows.every((r) => r.half || !r.can);
+        const gaps = slots.length === n && slots[n - 1] - slots[0] !== n - 1;
+        const block = gaps || slots.length < n ? O.freeBlock(lib.samples, start, n) ?? O.freeBlock(lib.samples, 501, n) ?? O.freeBlock(lib.samples, 19, n) : null;
+        const hint = $('#hiHint', b);
+        hint.hidden = !gaps && slots.length === n;
+        hint.innerHTML = `${slots.length < n ? `Ab hier ${slots.length === 1 ? 'ist nur 1 Slot' : `sind nur ${slots.length} Slots`} frei.` : 'Verteilt sich auf Lücken zwischen deinen Samples.'}${block ? ` <button class="btn small" data-hi="block" data-slot="${block}">Am Stück ab ${block}</button>` : ''}`;
+        $('#hiInfo', b).innerHTML = need > free
+          ? `<span style="color:var(--orange)">Zu wenig Speicher: ${sec(need)} nötig, ${sec(free)} frei.${rows.some((r) => r.can && !r.half) ? ' Halbiere Samples mit −48.' : ''}</span>`
+          : `<span class="muted">Braucht ${sec(need)} · danach ${sec(free - need)} frei</span>`;
+      };
+      const setHalf = (i, on) => {
+        const r = rows[i];
+        if (!r.can || r.half === on) return;
+        r.half = on;
+        r.name = on ? P.suffixName(r.base, P.OCTAVE) : r.base; // Hinweis „-48“ im Namen, frei änderbar
+        $('.hi-name', items[i]).value = r.name;
+      };
+      inp.oninput = upd;
+      if (all) all.onchange = () => { const on = all.checked; rows.forEach((_, i) => setHalf(i, on)); upd(); };
+      const root = $('#hiRoot', b); // nicht am Dialog selbst lauschen, der bleibt für andere Dialoge bestehen
+      root.oninput = (e) => {
+        if (!e.target.classList.contains('hi-name')) return;
+        const r = rows[+e.target.closest('li').dataset.i];
+        r.name = e.target.value;
+        r.base = r.half ? r.name.replace(/\s*-48$/, '') : r.name;
+      };
+      // Enter im Namensfeld schließt nur die Tastatur statt gleich zu importieren
+      $('#hiList', b).onkeydown = (e) => { if (e.key === 'Enter' && e.target.classList.contains('hi-name')) { e.preventDefault(); e.stopPropagation(); e.target.blur(); } };
+      root.onclick = (e) => {
+        const t = e.target.closest('[data-hi]');
+        if (!t) return;
+        if (t.dataset.hi === 'block') { inp.value = t.dataset.slot; return upd(); }
+        const i = +t.closest('li').dataset.i;
+        if (t.dataset.hi === 'half') { setHalf(i, !rows[i].half); return upd(); }
+        const was = t.classList.contains('playing');
+        stopSample();
+        const mark = (el, on) => { el.classList.toggle('playing', on); el.innerHTML = ic(on ? 'stop' : 'play'); };
+        $$('.dup-play', b).forEach((x) => mark(x, false));
+        if (was) return;
+        mark(t, true);
+        playSample(rows[i].s, () => mark(t, false));
+      };
+      upd();
+    },
+  });
 }
 
 /** Gleiches Sample (gleiche Audiodaten) schon in der .all? Dann wird es wiederverwendet. */

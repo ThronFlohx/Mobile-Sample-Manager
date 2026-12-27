@@ -40,4 +40,12 @@ assert.equal(view(O.smartMove(lib, new Set(['u501']), 520)), 'B502 C503 D505 E51
 const lib4 = [mk(420, 'K'), mk(421, 'L'), mk(501, 'M'), mk(600, 'N')];
 assert.equal(view(O.smartMove(lib4, new Set(['u600']), 421)), 'K420 N421 L501 M502');
 assert.equal(O.prevUserSlot(501), 421);
+// Freier Block am Stück
+const fb = [mk(501, 'A'), mk(503, 'B'), mk(506, 'C')];
+assert.equal(O.freeBlock(fb, 501, 1), 502);
+assert.equal(O.freeBlock(fb, 501, 2), 504);
+assert.equal(O.freeBlock(fb, 501, 3), 507);
+assert.equal(O.freeBlock(fb, 505, 1), 505);
+assert.equal(O.freeBlock([], 420, 3), 501, 'nicht über die Bereichsgrenze 421 | 501');
+assert.equal(O.freeBlock([], 998, 3), null);
 console.log('ops tests OK');

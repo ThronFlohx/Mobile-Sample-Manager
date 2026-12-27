@@ -30,7 +30,7 @@ Web-App (PWA) für den **Korg Electribe 2 Sampler** – läuft im Browser auf An
 
 **Sample Hub (Community)**
 - Eigener Tab: Posts wie in einem Feed – oben der Name des Uploaders, darunter die Beschreibung, darunter alle Samples des Posts
-- Samples anhören, einzelne auswählen oder **alle importieren** – sie landen auf den nächsten freien Slots deiner `.all` (mit Speicherprüfung)
+- Samples anhören, einzelne auswählen oder **alle importieren** – vor dem Import wählst du den Ziel-Slot (vorgeschlagen wird ein freier Block am Stück), benennst Samples um und halbierst auf Wunsch den Speicher einzelner oder aller Samples (−48). Slots und Speicherbedarf werden live angezeigt
 - Posten mit beliebig vielen Samples (z. B. ganze Drumkits): vom Gerät (WAV/MP3 …, automatisch Mono 48 kHz), aus der eigenen `.all` oder aus dem Melodie-Cutter. Auch direkt über Auswahl → Mehr → „Im Sample Hub“ bzw. im Cutter „Im Sample Hub teilen“
 - Suche nach Name und Beschreibung, eigene Posts löschen
 - **Patterns teilen:** Beim Posten „Pattern“ wählen (aus der eigenen Pattern-Sicherung oder als `.e2spat`/`.e2sallpat`-Datei, bei einer Bank wird ein Pattern ausgewählt). Pflichtangabe **Firmware**: Stock Firmware, Hacktribe, Blechtribe oder Hacktribe + Blechtribe. Optional werden die **verwendeten Samples mitgeliefert** – nur die, auf die das Pattern zeigt (User-Slots ab 501; Samples auf Werks-Slots 19–421 nur auf Wunsch)
